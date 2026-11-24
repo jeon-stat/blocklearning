@@ -201,3 +201,12 @@ def test_no_old_api_on_screen():
         text = (STATIC / f).read_text(encoding="utf-8")
         for w in ("/api/remote", "/api/mode\""):
             assert w not in text, (f, w)
+
+
+def test_code_dialog_exists():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for i in ('id="btn-code"', 'id="btn-code-train"', 'id="code-dialog"', 'data-fw="pytorch"', 'data-fw="tensorflow"',
+              'id="code-copy"', 'id="code-save"'):
+        assert i in html, i
+    assert '"/api/code"' in js and '"/api/code/save"' in js
