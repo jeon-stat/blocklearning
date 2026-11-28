@@ -450,7 +450,7 @@
       </ul>
 
       <h3>예시: 영어 단어 4개</h3>
-      <p><span class="ui">예시 데이터로 시작</span>의 <span class="ui">영어 단어 4개 (yes·no·left·right)</span>는 Google의 <a href="https://arxiv.org/abs/1804.03209">Speech Commands v0.02</a>(Warden, 2018) 시험용 묶음에서 단어마다 125개씩, 모두 500개를 고른 것입니다. 말한 사람은 181명이고, 한 사람은 단어마다 2개까지만 넣었습니다. 8 kHz로 바꾸고 소리가 가장 큰 0.8초만 남겼습니다. 라이선스는 <b>CC BY 4.0</b>입니다. 10개는 학습에서 빼 두어 <span class="ui">⑤ 추론</span>의 <span class="ui">예시 새 데이터 10개로 추론</span>에 씁니다.</p>
+      <p><span class="ui">예시 데이터로 시작</span>의 <span class="ui">영어 단어 4개 (yes·no·left·right)</span>는 Google의 <a href="https://arxiv.org/abs/1804.03209">Speech Commands v0.02</a>(Warden, 2018) 시험용 묶음에서 단어마다 110개씩, 모두 440개를 고른 것입니다. 말한 사람은 172명이고, 한 사람은 단어마다 2개까지만 넣었습니다. 원본 1초 전체(말 앞뒤의 배경 소리 포함)를 8 kHz로 바꿨고, 마이크 녹음처럼 늘 잡음이 있도록 4개 중 3개에는 같은 묶음에 든 배경 소음 토막을 작게 섞었습니다. 라이선스는 <b>CC BY 4.0</b>입니다. 10개는 학습에서 빼 두어 <span class="ui">⑤ 추론</span>의 <span class="ui">예시 새 데이터 10개로 추론</span>에 씁니다.</p>
       <div class="callout warn"><b>영어로 말한 소리로 학습한 모델입니다</b>마이크로 한국어 '예'·'아니오'를 말하면 잘 못 맞힐 수 있습니다. 영어로 또박또박 말해 보세요.</div>
       <figure><img src="docs/guide/audio-data.webp" alt="② 데이터에서 불러온 소리: 요약 카드와 클래스마다 스펙트로그램 미리보기" width="800" height="500" loading="lazy"><figcaption>불러오면 길이·스펙트로그램 크기와 클래스마다 미리보기가 나옵니다. 스피커를 누르면 그 소리를 듣습니다</figcaption></figure>
 
@@ -556,7 +556,7 @@
       </ul>
 
       <h3>학습에 쓰기</h3>
-      <p><span class="ui">학습 데이터로 쓰기</span>를 누르면 그 작업으로 학습 데이터를 불러옵니다. 웹은 studio가 새 탭에 열리며 새 프로젝트로 불러오고, 설치형은 지금 studio에 불러오므로 studio 탭을 새로 고치면 됩니다. 설치형 소리 작업은 작업 파일 옆 <code>이름_학습소리</code> 폴더에 클래스 폴더로 복사해 불러옵니다. 소리의 길이는 작업의 길이를 그대로 씁니다. ② 데이터의 <span class="ui">준비한 데이터</span>(웹)에서 작업을 골라 <span class="ui">불러오기</span>해도 같습니다.</p>
+      <p><span class="ui">학습 데이터로 쓰기</span>를 누르면 그 작업으로 학습 데이터를 불러옵니다. 웹과 설치형 모두 studio가 새 탭에 열리며, 작업 이름으로 새 프로젝트를 만들어 불러옵니다. 설치형 소리 작업은 작업 파일 옆 <code>이름_학습소리</code> 폴더에 클래스 폴더로 복사해 불러옵니다. 소리의 길이는 작업의 길이를 그대로 씁니다. ② 데이터의 <span class="ui">준비한 데이터</span>(웹)에서 작업을 골라 <span class="ui">불러오기</span>해도 같습니다.</p>
     </section>
 
     <!-- 12 -->

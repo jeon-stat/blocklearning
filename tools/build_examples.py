@@ -13,7 +13,7 @@
     pcb/          PCB-Defect, Mendeley vdj74sngvn v2 (PCB_Defect.zip)                          CC BY 4.0
     optdigits/    UCI Optical Recognition of Handwritten Digits (optdigits-orig.* 풀어 둔 것)    CC BY 4.0
     pneumatic/    Pneumatic Pressure and Electrical Current Time Series in Manufacturing, Mendeley ypzswhhzh9 v3 (zip 그대로)  CC BY 4.0
-    speech_commands/  Speech Commands v0.02 테스트 세트 (speech_commands_test_set_v0.02.tar.gz를 푼 것: yes/ no/ left/ right/ …)  CC BY 4.0
+    speech_commands/  Speech Commands v0.02 테스트 세트 (speech_commands_test_set_v0.02.tar.gz를 푼 것: yes/ no/ left/ right/ _silence_/ …)  CC BY 4.0
 출처·바꾼 내용은 이름마다 <이름>.SOURCE.txt로 함께 씀.
 """
 from __future__ import annotations
@@ -78,7 +78,7 @@ def save(name: str, source: str, new_by: str | None = None, **arrays):
         source = source.strip() + chr(10) + NEW_NOTE
     OUT.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(OUT / f"{name}.npz", **arrays)
-    (OUT / f"{name}.SOURCE.txt").write_text(source.strip() + "\n", encoding="utf-8")
+    (OUT / f"{name}.SOURCE.txt").write_text(source.strip() + "\n", encoding="utf-8", newline="\n")
     size = (OUT / f"{name}.npz").stat().st_size
     print(f"{name}.npz  {size / 1e6:.2f} MB  " + ", ".join(f"{k} {v.shape} {v.dtype}" for k, v in arrays.items()))
 
@@ -453,12 +453,15 @@ P: 같은 창의 공압 라인 압력 (Dump_long_100Hz_line_pressure_*, bar)을 
 
 # ---------------------------------------------------------------- 소리: 말소리 단어 4개 (Speech Commands)
 
-def build_speech_words(raw: Path, words=("yes", "no", "left", "right"), per: int = 125, sec: float = 0.8):
-    """단어마다 per개를 무작위로 (한 화자는 단어마다 최대 2개) → 8 kHz, 소리가 가장 큰 sec초 int16 (blocklearning.audio와 같은 계산)."""
+def build_speech_words(raw: Path, words=("yes", "no", "left", "right"), per: int = 110, noisy: float = 0.75,
+                       noise_db=(-50.0, -30.0)):
+    """단어마다 per개를 무작위로 (한 화자는 단어마다 최대 2개) → 원본 1초 전체 (앞뒤의 배경 소리 그대로), 8 kHz int16.
+    마이크 녹음에는 늘 배경 잡음이 있으므로 noisy 비율의 토막에는 같은 세트의 배경 소음(_silence_)을 섞음
+    (수준: 그 토막 봉우리보다 noise_db dB 아래의 RMS, 무작위). 0으로 채운 무음은 녹음에 없어 모델이 그 차이에 흔들림."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from blocklearning import audio as A
-    src, rng, n = raw / "speech_commands", np.random.default_rng(0), int(round(8000 * sec))
-    X, Y, S = [], [], []
+    src, rng, n = raw / "speech_commands", np.random.default_rng(0), 8000
+    X16, Y, S = [], [], []
     for k, w in enumerate(words):
         files = sorted((src / w).glob("*.wav"))
         cnt = {}
@@ -466,13 +469,22 @@ def build_speech_words(raw: Path, words=("yes", "no", "left", "right"), per: int
             spk = f.name.split("_")[0]
             if cnt.get(spk, 0) >= 2:
                 continue
-            x, sr = A.read_wav(f)
-            X.append(A.to_int16(A.fit(A.resample(x - x.mean(), sr, 8000), n)))
+            X16.append(A.read_wav(f))
             Y.append(k)
             S.append(spk)
             cnt[spk] = cnt.get(spk, 0) + 1
             if sum(cnt.values()) >= per:
                 break
+    bg = [A.read_wav(f)[0] for f in sorted((src / "_silence_").glob("*.wav"))[::2]]   # 짝수 번째만 (나머지는 녹음 흉내 평가용)
+    mix, X = np.random.default_rng(7), []
+    for x, sr in X16:
+        x = x - x.mean()
+        if mix.random() < noisy:
+            z = bg[mix.integers(len(bg))]
+            z = np.resize(z - z.mean(), len(x)) if sr == 16000 else np.resize(A.resample(z - z.mean(), 16000, sr), len(x))
+            lvl = np.abs(x).max() * 10 ** (mix.uniform(*noise_db) / 20)
+            x = x + z * (lvl / max(float(np.sqrt(np.mean(z ** 2))), 1e-12))
+        X.append(A.to_int16(A.fit(A.resample(x, sr, 8000), n)))
     uniq = {v: i for i, v in enumerate(sorted(set(S)))}
     X, Y, S = np.stack(X), np.array(Y, np.int8), np.array([uniq[v] for v in S], np.int16)
     keep, new = hold_out(Y)                              # 예측 예시용 10개 (같은 녹음이 두 번 든 원본도 그대로 고름)
@@ -481,7 +493,10 @@ def build_speech_words(raw: Path, words=("yes", "no", "left", "right"), per: int
 Warden P. Speech Commands: A Dataset for Limited-Vocabulary Speech Recognition. arXiv:1804.03209 (2018).
 원본: https://download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz (테스트 세트, md5 854c580ee90bff80c516491c84544e32)
 바꾼 내용: 위 단어 폴더마다 {per}개를 무작위(numpy seed 0)로 고름 (한 화자는 단어마다 최대 2개, 화자 {len(uniq)}명).
-16 kHz → 8 kHz (FFT 방식 리샘플), 소리 에너지가 가장 큰 {sec}초({n}칸)만 남겨 int16으로 저장. speaker는 화자 번호 (파일 이름의 해시를 0부터 다시 매김).
+원본 1초 전체(앞뒤의 배경 소리 포함)를 16 kHz → 8 kHz (FFT 방식 리샘플)로 바꿔 int16으로 저장 ({n}칸).
+배경 소음: 토막의 {noisy:.0%}(numpy seed 7)에 같은 세트의 _silence_ 폴더(배경 소음 1초 토막, 이름순 짝수 번째 {len(bg)}개) 중 하나를
+그 토막 봉우리보다 {-noise_db[1]:g}–{-noise_db[0]:g} dB 아래 RMS로 섞음 (마이크 녹음처럼 늘 잡음이 있게).
+speaker는 화자 번호 (파일 이름의 해시를 0부터 다시 매김).
 {NEW_NOTE}
 """, X=X[keep], y=Y[keep], speaker=S[keep], X_new=X[new], y_new=Y[new], speaker_new=S[new], classes=np.array(words), sr=np.int32(8000))
 

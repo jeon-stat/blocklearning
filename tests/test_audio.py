@@ -184,9 +184,11 @@ def test_example_summary_and_task():
     assert sub["example_data"][0][0] == "speech_words"
     s = Studio()
     r = s.call("POST", "/api/data/load", {"example": "speech_words"})[1]["summary"]
-    assert r["classes"] == ["yes", "no", "left", "right"] and r["n_train"] + r["n_test"] == 490
+    assert r["classes"] == ["yes", "no", "left", "right"] and r["n_train"] + r["n_test"] == 430
     assert r["predict_kinds"] == ["example", "mic", "audio"] and len(r["preview"]) == 4
-    assert r["audio"]["fitted"] == 490                                      # 0.8초 토막 → 1초 (가운데, 앞뒤 0.1초 채움)
+    assert r["audio"]["fitted"] == 0                                        # 원본 1초 그대로 (0으로 채운 무음 없음)
+    z = np.load(Path(A.__file__).parent / "data" / "speech_words.npz")
+    assert z["X"].shape == (430, 8000) and z["X_new"].shape == (10, 8000) and int(z["sr"]) == 8000
 
 
 def test_train_listen_follow_and_predict(trained, tmp_path):
