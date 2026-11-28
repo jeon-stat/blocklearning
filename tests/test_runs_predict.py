@@ -254,3 +254,76 @@ def test_web_sample_new_matches_installed():
     v = json.loads(web.sample_new(s, -1, json.dumps(w["input"])))["body"]       # 직접 넣은 값 (원래 단위)
     assert np.allclose(v["x"], X[2], atol=1e-4) and v["label"] is None
     assert json.loads(web.sample_new(s, 99, "null"))["status"] == 400
+
+
+def _titanic_like(tmp_path, n=120, seed=0):
+    """번호·이름(안 씀) + 숫자·글자 입력 + 빈 칸 + 정답이 가운데 있는 표 (실제 공개 표 데이터 모양)."""
+    rng = np.random.default_rng(seed)
+    head = ["Id", "Survived", "Pclass", "Name", "Sex", "Age", "Port"]
+    rows = []
+    for i in range(n):
+        sex = ["male", "female"][int(rng.integers(2))]
+        age = "" if i % 9 == 0 else f"{rng.uniform(1, 70):.0f}"
+        surv = int(sex == "female") if rng.random() < 0.9 else int(sex == "male")
+        rows.append([str(i + 1), str(surv), str(int(rng.integers(1, 4))), f"Person {i}", sex, age, ["S", "C", "Q"][i % 3]])
+    f = tmp_path / "titanic.csv"
+    f.write_text("\n".join(",".join(r) for r in [head] + rows), encoding="utf-8")
+    return f, head, rows
+
+
+def test_predict_same_csv_with_skipped_and_text_columns(tmp_path):
+    """'안 씀' 열·글자 열·빈 칸이 있는 CSV로 학습한 뒤, 같은 파일·정답 뺀 파일·열 순서를 바꾼 파일·입력 열만 넣은 파일로 추론."""
+    f, head, rows = _titanic_like(tmp_path)
+    s = Studio()
+    cols = s.call("POST", "/api/data/columns", {"path": str(f)})[1]["columns"]
+    assert [c["role"] for c in cols] == ["skip", "target", "input", "skip", "input", "input", "input"]
+    tg = [j for j, c in enumerate(cols) if c["role"] == "target"]
+    sk = [j for j, c in enumerate(cols) if c["role"] == "skip"]
+    c, r = s.call("POST", "/api/data/load", {"path": str(f), "targets": tg, "skip": sk})
+    assert c == 200 and r["summary"]["filled_cells"] == 14 and "dropped_rows" not in r["summary"]
+    assert [x["name"] for x in r["summary"]["input_columns"]] == ["Pclass", "Sex", "Age", "Port"]
+    _train(s, 20)
+    c, full = s.call("POST", "/api/predict", {"path": str(f)})
+    assert c == 200 and full["has_label"] and full["summary"]["n"] == len(rows) and full["summary"]["accuracy"] > 0.75
+    want = [x["pred"] for x in full["rows"]]
+
+    def write(name, cols_idx, header=True, order=None):
+        p = tmp_path / name
+        idx = order or cols_idx
+        lines = ([",".join(head[j] for j in idx)] if header else []) + [",".join(r[j] for j in idx) for r in rows]
+        p.write_text("\n".join(lines), encoding="utf-8")
+        return str(p)
+
+    no_label = write("b.csv", [0, 2, 3, 4, 5, 6])                    # 정답 열만 뺌
+    shuffled = write("c.csv", None, order=[6, 5, 4, 3, 2, 1, 0])     # 열 순서가 달라도 머리글 이름으로
+    only = write("d.csv", [2, 4, 5, 6], header=False)                # 입력 열만, 머리글 없음
+    for p, labeled in ((no_label, False), (shuffled, True), (only, False)):
+        c, r = s.call("POST", "/api/predict", {"path": p})
+        assert c == 200, r
+        assert [x["pred"] for x in r["rows"]] == want and r["has_label"] == labeled
+    c, r = s.call("POST", "/api/predict", {"path": write("e.csv", [2, 4, 5])})
+    assert c == 400 and "열이 3개" in r["error"]["message"]
+    # ⑤ 직접 넣기: 원래 열마다 (글자 그대로, 빈 칸은 평균)
+    c, r = s.call("POST", "/api/predict", {"rows": [["3", "male", "", "S"], [1, "female", 30, "C"]]})
+    assert c == 200 and len(r["rows"]) == 2
+    c, a = s.call("POST", "/api/activations", {"rows": [1, "female", 30, "C"]})
+    assert c == 200 and a["prediction"] == r["rows"][1]["pred"]
+    # 내보낸 PyTorch 코드: 원래 칸을 넣으면 BlockLearning과 같은 예측
+    out = tmp_path / "gen" / "m.py"
+    c, r = s.call("POST", "/api/code/save", {"graph": G, "path": str(out)})
+    assert c == 200 and r["trained"]
+    code = out.read_text(encoding="utf-8")
+    assert "def encode(rows):" in code and "rows = encode(rows)" in code
+    import importlib.util
+    import os
+    spec = importlib.util.spec_from_file_location("m_gen", out)
+    mod = importlib.util.module_from_spec(spec)
+    cwd = os.getcwd()
+    os.chdir(out.parent)
+    try:
+        spec.loader.exec_module(mod)
+        model, info = mod.load_trained()
+        got = mod.predict(model, info, [[r[j] for j in (2, 4, 5, 6)] for r in rows[:30]])
+    finally:
+        os.chdir(cwd)
+    assert got == want[:30]

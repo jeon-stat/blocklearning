@@ -15,8 +15,8 @@ import csv
 
 import numpy as np
 
-from blocklearning.data import (IMAGE_EXTS, MAX_ISSUES, DataError, Issue, _num, _pixels01, _read_rows, image_files,
-                           read_series_folder)
+from blocklearning.data import (IMAGE_EXTS, MAX_ISSUES, DataError, Issue, _has_header, _missing, _num, _pixels01, _read_rows,
+                           encode_row, has_text, image_files, read_series_folder)
 
 MAX_ROWS = 20000           # 한 번에 예측하는 샘플 수 상한
 SHOW_ROWS = 500            # 화면 표에 보이는 행 수 (CSV에는 전부)
@@ -92,6 +92,15 @@ def read_new(d, b: dict) -> dict:
         if not b.get("path"):
             raise _err("시계열 예측은 긴 시계열 CSV로 예측함", "한 행 = 한 시점인 CSV를 고르세요 (학습 때와 같은 값 열)")
         names, X, labels = _read_forecast(d, str(b["path"]))
+    elif b.get("rows") is not None and has_text((d.source or {}).get("inputs")) and             all(isinstance(r, (list, tuple)) and len(r) == len(d.source["inputs"]) for r in b["rows"]):
+        spec, X = d.source["inputs"], []                       # 글자 열이 있는 표: 원래 열마다 한 칸 (글자는 그대로)
+        for r in b["rows"]:
+            vals, _, bad = encode_row(list(r), spec)
+            if bad:
+                raise DataError([bad])
+            X.append(vals)
+        X = np.asarray(X, dtype=np.float64)
+        names, labels = [f"입력 {i + 1}" for i in range(len(X))], None
     elif b.get("rows") is not None:
         rows = b["rows"]
         try:
@@ -152,19 +161,72 @@ def _read_forecast(d, path: str) -> tuple:
 
 
 def _read_csv(d, path: str) -> tuple:
-    n_feat = int(d.X_train.shape[1])
+    """새 데이터 CSV → (행 이름, 원래 값, 정답 또는 None). CSV로 학습했으면 학습 때 열 역할을 그대로 씀:
+    머리글의 열 이름으로 맞추거나, 학습 CSV와 열 수가 같으면(정답 열은 빼도 됨) 같은 자리의 열을 씀.
+    빈 칸은 학습 때처럼 채우고, 글자 열은 같은 0/1 칸으로 바꿈. 입력 열만 있는 CSV도 받음."""
     numbered = _read_rows(path)
     if not numbered:
         raise _err("파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")
+    src = d.source or {}
+    spec = src.get("inputs")
+    if not spec:
+        return _read_csv_values(d, numbered)
+    orig = list(src.get("columns") or [])
+    tg = [int(t) for t in (src.get("targets") or [src.get("label_col")]) if t is not None]
+    first, ncol = numbered[0][1], len(numbered[0][1])
+    header = False
+    if all(s["name"] in first for s in spec) and len(set(first)) == len(first):     # 머리글의 열 이름으로 맞춤 (순서가 달라도 됨)
+        header = True
+        pick = [first.index(s["name"]) for s in spec]
+        tname = orig[tg[0]] if len(tg) == 1 and tg[0] < len(orig) else None
+        lab = first.index(tname) if tname in first else None
+    else:
+        header = _has_header(numbered)
+        if orig and ncol == len(orig):                         # 학습 CSV와 같은 모양 (정답 열 포함)
+            pick, lab = [s["col"] for s in spec], (tg[0] if len(tg) == 1 else None)
+        elif orig and tg and ncol == len(orig) - len(tg):      # 정답 열만 뺀 모양
+            pick, lab = [s["col"] - sum(t < s["col"] for t in tg) for s in spec], None
+        elif ncol == len(spec):                                # 입력 열만
+            pick, lab = list(range(ncol)), None
+        elif ncol == len(spec) + 1:                            # 입력 열 + 마지막 열 정답
+            pick, lab = list(range(len(spec))), ncol - 1
+        else:
+            n_all = f"학습 CSV와 같은 열 {len(orig)}개(정답 열은 빼도 됨)나 " if orig else ""
+            raise _err(f"열이 {ncol}개 (학습 CSV는 {len(orig) or len(spec)}개, 그중 입력 {len(spec)}개)",
+                       f"{n_all}입력 열 {len(spec)}개만 있는 CSV를 고르세요")
+    issues, X, labels, names = [], [], [], []
+    for rn, r in (numbered[1:] if header else numbered):
+        if len(r) != ncol:
+            issues.append(Issue(rn, None, f"{rn}행: 칸 수가 {len(r)}개 (다른 행은 {ncol}개)", "빠지거나 남는 쉼표가 있는지 확인하세요"))
+        else:
+            vals, _, bad = encode_row([r[k] for k in pick], spec, rn)
+            if bad:
+                issues.append(bad)
+            else:
+                X.append(vals)
+                labels.append("" if lab is None or _missing(r[lab]) else r[lab])
+                names.append(f"{rn}행")
+        if len(issues) >= MAX_ISSUES:
+            break
+    if issues:
+        raise DataError(issues[:MAX_ISSUES])
+    X = np.asarray(X, dtype=np.float64).reshape(len(X), -1)
+    if d.image and len(X) and X.max() > 1:                   # 픽셀 0–255 → 0–1 (학습 때처럼)
+        X = X / (255.0 if X.max() <= 255 else X.max())
+    return names, X, (labels if lab is not None and any(labels) else None)
+
+
+def _read_csv_values(d, numbered: list) -> tuple:
+    """CSV가 아닌 것(예시·시계열 폴더)으로 학습한 모델: 값 열(과 정답 열 하나)만 있는 CSV."""
+    n_feat = int(d.X_train.shape[1])
     ncol = len(numbered[0][1])
     if ncol == n_feat:
         lc = None
     elif ncol == n_feat + 1:
-        lc = d.source.get("label_col", ncol - 1) if d.source.get("path") else ncol - 1
-        lc = lc if isinstance(lc, int) and 0 <= lc < ncol else ncol - 1
+        lc = ncol - 1
     else:
         raise _err(f"열이 {ncol}개 (학습은 값 열 {n_feat}개)",
-                   f"학습 CSV와 같은 값 열 {n_feat}개 (정답 열은 있어도 없어도 됨)로 맞추세요")
+                   f"학습 데이터와 같은 값 열 {n_feat}개 (정답 열은 있어도 없어도 됨)로 맞추세요")
     feats = [j for j in range(ncol) if j != lc]
     first = numbered[0][1]
     if any(first[j] and _num(first[j]) is None for j in feats) or (lc is not None and len(numbered) > 1 and
@@ -410,9 +472,15 @@ def new_data_kinds(d) -> list:
     if d.task == "segmentation":
         return ex
     if d.task == "multi":                                   # 정답 열이 여럿인 CSV는 ② 역할 표가 생기면
-        return ex + (["rows"] if d.X_train.shape[1] <= 40 else [])
+        return ex + (["rows"] if _n_inputs(d) <= 40 else [])
     if d.source.get("series_folder"):
         return ex + ["series", "csv"]
     if d.image:
         return ex + ["folder", "csv"]
-    return ex + (["csv", "rows"] if d.X_train.shape[1] <= 40 else ["csv"])
+    return ex + (["csv", "rows"] if _n_inputs(d) <= 40 else ["csv"])
+
+
+def _n_inputs(d) -> int:
+    """직접 넣을 칸 수: 글자 열이 있으면 원래 열 수 (0/1 칸으로 나누기 전), 아니면 값 수."""
+    inputs = (d.source or {}).get("inputs")
+    return len(inputs) if has_text(inputs) else int(d.X_train.shape[1])

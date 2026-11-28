@@ -614,7 +614,7 @@ function afterApp() {
     b.onclick = async (ev) => { if (await pickInto(inputId, opts)) orig && orig.call(b, ev); };
   };
   const csvLoad = $("btn-csv") && $("btn-csv").onclick;
-  wrapBtn("btn-csv", "csv-path", { accept: ".csv,.tsv,.txt" }, "CSV 파일 고르기");
+  wrapBtn("btn-csv", "csv-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "CSV 파일 고르기");
   const panel = $("step-data"), dz = $("dropzone");      // CSV를 ② 데이터 화면에 끌어 놓기
   if (panel && dz && csvLoad) {
     dz.hidden = false;
@@ -623,7 +623,7 @@ function afterApp() {
     panel.addEventListener("drop", async (e) => {
       e.preventDefault();
       panel.classList.remove("drag");
-      const f = Array.from((e.dataTransfer && e.dataTransfer.files) || []).find((x) => /\.(csv|tsv|txt)$/i.test(x.name));
+      const f = Array.from((e.dataTransfer && e.dataTransfer.files) || []).find((x) => /\.(csv|tsv|txt|data|dat)$/i.test(x.name));
       if (!f) return window.showMessage && window.showMessage("CSV 파일만 끌어 놓을 수 있습니다", "이미지 폴더는 [이미지 폴더 고르기]로 고르세요");
       const el = $("csv-path");
       el.dataset.path = await writeFiles([f]);
@@ -632,7 +632,7 @@ function afterApp() {
     });
   }
   wrapBtn("btn-folder", "folder-path", { dir: true }, "이미지 폴더 고르기");
-  wrapBtn("btn-predict-csv", "predict-path", { accept: ".csv,.tsv,.txt" }, "CSV 파일 고르고 추론");      // ⑤ 추론
+  wrapBtn("btn-predict-csv", "predict-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "CSV 파일 고르고 추론");      // ⑤ 추론
   wrapBtn("btn-predict-folder", "predict-folder", { dir: true }, "그림 폴더 고르고 추론");
   wrapBtn("btn-predict-series", "predict-series", { dir: true }, "폴더 고르고 추론");
   wrapBtn("btn-series-scan", "series-path", { dir: true }, "폴더 고르기");
@@ -640,7 +640,7 @@ function afterApp() {
   if (lf) {
     const b = document.createElement("button");
     b.textContent = "정답 표 고르기";
-    b.onclick = async () => { if (await pickInto("series-label-file", { accept: ".csv,.tsv,.txt" })) lf.dispatchEvent(new Event("change")); };
+    b.onclick = async () => { if (await pickInto("series-label-file", { accept: ".csv,.tsv,.txt,.data,.dat" })) lf.dispatchEvent(new Event("change")); };
     lf.after(b);
   }
   const dev = $("device");

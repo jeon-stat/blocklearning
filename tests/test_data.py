@@ -58,18 +58,64 @@ def test_non_numeric_cell_reports_location(tmp_path):
     assert any(i.row == 3 and i.col == 5 for i in e.value.issues)
 
 
-def test_empty_cell_rows_are_dropped_and_counted(tmp_path):
-    """빈 칸이 있는 행은 빼고 읽고, 몇 행인지 요약에 (화면 카드). 모든 행에 빈 칸이면 오류."""
+def test_empty_cells_filled_and_empty_label_rows_dropped(tmp_path):
+    """빈 입력 칸(빈 칸·NA·?)은 그 열의 평균으로 채우고 몇 칸인지 요약에, 정답이 빈 행만 뺌 (화면 카드). 모든 정답이 비면 오류."""
     rows = _rows()
     n = len(rows)                                     # 머리글 없음
-    rows[4][1] = ""
+    col = [r[1] for r in rows]
+    rows[4][1], rows[5][2], rows[6][3] = "", "NA", "?"
+    rows[7][8] = ""                                   # 정답 빈 칸
     d = load_csv(_write(tmp_path / "a.csv", rows))
-    assert len(d.y_train) + len(d.y_test) == n - 1 and d.summary()["dropped_rows"] == 1
+    s = d.summary()
+    assert len(d.y_train) + len(d.y_test) == n - 1 and s["dropped_rows"] == 1 and s["filled_cells"] == 3
+    fill = d.source["inputs"][1]["fill"]
+    assert abs(fill - np.mean([v for i, v in enumerate(col) if i not in (4, 7)])) < 1e-4   # 정답이 빈 행은 평균에서도 뺌
+    raw = d.raw(np.concatenate([d.X_train, d.X_test]))
+    assert np.isclose(raw[:, 1], fill, atol=1e-4).any()
     rows = _rows()
-    for i, r in enumerate(rows):                      # 행마다 다른 열이 빔 (열 하나가 통째로 비면 그 열은 '안 씀'으로 빠짐)
-        r[i % 8] = ""
+    for r in rows:
+        r[8] = ""
     with pytest.raises(DataError):
         load_csv(_write(tmp_path / "b.csv", rows))
+
+
+def test_text_columns_become_one_hot_inputs(tmp_path):
+    """글자 열(성별·지역)은 값마다 0/1 칸. 역할을 안 정하면 종류가 적은 글자 열은 입력, 이름처럼 다 다른 열은 안 씀.
+    값이 너무 많은 글자 열을 입력으로 고르면 쉬운 말 오류."""
+    rng = np.random.default_rng(0)
+    rows = [[f"사람{i}", rng.choice(["남", "여"]), round(float(rng.normal()), 3), ["서울", "부산", "대구"][i % 3], "", i % 2]
+            for i in range(60)]
+    for r in rows:
+        r[4] = str(round(float(rng.normal()), 3))
+    rows[3][1] = "NA"                                 # 빈 글자 칸 → 0/1 칸 모두 0
+    path = _write(tmp_path / "t.csv", rows, header=["이름", "성별", "키", "지역", "몸무게", "정답"])
+    d = load_csv(path)
+    assert d.source["skip"] == [0] and d.length == 2 + 1 + 3 + 1
+    assert d.features == ["성별=남", "성별=여", "키", "지역=대구", "지역=부산", "지역=서울", "몸무게"]
+    s = d.summary()
+    assert [c["name"] for c in s["input_columns"]] == ["성별", "키", "지역", "몸무게"] and s["input_columns"][0]["cats"] == ["남", "여"]
+    raw = d.raw(np.concatenate([d.X_train, d.X_test]))
+    assert set(np.round(raw[:, 0] + raw[:, 1], 6)) == {0.0, 1.0} and set(np.round(raw[:, 3:6].sum(1), 6)) == {1.0}
+    from blocklearning.data import csv_columns
+    roles = [c["role"] for c in csv_columns(path)["columns"]]
+    assert roles == ["skip", "input", "input", "input", "input", "target"]
+    many = [[f"x{i}", i % 2] + [round(float(rng.normal()), 3)] for i in range(150)]
+    with pytest.raises(DataError, match="글자 값이 150가지"):
+        load_csv(_write(tmp_path / "m.csv", many, header=["코드", "y", "v"]), targets=[1], skip=[])
+
+
+def test_header_and_target_guess(tmp_path):
+    """머리글 없는 파일의 첫 행에 글자 칸이 있어도 데이터로 읽음 (adult 같은 파일). 정답 열은 이름(target·label·survived 등)으로 짐작."""
+    from blocklearning.data import csv_columns
+    rows = [[30 + i, ["a", "b"][i % 2], 1000 + i, ["x", "y", "z"][i % 3], ["<=50K", ">50K"][i % 2]] for i in range(30)]
+    path = _write(tmp_path / "noh.csv", rows)
+    c = csv_columns(path)
+    assert not c["header"] and c["n_rows"] == 30 and c["columns"][0]["name"] == "열 1"
+    d = load_csv(path)
+    assert len(d.y_train) + len(d.y_test) == 30
+    rows = [[i, i % 2, ["m", "f"][i % 2], 20 + i % 7] for i in range(40)]
+    c = csv_columns(_write(tmp_path / "t.csv", rows, header=["PassengerId", "Survived", "Sex", "Age"]))
+    assert [x["role"] for x in c["columns"]] == ["skip", "target", "input", "input"]
 
 
 def test_thousands_separator_numbers():

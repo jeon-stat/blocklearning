@@ -154,6 +154,11 @@ class Dataset:
             s["csv_channels"] = int(src.get("channels") or 1)
         if src.get("dropped_rows"):
             s["dropped_rows"] = int(src["dropped_rows"])
+        if src.get("filled_cells"):
+            s["filled_cells"] = int(src["filled_cells"])
+        if has_text(src.get("inputs")) and not self.image:     # 글자 열이 있으면: 원래 열마다 (화면이 0/1 칸을 다시 묶어 보이고, ⑤ 직접 넣기는 고르기 칸)
+            s["input_columns"] = [{"name": c["name"], "kind": c["kind"], **({"cats": c["cats"], "mode": c.get("mode", c["cats"][0])} if c["kind"] == "cat" else {"mean": c["fill"]})}
+                                  for c in src["inputs"]]
         return s
 
     def _summary(self) -> dict:
@@ -294,20 +299,108 @@ def _num(s: str) -> Optional[float]:
 _THOUSANDS = re.compile(r"[-+]?\d{1,3}(,\d{3})+(\.\d+)?")
 
 
-def _is_header(first: list, feats: list, lc: int, rest: list) -> bool:
-    """첫 줄이 머리글인지: 값 칸에 숫자가 아닌 것이 있거나, 정답 칸만 글자인데 다른 행의 정답은 숫자이거나,
-    pandas 기본 머리글처럼 0, 1, 2, … (또는 1, 2, …)로 이어지는 정수."""
-    if any(first[j] and _num(first[j]) is None for j in feats):
+MISSING = {"", "na", "n/a", "nan", "null", "none", "?", "-", "#n/a"}   # 빈 칸으로 보는 값 (Excel·R·pandas가 흔히 씀)
+MAX_CATS = 100            # 글자 열을 입력으로 쓸 때 값 종류의 상한 (넘으면 이름·번호 같은 열이라 안 씀)
+GUESS_CATS = 50           # 역할을 짐작할 때 글자 열을 입력으로 두는 값 종류 상한
+
+
+def _missing(c) -> bool:
+    return str(c).strip().lower() in MISSING
+
+
+def _has_header(numbered: list) -> bool:
+    """첫 줄이 머리글인지: 첫 줄은 글자인데 그 아래(앞 50행)는 숫자인 열이 있거나, 첫 줄이 모두 글자이고 그 값이
+    아래 같은 열에 한 번도 안 나오거나, pandas 기본 머리글처럼 0, 1, 2, … (또는 1, 2, …)로 이어지는 정수.
+    (날짜·등급 같은 글자 열은 아래도 글자라 증거가 아님 — 머리글 없는 파일의 첫 행을 잃지 않게.)"""
+    first, rest = numbered[0][1], [r for _, r in numbered[1:51]]
+    text = [j for j, c in enumerate(first) if c and not _missing(c) and _num(c) is None]
+    if not rest:
+        return bool(text)
+    for j in text:
+        below = [r[j] for r in rest if j < len(r) and not _missing(r[j])]
+        if below and sum(_num(c) is not None for c in below) >= 0.9 * len(below):
+            return True
+    if first and len(text) == len(first) and all(c not in {r[j] for r in rest if j < len(r)} for j, c in enumerate(first)):
         return True
-    label_others = [r[lc] for _, r in rest[:20] if len(r) > lc]
-    if first[lc] and _num(first[lc]) is None and label_others and all(_num(v) is not None for v in label_others):
-        return True
-    vals = [_num(first[j]) for j in feats]
-    if all(v is not None and float(v).is_integer() for v in vals) and len(vals) >= 3:
+    vals = [_num(c) for c in first]
+    if len(vals) >= 3 and all(v is not None and float(v).is_integer() for v in vals):
         ints = [int(v) for v in vals]
         if ints == list(range(ints[0], ints[0] + len(ints))) and ints[0] in (0, 1):
             return True
     return False
+
+
+def _text_column(cells: list) -> bool:
+    """값이 글자인 열 (빈 칸 빼고 90% 넘게 숫자가 아님)."""
+    cells = [c for c in cells if not _missing(c)]
+    return bool(cells) and sum(_num(c) is not None for c in cells) < 0.9 * len(cells)
+
+
+def _few_kinds(cells: list, limit: int = GUESS_CATS) -> bool:
+    """글자 열을 입력(범주)으로 둘 만한지: 값 종류가 limit 이하이고 행 수의 절반보다 적음 (이름·번호·날짜는 아님)."""
+    vals = [c for c in cells if not _missing(c)]
+    k = len(set(vals))
+    return 0 < k <= limit and k < 0.5 * len(vals)
+
+
+def input_spec(rows: list, feats: list, names: list, allow_text: bool = True) -> list:
+    """입력 열마다 바꾸는 법 [{"col", "name", "kind": "num", "fill": 평균} | {"col", "name", "kind": "cat", "cats": [...]}].
+    숫자 열의 빈 칸은 그 열의 평균으로 채우고, 글자 열은 값마다 0/1 칸 하나 (원-핫). 추론할 때도 같은 것을 씀."""
+    spec, issues = [], []
+    for j in feats:
+        cells = [r[j] for r in rows if j < len(r) and not _missing(r[j])]
+        if not cells:
+            issues.append(Issue(None, j + 1, f"'{names[j]}' 열이 모두 비어 있음", "역할 표에서 이 열을 '안 씀'으로 두세요"))
+            continue
+        if allow_text and _text_column(cells):
+            cats = sorted(set(cells))
+            if len(cats) > MAX_CATS:
+                issues.append(Issue(None, j + 1, f"'{names[j]}' 열은 글자 값이 {len(cats):,}가지라 입력으로 쓸 수 없음",
+                                    f"역할 표에서 이 열을 '안 씀'으로 두세요 (글자 열은 값이 {MAX_CATS}가지 이하일 때 입력으로 씀)"))
+                continue
+            spec.append({"col": j, "name": names[j], "kind": "cat", "cats": cats, "mode": max(cats, key=cells.count)})
+        else:
+            v = [x for x in (_num(c) for c in cells) if x is not None]
+            spec.append({"col": j, "name": names[j], "kind": "num", "fill": round(float(np.mean(v)), 6) if v else 0.0})
+    if issues:
+        raise DataError(issues[:MAX_ISSUES])
+    return spec
+
+
+def spec_names(spec: list) -> list:
+    """입력 칸 이름 (글자 열은 '열=값'마다 한 칸)."""
+    return [n for s in spec for n in ([s["name"]] if s["kind"] == "num" else [f"{s['name']}={c}" for c in s["cats"]])]
+
+
+def has_text(spec) -> bool:
+    return any(s.get("kind") == "cat" for s in spec or [])
+
+
+def encode_row(cells: list, spec: list, rn=None) -> tuple:
+    """한 행의 원래 칸 → (숫자 값들, 채운 칸 수, 오류 Issue 또는 None). cells[i]는 spec[i]의 열 (이미 골라 둔 칸).
+    빈 숫자 칸은 평균, 빈 글자 칸·처음 보는 글자 값은 0/1 칸이 모두 0."""
+    vals, filled = [], 0
+    for s, c in zip(spec, cells):
+        c = "" if c is None else str(c).strip()
+        if s["kind"] == "num":
+            if _missing(c):
+                vals.append(s["fill"])
+                filled += 1
+                continue
+            v = _num(c)
+            if v is None:
+                where = f"{rn}행 " if rn else ""
+                return None, filled, Issue(rn, s["col"] + 1, f"{where}'{s['name']}' 열의 '{c[:20]}'은(는) 숫자가 아님",
+                                           "숫자 열에는 숫자만 있어야 합니다 (빈 칸은 평균으로 채움)")
+            vals.append(v)
+        else:
+            one = [0.0] * len(s["cats"])
+            if _missing(c):
+                filled += 1
+            elif c in s["cats"]:
+                one[s["cats"].index(c)] = 1.0
+            vals.extend(one)
+    return vals, filled, None
 
 
 def _delimiter(first_line: str) -> str:
@@ -364,36 +457,52 @@ def _is_row_number(cells: list) -> bool:
     return all(b - a == 1 for a, b in zip(v, v[1:]))
 
 
+TARGET_NAMES = {"target", "label", "labels", "class", "y", "outcome", "result", "survived", "species", "diagnosis",
+                "정답", "라벨", "레이블", "클래스", "결과"}        # 이 이름의 열이 있으면 정답으로 짐작 (없으면 마지막 열)
+
+
 def csv_columns(path: str) -> dict:
     """불러오기 전에 CSV의 열마다 이름·종류(숫자·글자)·값 몇 개와 짐작한 역할 (② 열 고르기: 사용자가 확인하고 불러옴).
-    짐작은 load_csv의 기본과 같음: 마지막 열 = 정답, 글자뿐인 열·0이나 1부터 1씩 느는 번호 열 = 안 씀, 나머지 = 입력."""
+    짐작: 정답 = 이름이 target·label·class 같은 열 (없으면 마지막 열), 0이나 1부터 1씩 느는 번호 열 = 안 씀,
+    글자 열은 값 종류가 적으면(성별·지역 등) 입력, 많으면(이름·날짜·번호) 안 씀, 나머지 = 입력."""
     numbered = _read_rows(path)
     if not numbered:
         raise DataError([Issue(None, None, "파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")])
     ncol = len(numbered[0][1])
     if ncol < 2:
         raise DataError([Issue(1, None, "열이 하나뿐임 (값 열과 정답 열이 모두 있어야 함)", "쉼표로 나뉜 CSV인지, 정답 열이 있는지 확인하세요")])
-    lc, first = ncol - 1, numbered[0][1]
-    header = _is_header(first, [j for j in range(ncol - 1)], lc, numbered[1:])
+    first = numbered[0][1]
+    header = _has_header(numbered)
     names = [(first[j] if j < len(first) else "") or f"열 {j + 1}" for j in range(ncol)] if header else [f"열 {j + 1}" for j in range(ncol)]
     rows = [r for _, r in (numbered[1:] if header else numbered)]
-    head = rows[:50]
+    lc = next((j for j in range(ncol) if header and names[j].strip().lower() in TARGET_NAMES), ncol - 1)
+    full = [[r[j] if j < len(r) else "" for r in rows] for j in range(ncol)]
+    text = [_text_column(full[j][:200]) for j in range(ncol)]
+    n_num = sum(1 for j in range(ncol) if j != lc and not text[j])
     cols = []
     for j in range(ncol):
-        cells = [r[j] for r in head if j < len(r) and r[j] != ""]
-        num = bool(cells) and sum(_num(c) is not None for c in cells) >= 0.9 * len(cells)
-        role = "target" if j == lc else "skip" if not num or _is_row_number([r[j] if j < len(r) else "" for r in rows]) else "input"
-        cols.append({"name": names[j], "kind": "number" if num else "text", "sample": cells[:3], "role": role})
-    if not any(c["role"] == "input" for c in cols):             # 모두 글자 등: 짐작을 버리고 나머지를 입력으로 (불러올 때 오류로 알려 줌)
-        for c in cols[:-1]:
-            c["role"] = "input"
+        cells = [c for c in full[j][:50] if not _missing(c)]
+        if j == lc:
+            role = "target"
+        elif _is_row_number(full[j]):
+            role = "skip"
+        elif not text[j]:
+            role = "input"
+        else:                                                     # 글자 열: 종류가 적고 표 데이터(숫자 열이 적음)일 때만 입력
+            role = "input" if n_num < 50 and _few_kinds(full[j]) else "skip"
+        cols.append({"name": names[j], "kind": "text" if text[j] else "number", "sample": cells[:3], "role": role})
+    if not any(c["role"] == "input" for c in cols):             # 모두 안 씀으로 짐작: 짐작을 버리고 나머지를 입력으로 (불러올 때 오류로 알려 줌)
+        for c in cols:
+            if c["role"] != "target":
+                c["role"] = "input"
     return {"columns": cols, "n_rows": len(rows), "header": header}
 
 
 def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", normalize: bool = True,
              test_ratio: float = 0.2, seed: int = 0, image_width: Optional[int] = None, targets: Optional[list] = None,
              skip: Optional[list] = None, channels: int = 1) -> Dataset:
-    """CSV → Dataset. label_col은 0부터 (None이면 마지막 열). 첫 줄의 특징 칸에 숫자가 아닌 것이 있으면 머리글로 건너뜀.
+    """CSV → Dataset. label_col은 0부터 (None이면 마지막 열). 머리글 판단은 _has_header.
+    입력 열은 input_spec대로 숫자로: 빈 칸은 열 평균, 글자 열(성별·지역 등)은 값마다 0/1 칸. 정답이 빈 행은 뺌.
     image_width: None이면 이미지가 아님. 0이면 픽셀 수가 제곱수일 때 정사각형, 아니면 그 너비 (높이 = 픽셀 수 ÷ 너비).
     역할 표 (② 데이터): targets = 정답 열 번호들 (둘 이상이면 정답 여러 개 — 열마다 분류·값을 스스로 정함),
     skip = 쓰지 않을 열, channels = 값 열을 채널 몇 개로 나눌지 (시계열: 채널 1의 값들, 채널 2의 값들, … 순서)."""
@@ -414,50 +523,58 @@ def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", nor
     if not feats:
         raise DataError([Issue(None, None, "입력으로 쓸 열이 없음", "역할 표에서 입력 열을 하나 이상 두세요")])
     first = numbered[0][1]
-    names: list = []
-    all_names = [f"열 {j + 1}" for j in range(ncol)]
-    if _is_header(first, feats, lc, numbered[1:]):
-        names = [first[j] or f"열 {j + 1}" for j in feats]
-        all_names = [first[j] or f"열 {j + 1}" for j in range(ncol)]
+    header = _has_header(numbered)
+    all_names = [(first[j] if j < len(first) else "") or f"열 {j + 1}" for j in range(ncol)] if header else [f"열 {j + 1}" for j in range(ncol)]
+    if header:
         numbered = numbered[1:]
-    if not targets and not skip and image_width is None:      # 역할을 안 정했으면: 글자뿐인 열(이름·날짜·등급 등)은 안 씀
-        head = [r for _, r in numbered[:20]]
-        text = [j for j in feats if head and sum(_num(r[j]) is None for r in head if j < len(r)) >= 0.9 * len(head)]
-        text += [j for j in feats if j not in text and _is_row_number([r[j] if j < len(r) else "" for _, r in numbered])]   # 1, 2, 3, … 번호 열
-        if text and len(text) < len(feats):
-            skips |= set(text)
+    allow_text = image_width is None and channels <= 1           # 그림·여러 채널 시계열은 숫자만
+    if not targets and not skip and image_width is None:      # 역할을 안 정했으면 csv_columns의 짐작대로: 번호 열·종류가 많은 글자 열은 안 씀
+        full = {j: [r[j] if j < len(r) else "" for _, r in numbered] for j in feats}
+        text = {j: _text_column(full[j][:200]) for j in feats}
+        n_num = sum(1 for j in feats if not text[j])
+        drop = {j for j in feats if _is_row_number(full[j]) or
+                (text[j] and not (allow_text and n_num < 50 and _few_kinds(full[j])))}
+        if drop and len(drop) < len(feats):
+            skips |= drop
             feats = [j for j in feats if j not in skips]
-            names = [all_names[j] for j in feats] if names else []
 
-    issues, X, labels, dropped = [], [], [], 0
+    issues, good, dropped = [], [], 0
     for rn, r in numbered:
         if len(r) != ncol:
             issues.append(Issue(rn, None, f"{rn}행: 칸 수가 {len(r)}개 (다른 행은 {ncol}개)",
                                 "빠지거나 남는 쉼표가 있는지 확인하세요"))
+            if len(issues) >= MAX_ISSUES:
+                break
             continue
-        if any(r[j].strip() == "" for j in feats + lcs):     # 쓰는 열에 빈 칸이 있는 행은 빼고 읽음 (몇 행인지 화면에 알림)
+        if any(_missing(r[t]) for t in lcs):                   # 정답이 빈 행은 빼고 읽음 (몇 행인지 화면에 알림)
             dropped += 1
             continue
-        vals = []
-        for j in feats:
-            v = _num(r[j])
-            if v is None:
-                issues.append(Issue(rn, j + 1, f"{rn}행 {j + 1}열 '{r[j][:20]}'은(는) 숫자가 아님",
-                                    "값 열에는 숫자만 있어야 합니다"))
-                v = np.nan
-            vals.append(v)
-        X.append(vals)
-        labels.append([r[t] for t in lcs])
-        if len(issues) >= MAX_ISSUES:
-            break
+        good.append((rn, r))
     if issues:
         raise DataError(issues[:MAX_ISSUES])
-    if not X:
-        raise DataError([Issue(None, None, f"모든 행({dropped}개)에 빈 칸이 있음", "쓰는 열의 빈 칸을 채우거나, 열 고르기에서 빈 칸이 많은 열을 '안 씀'으로 바꾸세요")])
+    if not good:
+        raise DataError([Issue(None, None, f"모든 행({dropped}개)의 정답 칸이 비어 있음", "정답 열을 다시 고르세요")])
+    spec = input_spec([r for _, r in good], feats, all_names, allow_text)
+    X, labels, filled = [], [], 0
+    for rn, r in good:
+        vals, f, bad = encode_row([r[s["col"]] for s in spec], spec, rn)
+        if bad:
+            issues.append(bad)
+            if len(issues) >= MAX_ISSUES:
+                break
+            continue
+        filled += f
+        X.append(vals)
+        labels.append([r[t] for t in lcs])
+    if issues:
+        raise DataError(issues[:MAX_ISSUES])
+    names = spec_names(spec) if header or has_text(spec) else []
     src = {"path": str(path), "label_col": lc, "normalize": normalize, "test_ratio": test_ratio, "seed": seed, "task": task,
-           "columns": all_names}
+           "columns": all_names, "inputs": spec}
     if dropped:
         src["dropped_rows"] = dropped
+    if filled:
+        src["filled_cells"] = filled
     if targets:
         src["targets"] = lcs
     if skips:

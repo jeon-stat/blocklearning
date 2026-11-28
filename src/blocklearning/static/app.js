@@ -161,9 +161,9 @@ function fetchBack(files) {
 }
 function localSetup() {
   const picks = [                                         // [경로 칸, 고르기 설정, 고른 뒤 누를 단추]
-    ["csv-path", { accept: ".csv,.tsv,.txt" }, "btn-csv"], ["folder-path", { dir: true }, "btn-folder"],
-    ["series-path", { dir: true }, "btn-series-scan"], ["series-label-file", { accept: ".csv,.tsv,.txt" }, ""],
-    ["predict-path", { accept: ".csv,.tsv,.txt" }, "btn-predict-csv"], ["predict-folder", { dir: true }, "btn-predict-folder"],
+    ["csv-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "btn-csv"], ["folder-path", { dir: true }, "btn-folder"],
+    ["series-path", { dir: true }, "btn-series-scan"], ["series-label-file", { accept: ".csv,.tsv,.txt,.data,.dat" }, ""],
+    ["predict-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "btn-predict-csv"], ["predict-folder", { dir: true }, "btn-predict-folder"],
     ["predict-series", { dir: true }, "btn-predict-series"],
   ];
   for (const [id, opts, then] of picks) {
@@ -549,8 +549,9 @@ function subOfExample(k) {
   for (const f of st.catalog) for (const s of f.subtasks) if (s.available && (s.example_data || []).some((e) => e[0] === k)) return [f, s];
   return null;
 }
-function guessKind(s) {                                  // 이미지가 아니면: 열 이름이 항목 이름이고 열이 적으면 표, 아니면 시계열
+function guessKind(s) {                                  // 이미지가 아니면: 글자 열이 있거나 열 이름이 항목 이름이고 열이 적으면 표, 아니면 시계열
   if (s.image) return "image";
+  if (s.input_columns) return "tabular";
   const generic = (s.features || []).every((n) => /^(열\s*\d+|[a-z_]*\d+)$/i.test(String(n).trim()));
   return s.length <= 12 || (s.length <= 40 && !generic) ? "tabular" : "timeseries";
 }
@@ -678,12 +679,13 @@ function onData(s) {
   const cards = fc ? [["학습 창", s.n_train], ["시험 창 (뒤쪽 구간)", s.n_test], ["입력 길이", `지난 ${s.length}개`], ["예측 길이", `다음 ${fc.horizon}개`],
     ["맞힐 값 열", esc(fc.column)], ["점 수", fc.n_points]]
     : [[det ? "학습 그림" : ae ? "학습 샘플 (정상만)" : "학습 샘플", s.n_train], [det ? "시험 그림" : "시험 샘플", s.n_test],
-      s.image ? ["크기 (픽셀)", `${s.image[0]}×${s.image[1]}`] : [tab ? "측정 항목 (열)" : "길이 (시점)", s.length], ["과제", task]];
+      s.image ? ["크기 (픽셀)", `${s.image[0]}×${s.image[1]}`] : [tab ? "측정 항목 (열)" : "길이 (시점)", s.input_columns ? s.input_columns.length : s.length], ["과제", task]];
   if (ae) cards.push(["정상으로 본 클래스", esc(ae.normal)], ["이상으로 본 클래스", ae.others.length ? ae.others.map(esc).join(", ") : "없음 (정상만)"]);
   renderFcBox(s);
   renderRoleBox(s);
   if (det) cards.push(["상자", `${s.detection.n_boxes}개`], ["격자", `${s.detection.grid}×${s.detection.grid}칸`]);
-  if (s.dropped_rows) cards.push(["빈 칸이 있어 뺀 행", s.dropped_rows]);
+  if (s.dropped_rows) cards.push(["정답이 비어 뺀 행", s.dropped_rows]);
+  if (s.filled_cells) cards.push(["빈 칸을 채운 칸", s.filled_cells]);
   if (fc && fc.calendar.length) cards.push(["함께 보는 값", fc.calendar.some((c) => c.startsWith("시각")) ? "요일 · 시각" : "요일"]);
   else if (s.channels > 1) cards.push(["채널", (s.channel_names || []).length ? s.channel_names.map(esc).join(" · ") : `${s.channels}개`]);
   if (multi) for (const t of s.targets) cards.push([`정답 '${esc(t.name)}'`, t.kind === "class" ? `${t.classes.length}클래스`
@@ -701,8 +703,8 @@ function onData(s) {
     : s.image
     ? s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${svgImage(p.values, s.image[0], s.image[1], Math.max(3, Math.round(84 / s.image[1])))}</div>`).join("")
     : tab
-    ? `<table class="tab"><tr>${s.features.map((f) => `<th>${esc(f)}</th>`).join("")}<th class="lab">정답</th></tr>` +
-      s.preview.map((p) => `<tr>${p.values.map((v) => `<td>${fmt(v)}</td>`).join("")}<td class="lab">${esc(p.label)}</td></tr>`).join("") + `</table>`
+    ? `<table class="tab"><tr>${colNames(s).map((f) => `<th>${esc(f)}</th>`).join("")}<th class="lab">정답</th></tr>` +
+      s.preview.map((p) => `<tr>${cells(p.values, s).map((v) => `<td>${typeof v === "number" ? fmt(v) : esc(v)}</td>`).join("")}<td class="lab">${esc(p.label)}</td></tr>`).join("") + `</table>`
     : fc
     ? s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${svgSeries([{ v: p.values, color: FC_COLORS.hist },
       { v: p.future, x0: p.values.length, color: FC_COLORS.y, width: 1.8 }], 240, 60, p.values.length)}</div>`).join("") +
@@ -1876,7 +1878,9 @@ function renderPredictStep() {
   if (s && kinds.includes("rows") && st.predictFormFor !== s) {
     st.predictFormFor = s;
     const means = s.feature_means || [];
-    $("predict-form").innerHTML = s.features.map((f, i) => `<label>${esc(f)} <input type="number" step="any" data-f="${i}" value="${means[i] ?? 0}"></label>`).join("");
+    $("predict-form").innerHTML = s.input_columns
+      ? s.input_columns.map((c, i) => `<label>${esc(c.name)} ${cellInput(c, i, c.kind === "cat" ? c.mode : Number(c.mean.toPrecision(6)))}</label>`).join("")
+      : s.features.map((f, i) => `<label>${esc(f)} <input type="number" step="any" data-f="${i}" value="${means[i] ?? 0}"></label>`).join("");
   }
 }
 $("predict-guard").onclick = (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); };
@@ -1991,7 +1995,7 @@ $("btn-predict-example").onclick = () => runPredict({ example_new: true });
 $("btn-predict-csv").onclick = () => (pathVal("predict-path") ? runPredict({ path: pathVal("predict-path") }) : showMessage("CSV 파일 경로를 넣으세요", "예: C:\\data\\new.csv"));
 $("btn-predict-folder").onclick = () => (pathVal("predict-folder") ? runPredict({ folder: pathVal("predict-folder") }) : showMessage("그림 폴더 경로를 넣으세요"));
 $("btn-predict-series").onclick = () => (pathVal("predict-series") ? runPredict({ series_folder: pathVal("predict-series") }) : showMessage("폴더 경로를 넣으세요"));
-$("btn-predict-rows").onclick = () => runPredict({ rows: [[...document.querySelectorAll("#predict-form [data-f]")].map((el) => Number(el.value))] });
+$("btn-predict-rows").onclick = () => runPredict({ rows: [[...document.querySelectorAll("#predict-form [data-f]")].map(cellValue)] });
 $("btn-predict-download").onclick = () => {
   if (!st.predictCsv) return;
   const a = document.createElement("a");
@@ -2005,15 +2009,34 @@ $("btn-predict-download").onclick = () => {
 // ------------------------------------------------------------ 샘플 하나의 추론 과정 (④ 샘플 따라가기 · ⑤ 추론)
 const isTab = () => !!st.summary && !st.summary.image && inputKind() === "tabular";
 const numOf = (v) => (typeof v === "number" ? Number(v.toPrecision(4)) : v);
+// 글자 열이 있는 표 (summary.input_columns): 값마다 0/1 칸을 원래 열 하나로 묶어 보임
+function colNames(s) { return s.input_columns ? s.input_columns.map((c) => c.name) : s.features; }
+function cells(values, s) {
+  if (!s.input_columns) return values;
+  let k = 0;
+  return s.input_columns.map((c) => {
+    if (c.kind !== "cat") return values[k++];
+    const part = values.slice(k, (k += c.cats.length)), j = part.findIndex((v) => v > 0.5);
+    return j < 0 ? "" : c.cats[j];
+  });
+}
+function cellInput(c, j, v) {
+  if (!c || c.kind !== "cat") return `<input type="number" step="any" data-f="${j}" value="${v}">`;
+  return `<select data-f="${j}" data-cat="1">${(v === "" ? [""] : []).concat(c.cats).map((x) => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+}
+const cellValue = (el) => (el.dataset.cat ? el.value : el.value.trim() === "" ? NaN : Number(el.value));
 function inputPic(input, edit = false) {                  // 입력: 그림 · 표(열 이름과 값, edit면 고칠 수 있는 칸) · 신호
   const im = st.summary.image;
   if (im) return svgImage(input, im[0], im[1], Math.max(3, Math.round(96 / im[1])));
-  if (isTab() && edit)                                     // ⑤ 표 데이터: 열마다 값을 바꿀 수 있는 칸
-    return `<div class="infer-grid">${input.map((v, j) => `<label><span>${esc(st.summary.features[j])}</span>` +
-      `<input type="number" step="any" data-f="${j}" value="${Number(v.toPrecision(6))}"></label>`).join("")}</div>`;
+  if (isTab() && edit) {                                   // ⑤ 표 데이터: 열마다 값을 바꿀 수 있는 칸 (글자 열은 고르기)
+    const cols = st.summary.input_columns, names = colNames(st.summary);
+    return `<div class="infer-grid">${cells(input, st.summary).map((v, j) => `<label><span>${esc(names[j])}</span>` +
+      (cols ? cellInput(cols[j], j, typeof v === "number" ? Number(v.toPrecision(6)) : v)
+        : `<input type="number" step="any" data-f="${j}" value="${Number(v.toPrecision(6))}">`) + `</label>`).join("")}</div>`;
+  }
   if (isTab())                                             // 표 데이터: 크기가 제각각이라 그림보다 표
-    return `<table class="tab"><tr>${st.summary.features.map((f) => `<th>${esc(f)}</th>`).join("")}</tr>` +
-      `<tr>${input.map((v) => `<td>${numOf(v)}</td>`).join("")}</tr></table>`;
+    return `<table class="tab"><tr>${colNames(st.summary).map((f) => `<th>${esc(f)}</th>`).join("")}</tr>` +
+      `<tr>${cells(input, st.summary).map((v) => `<td>${typeof v === "number" ? numOf(v) : esc(v)}</td>`).join("")}</tr></table>`;
   return svgChannels(input, st.summary.channels, 600, 60);
 }
 // a = /api/activations 응답. 그림마다 data-k (입력 input · 어디를 봤나 sal · 어텐션 attn · 블록 id): ⑤ 단계 줄·재생이 찾아 씀
@@ -2146,8 +2169,8 @@ let inferTimer = null;
 function inferEdited(el) {                                 // 표 데이터: 값을 바꾸고 잠깐 쉬면 그 값으로 다시 추론 (입력 칸은 그대로 둠)
   clearTimeout(inferTimer);
   inferTimer = setTimeout(async () => {
-    const vals = [...el.querySelectorAll(".infer-edit [data-f]")].map((x) => (x.value.trim() === "" ? NaN : Number(x.value)));
-    if (!st.inferOrig || vals.some((v) => !Number.isFinite(v))) return;
+    const vals = [...el.querySelectorAll(".infer-edit [data-f]")].map(cellValue);
+    if (!st.inferOrig || vals.some((v) => typeof v === "number" && !Number.isFinite(v))) return;
     const seq = (st.inferSeq = (st.inferSeq || 0) + 1), name = st.inferOrig.name;
     try {
       const a = await api("/api/activations", { rows: vals });

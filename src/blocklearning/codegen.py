@@ -171,6 +171,9 @@ def _io_doc(plan: Plan, data_info: Optional[dict], channels_last: bool) -> list:
         what = "값 한 줄 (시계열이면 시점, 표면 특징)"
     lines = [f"입력: {shape} — {what}"]
     info = data_info or {}
+    cats = [c["name"] for c in info.get("inputs") or [] if c.get("kind") == "cat"]
+    if cats:
+        lines.append(f"글자 열 ({', '.join(cats)})은 값마다 0/1 칸 하나로 바꿔 넣음 (원-핫). 빈 숫자 칸은 학습 데이터의 평균.")
     head = next((s.cfg for s in plan.steps if s.type == "output" and s.cfg.get("head") == "grid"), None)
     if head:
         G, A = head["grid"], head["per_cell"]
@@ -489,6 +492,8 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
                   "def generate(model, n=16):", '    """정규분포에서 뽑은 잠재 값 n개 → 새 샘플 (학습할 때와 같은 정규화한 값)."""', "    model.eval()",
                   "    with torch.no_grad():", f"        return model.decode(torch.randn(n, {lat.cfg.get('dim', 16)}))", "", ""]
     if weights_file:
+        cats = [c for c in (data_info or {}).get("inputs") or []] if any(
+            c.get("kind") == "cat" for c in (data_info or {}).get("inputs") or []) else []
         if plan.kind == "image":
             C_, H_, W_ = plan.in_shape
             shape, n_feat = f"-1, {C_}, {H_}, {W_}", C_ * H_ * W_
@@ -512,8 +517,12 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
             '    info = {k[1:]: z[k] for k in z.files if k.startswith("_")}       # mean, std, classes',
             "    return model.eval(), info",
             "", "",
+        ] + (_encode_code(cats) if cats else []) + [
             "def predict(model, info, rows):",
-            f'    """원래 값 행들 (샘플 수, {n_feat}: 학습 CSV와 같은 열 순서, 정답 열 빼고) → 예측. BlockLearning과 같은 정규화."""',
+            (f'    """원래 칸 행들 (샘플 수, 입력 열 {len(cats)}개: 학습 CSV의 입력 열 순서, 글자는 그대로) → 예측. BlockLearning과 같은 정규화."""'
+             if cats else
+             f'    """원래 값 행들 (샘플 수, {n_feat}: 학습 CSV와 같은 열 순서, 정답 열 빼고) → 예측. BlockLearning과 같은 정규화."""'),
+            *(["    rows = encode(rows)"] if cats else []),
             '    x = (np.asarray(rows, dtype=np.float32) - info["mean"]) / info["std"]',
             f"    x = torch.as_tensor(x.reshape({shape}), dtype=torch.float32)",
             "    with torch.no_grad():",
@@ -522,7 +531,9 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
             "", "",
             'if __name__ == "__main__":',
             "    model, info = load_trained()",
-            f"    rows = np.zeros((2, {n_feat}), dtype=np.float32)         # ← 여기에 내 데이터 (원래 값, 한 행 = 샘플 하나)",
+            (f"    rows = [[c.get('cats', [c.get('fill')])[0] for c in INPUTS]] * 2   # ← 여기에 내 데이터 (원래 칸, 한 행 = 샘플 하나)"
+             if cats else
+             f"    rows = np.zeros((2, {n_feat}), dtype=np.float32)         # ← 여기에 내 데이터 (원래 값, 한 행 = 샘플 하나)"),
             "    print(predict(model, info, rows))",
             "",
         ]
@@ -531,6 +542,26 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
               f"    x = torch.randn({ex_shape})", "    with torch.no_grad():",
               f"        print(model(x).shape)       # torch.Size([4, {plan.n_out}])", ""]
     return "\n".join(lines)
+
+
+def _encode_code(inputs: list) -> list:
+    """글자 열이 있는 표: 원래 칸 → 숫자 (BlockLearning과 같음: 빈 숫자 칸은 평균, 글자 열은 값마다 0/1 칸)."""
+    keep = [{"name": c["name"], "kind": c["kind"], **({"cats": c["cats"]} if c["kind"] == "cat" else {"fill": c["fill"]})} for c in inputs]
+    return ["INPUTS = " + repr(keep) + "   # 입력 열마다: 숫자(빈 칸은 fill) · 글자(cats마다 0/1 칸)",
+            'MISSING = {"", "na", "n/a", "nan", "null", "none", "?", "-", "#n/a"}', "", "",
+            "def encode(rows):",
+            '    """원래 칸 행들 → 숫자 행들."""',
+            "    out = []",
+            "    for r in rows:",
+            "        v = []",
+            "        for c, x in zip(INPUTS, r):",
+            '            empty = str(x).strip().lower() in MISSING',
+            '            if c["kind"] == "num":',
+            '                v.append(c["fill"] if empty else float(x))',
+            "            else:",
+            '                v.extend(1.0 if str(x).strip() == k else 0.0 for k in c["cats"])',
+            "        out.append(v)",
+            "    return out", "", ""]
 
 
 def _torch_gen_code(diff: bool, cond: bool, lat, in_shape: tuple, n_classes: int = 0) -> list:

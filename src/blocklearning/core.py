@@ -19,7 +19,7 @@ from blocklearning.blocks import to_model_input
 from blocklearning.data import (EXAMPLE_KINDS, ALIASES, DataError, _read_table, load_csv, load_example, load_image_folder,
                            load_series_folder, scan_series_folder)
 from blocklearning.graph import build_graph_model, check_graph, from_blocks
-from blocklearning.data import channels_of
+from blocklearning.data import channels_of, has_text
 from blocklearning.jobs import JobManager, TrainSettings, confusion, regression_view, train_job
 
 
@@ -754,6 +754,8 @@ class Studio:
             info["calendar"] = list(d.extra["calendar"])
         if heads:
             info["heads"] = heads
+        if has_text((d.source or {}).get("inputs")):
+            info["inputs"] = d.source["inputs"]
         if d.task == "generation" and (d.extra or {}).get("labels"):
             info["gen_labels"] = list(d.extra["labels"])
         settings = b.get("settings") or self.train_settings or {}

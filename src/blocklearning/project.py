@@ -112,6 +112,10 @@ def export_torch(model, data, path: str) -> dict:
              "(값, 세로, 가로) 순서로 펼친 것 — BlockLearning의 blocklearning.detect.decode로 상자를 풂") if det else "예측값 (원래 단위)"}
     if det:
         info["grid"], info["per_cell"] = data.n_out.grid, data.n_out.per_cell
+    inputs = (data.source or {}).get("inputs") or []
+    if any(c.get("kind") == "cat" for c in inputs):        # 글자 열: 값마다 0/1 칸 (features의 '열=값'), 빈 숫자 칸은 fill
+        info["inputs"] = inputs
+        info["input"] = "행 하나 = 샘플 하나. 학습 CSV의 입력 열을 숫자로 바꾼 값: 숫자 열은 원래 값(빈 칸은 inputs의 fill), 글자 열은 inputs의 cats마다 0/1 칸"
     if data.task == "multi":
         info["heads"] = data.n_out.heads
         info["output"] = "정답마다 머리를 이어 붙인 한 줄 (heads의 start·size): 분류 머리는 클래스 점수, 값 머리는 예측값 (원래 단위)"

@@ -114,7 +114,8 @@ def test_csv_roles(tmp_path):
     f.write_text("\n".join(rows), encoding="utf-8")
     d = load_csv(str(f))                                              # 기본: 마지막 열이 정답
     s = d.summary()
-    assert d.task == "regression" and [c["role"] for c in s["columns"]] == ["skip", "input", "input", "input", "skip", "target"]   # 번호·글자 열은 안 씀
+    assert d.task == "regression" and [c["role"] for c in s["columns"]] == ["skip", "input", "input", "input", "input", "target"]   # 번호 열은 안 씀, 종류가 적은 글자 열은 0/1 칸
+    assert d.features == ["a", "b", "c", "등급=나쁨", "등급=좋음"]
     d = load_csv(str(f), targets=[4, 5], skip=[0])                    # 정답 둘 (분류 + 값), ID는 안 씀
     assert d.task == "multi" and [h["kind"] for h in d.n_out.heads] == ["class", "value"] and d.X_train.shape[1] == 3
     assert [c["role"] for c in d.summary()["columns"]] == ["skip", "input", "input", "input", "target", "target"]
@@ -162,7 +163,7 @@ def test_csv_columns_before_load(tmp_path):
     assert r["n_rows"] == 30 and r["header"]
     assert [(c["name"], c["kind"], c["role"]) for c in r["columns"]] == [
         ("ID", "number", "skip"), ("날짜", "text", "skip"), ("온도", "number", "input"), ("압력", "number", "input"),
-        ("등급", "text", "skip"), ("수율", "number", "target")]
+        ("등급", "text", "input"), ("수율", "number", "target")]
     assert r["columns"][4]["sample"][0] == "불량"
     g = tmp_path / "w.csv"                                              # 머리글 없는 시계열 (140열 + 정답)
     g.write_text("\n".join(",".join(f"{np.sin(t / 5 + i):.3f}" for t in range(140)) + f",{'정상' if i % 2 else '이상'}" for i in range(20)),
