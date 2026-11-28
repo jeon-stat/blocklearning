@@ -11,33 +11,8 @@ const st = { step: "data", summary: null, ed: null, graph: null, checked: null, 
 const inputKind = () => (st.summary && st.summary.image ? "image" : st.sub && st.sub.input !== "audio" ? st.sub.input : "timeseries");   // 소리는 모델 쪽에서 시계열 (멜 칸 = 채널)
 const isAudio = () => !!(st.summary && st.summary.audio);
 // ------------------------------------------------------------ 소리: 스펙트로그램·파형 그림과 듣기 단추 (재생은 audio.js)
-// 값은 멜 칸(채널)이 먼저 펼친 dB (멜 0 = 가장 낮은 소리). 그림은 위아래를 뒤집어 높은 소리가 위로
-const SPEC_TONES = { ink: [[255, 255, 255], [224, 231, 255], [129, 140, 248], [67, 56, 202], [30, 27, 75]], gray: [[255, 255, 255], [203, 213, 225], [100, 116, 139]] };
-function ramp(stops, t) {
-  t = Math.max(0, Math.min(1, t)) * (stops.length - 1);
-  const i = Math.min(stops.length - 2, Math.floor(t)), f = t - i;
-  return stops[i].map((a, k) => Math.round(a + (stops[i + 1][k] - a) * f));
-}
-function specURL(vals, H, W, tone = "ink", sal = null) {
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < H * W; i++) { if (vals[i] < lo) lo = vals[i]; if (vals[i] > hi) hi = vals[i]; }
-  if (hi - lo < 1e-9) hi = lo + 1;
-  let sl = null;
-  if (sal && sal.length === H * W) sl = sal;
-  else if (sal && sal.length === W) sl = Array.from({ length: H * W }, (_, i) => sal[i % W]);    // 시점마다 하나면 세로로 같게
-  const shi = sl ? sl.reduce((a, b) => Math.max(a, b), 0) || 1 : 1;
-  const c = document.createElement("canvas");
-  c.width = W; c.height = H;
-  const g = c.getContext("2d"), im = g.createImageData(W, H), stops = SPEC_TONES[tone] || SPEC_TONES.ink;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (H - 1 - y) * W + x, o = (y * W + x) * 4;
-    let [r, gg, b] = ramp(stops, (vals[i] - lo) / (hi - lo));
-    if (sl) { const a = 0.08 + 0.72 * (sl[i] / shi); r = Math.round(r * (1 - a) + 239 * a); gg = Math.round(gg * (1 - a) + 68 * a); b = Math.round(b * (1 - a) + 68 * a); }
-    im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255;
-  }
-  g.putImageData(im, 0, 0);
-  return c.toDataURL();
-}
+// 값은 멜 칸(채널)이 먼저 펼친 dB (멜 0 = 가장 낮은 소리). 그림은 위아래를 뒤집어 높은 소리가 위로 (그리기는 audio.js, 데이터 준비와 같음)
+const specURL = (vals, H, W, tone = "ink", sal = null) => DLAudio.specURL(vals, H, W, tone, sal);
 const cssLen = (v) => (typeof v === "number" ? v + "px" : v);
 function specPic(vals, H, W, w, h, o = {}) {              // o: {key (듣기), tone, sal (어디를 봤나), axes (주파수·시간 눈금)}
   const sp = `<span class="spec"${o.key ? ` data-snd="${esc(o.key)}"` : ""} style="width:${cssLen(w)};height:${cssLen(h)}"><img src="${specURL(vals, H, W, o.tone, o.sal)}" alt=""><i class="playhead"></i></span>`;
@@ -51,14 +26,7 @@ function specPic(vals, H, W, w, h, o = {}) {              // o: {key (듣기), t
     `<div class="tm"><span>0</span><span>${t(a.seconds / 2)}</span><span>${t(a.seconds)}초</span></div></div>`;
 }
 function wavePic(env, w, h, key, color = "#334155") {      // 파형: 구간마다 |값|의 최대 (위아래 대칭)
-  const n = env.length || 1, hi = Math.max(1e-6, ...env), c = document.createElement("canvas");
-  c.width = n; c.height = h;
-  const g = c.getContext("2d");
-  g.fillStyle = "#fff"; g.fillRect(0, 0, n, h);
-  g.fillStyle = color;
-  g.fillRect(0, h / 2 - 0.5, n, 1);
-  env.forEach((v, x) => { const a = Math.max(0.5, (v / hi) * (h / 2 - 1)); g.fillRect(x, h / 2 - a, 1, 2 * a); });
-  return `<span class="spec wave"${key ? ` data-snd="${esc(key)}"` : ""} style="width:${cssLen(w)};height:${h}px"><img src="${c.toDataURL()}" alt=""><i class="playhead"></i></span>`;
+  return `<span class="spec wave"${key ? ` data-snd="${esc(key)}"` : ""} style="width:${cssLen(w)};height:${h}px"><img src="${DLAudio.waveURL(env, h, color)}" alt=""><i class="playhead"></i></span>`;
 }
 const sndBtn = (key, small) => `<button type="button" class="snd${small ? " sm" : ""}" data-snd="${esc(key)}" aria-label="듣기">${window.DLAudio ? DLAudio.ICON.spk : ""}</button>`;
 // 그림: 펼친 값(또는 [H][W]) → 칸마다 색. 흑백은 H·W개, 컬러는 채널이 먼저 (R 전체, G 전체, B 전체). 밝기는 그림 안의 최소~최대
@@ -577,18 +545,18 @@ function renderDataGuide() {
   if (sub && !st.autoTask) $("task").value = sub.task;
   $("normalize-text").textContent = "정규화";
 }
-async function renderLabelJobs() {                      // 웹: 라벨링 페이지에서 만든 작업 (이 브라우저 보관함)
+async function renderLabelJobs() {                      // 웹: 데이터 준비 페이지에서 만든 작업 (이 브라우저 보관함)
   if (!WEB || !window.DLStore || !DLStore.labels) return;
   $("label-card").hidden = false;
   let items = [];
   try { items = await DLStore.labels.list(); } catch (e) { /* 보관함을 못 열면 빈 목록 */ }
-  const kind = { series_folder: "시계열", image_folder: "이미지", table: "표" };
+  const kind = { series_folder: "시계열", image_folder: "이미지", table: "표", audio_folder: "소리" };
   const schema = { class: "클래스", number: "숫자", segments: "구간", boxes: "도형" };
   $("label-jobs").innerHTML = items.length ? items.map((p) => {
     const m = p.meta || {}, ok = m.schema === "class" || m.schema === "number" || (m.schema === "boxes" && m.kind === "image_folder");
     return `<div class="label-job"><div><b>${esc(p.name)}</b><span class="muted">${esc(`${kind[m.kind] || ""} · ${schema[m.schema] || ""} 정답 · ${m.labeled || 0}/${m.total || 0}개`)}</span></div>` +
       (ok ? `<button data-job="${esc(p.id)}">불러오기</button>` : `<span class="muted" title="구간 정답으로 학습하는 과제는 준비 중">학습 과제 준비 중</span>`) + `</div>`;
-  }).join("") : `<p class="muted">아직 없습니다. 라벨링 페이지에서 정답을 붙이면 여기서 불러올 수 있습니다.</p>`;
+  }).join("") : `<p class="muted">아직 없습니다. 데이터 준비에서 정답을 붙이면 여기서 불러올 수 있습니다.</p>`;
 }
 $("label-jobs").onclick = (e) => {
   const b = e.target.closest("[data-job]");
@@ -741,11 +709,11 @@ function onData(s) {
     : [[det ? "학습 그림" : ae ? "학습 샘플 (정상만)" : "학습 샘플", s.n_train], [det ? "시험 그림" : "시험 샘플", s.n_test],
       ...(s.audio ? [["길이", `${s.audio.seconds}초`], ["스펙트로그램", `${s.audio.n_mels}×${s.audio.frames}`]]
         : [s.image ? ["크기 (픽셀)", `${s.image[0]}×${s.image[1]}`] : [tab ? "측정 항목 (열)" : "길이 (시점)", s.input_columns ? s.input_columns.length : s.length]]), ["과제", task]];
-  if (s.audio && s.audio.fitted) cards.push(["길이를 맞춘 파일", s.audio.fitted]);
+  if (s.audio && s.audio.fitted && !(s.predict_kinds || []).includes("example")) cards.push(["길이를 맞춘 파일", s.audio.fitted]);
   if (s.audio && s.audio.skipped) cards.push(["읽지 못해 뺀 파일", s.audio.skipped]);
   if (s.audio && $("audio-len").value !== String(s.audio.seconds)) $("audio-len").value = String(s.audio.seconds);
   if (s.audio) $("data-issues").innerHTML = (s.audio.non_wav ? [`<li>wav가 아닌 파일 ${s.audio.non_wav}개(${s.audio.non_wav_exts.map(esc).join("·")})는 읽지 않았습니다` +
-      `<span class="hint">→ 데이터 준비(왼쪽 아래)에서 폴더를 열면 wav로 바꿔 바로 쓸 수 있습니다</span></li>`] : [])
+      `<span class="hint">→ 데이터 준비(왼쪽 아래)에서 이 폴더를 소리 작업으로 열고 [학습 데이터로 쓰기]를 누르면 wav로 바꿔 씁니다</span></li>`] : [])
     .concat(s.audio.skipped_names.length ? [`<li>읽지 못한 파일: ${s.audio.skipped_names.map(esc).join(", ")}${s.audio.skipped > s.audio.skipped_names.length ? " …" : ""}` +
       `<span class="hint">→ PCM·float wav인지 확인하세요</span></li>`] : []).join("");
   if (ae) cards.push(["정상으로 본 클래스", esc(ae.normal)], ["이상으로 본 클래스", ae.others.length ? ae.others.map(esc).join(", ") : "없음 (정상만)"]);
@@ -928,9 +896,9 @@ async function scanSeries() {
     if (none) $("series-guide").innerHTML = `<b>정답(클래스)이 없어 학습할 수 없습니다.</b> 아래 중 하나로 정답을 알려 주세요.<ol>` +
       `<li>클래스마다 하위 폴더로 나누기: <code>폴더/정상/*.csv</code>, <code>폴더/이상/*.csv</code></li>` +
       `<li>정답 표 CSV를 만들어 위 '정답 표 CSV' 칸에 넣기: 첫 열 = 파일 이름, 둘째 열 = 정답 (예: <code>Cycle_10,정상</code>)</li>` +
-      (WEB ? `<li><a href="label.html" target="_blank" rel="noopener">라벨링 페이지에서 정답 붙이기</a> (새 탭): 같은 폴더를 고르고 정답을 붙인 뒤, 여기 '라벨링한 데이터'에서 불러오기</li></ol>`
+      (WEB ? `<li><a href="label.html" target="_blank" rel="noopener">데이터 준비에서 정답 붙이기</a> (새 탭): 같은 폴더를 고르고 정답을 붙인 뒤, 여기 '준비한 데이터'에서 불러오기</li></ol>`
         : `<li><a href="/label?folder=${encodeURIComponent(path)}&column=${encodeURIComponent(seriesColumns()[0] || "")}" target="_blank">` +
-          `라벨링 작업실에서 정답 붙이기</a> (새 탭): 격자로 훑고, 규칙으로 한꺼번에, 하나씩 크게 보며</li></ol>`);
+          `데이터 준비에서 정답 붙이기</a> (새 탭): 격자로 훑고, 규칙으로 한꺼번에, 하나씩 크게 보며</li></ol>`);
   } catch (e) {
     showError(e);
     $("data-issues").innerHTML = (e.issues || []).map((i) => `<li>${esc(i.message)}<span class="hint">→ ${esc(i.hint)}</span></li>`).join("");
@@ -938,7 +906,7 @@ async function scanSeries() {
 }
 $("btn-series-scan").onclick = scanSeries;
 function seriesColumns() { return [...document.querySelectorAll("#series-columns input:checked")].map((el) => el.value); }   // 둘 이상이면 여러 채널
-$("btn-label").onclick = () => window.open(WEB ? "label.html" : "/label", "_blank");   // 라벨링은 따로 페이지 (새 탭)
+$("btn-label").onclick = () => window.open(WEB ? "label.html" : "/label", "_blank");   // 데이터 준비는 따로 페이지 (새 탭)
 $("series-path").oninput = () => {                        // 폴더를 바꾸면 이전 살펴보기 결과는 버림
   st.seriesScan = null;
   $("series-box").hidden = true;
@@ -2294,7 +2262,7 @@ async function pickInfer(i) {                              // 새 데이터 i의
 function playInfer(el) {                                   // ▶ 재생: 단계마다 약 300ms, 지금 단계만 밝게 (앞은 흐리게), 끝에 확률 막대가 차오름
   const tok = (st.inferPlay = (st.inferPlay || 0) + 1);
   const keys = [...el.querySelectorAll(".infer-steps .chip")].map((c) => c.dataset.k);
-  const lit = () => el.querySelectorAll(".on, .past");
+  const lit = () => el.querySelectorAll("[data-k].on, [data-k].past");      // 단계만 (재생 중인 듣기 단추 .snd.on은 그대로)
   lit().forEach((x) => x.classList.remove("on", "past"));
   el.classList.add("playing", "bars-zero");
   keys.forEach((k, j) => setTimeout(() => {

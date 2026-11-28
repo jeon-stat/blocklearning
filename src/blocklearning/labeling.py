@@ -1,7 +1,8 @@
-"""라벨링 작업실: 시계열 폴더·이미지 폴더·표(CSV)에 정답(클래스 또는 숫자)을 붙인다.
+"""라벨링 작업실(데이터 준비): 시계열 폴더·이미지 폴더·표(CSV)·소리 토막에 정답(클래스 또는 숫자)을 붙인다.
 
 작업 파일(.dllabel, JSON)에 정답·출처·확인 여부·메모를 두고, 샘플 목록과 값은 데이터 폴더에서 다시 읽는다.
-데이터 파일은 절대 바꾸지 않는다. 화면·HTTP는 모른다 (server.py가 감쌈).
+데이터 파일은 절대 바꾸지 않는다 (소리 작업만: 화면이 바꿔 넣은 토막을 작업 파일 옆 '<작업 이름>_소리' 폴더에 씀).
+화면·HTTP는 모른다 (server.py가 감쌈).
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import csv
 import json
 import os
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -33,6 +35,8 @@ THUMB = 120
 DETAIL_MAX = 2000          # 크게 보기: 이보다 길면 구간별 최소·최대로 줄임
 BY = ("manual", "rule", "import", "model")
 CLUSTER_K = (2, 20)        # 묶음 수 범위
+NO_LABEL = "_정답없음"      # 소리 내보내기: 정답 없는 토막의 폴더
+AUDIO_SUFFIX = "_소리"      # 설치형 소리 작업: 작업 파일 옆 '<작업 이름>_소리' 폴더에 토막
 OPS = {"<": np.less, "<=": np.less_equal, ">": np.greater, ">=": np.greater_equal, "==": np.isclose}
 
 
@@ -252,9 +256,20 @@ class LabelProject:
     @classmethod
     def new(cls, data_path: str, column: str, classes: list, file: str, kind: str = "series_folder",
             schema: str = "class", id_col: Optional[str] = None, purpose: str = "general",
-            columns: Optional[list] = None) -> "LabelProject":
-        """새 작업. kind: series_folder | image_folder | table, schema: class | number (회귀) | segments (구간).
-        purpose "anomaly"(이상 탐지)면 클래스를 정상·이상으로 둠 (정상 후보 찾기·정상만 내보내기)."""
+            columns: Optional[list] = None, seconds=None) -> "LabelProject":
+        """새 작업. kind: series_folder | image_folder | table | audio_folder, schema: class | number (회귀) | segments (구간).
+        purpose "anomaly"(이상 탐지)면 클래스를 정상·이상으로 둠 (정상 후보 찾기·정상만 내보내기).
+        audio_folder는 빈 토막 폴더로 시작 (data_path가 비면 작업 파일 옆 '<작업 이름>_소리'), 토막은 add_clips로 넣음."""
+        audio = kind == "audio_folder"
+        if audio:
+            from blocklearning.audio import check_seconds
+            if schema != "class" or purpose != "general":
+                raise _err("소리 작업은 클래스 정답만", "정답을 '클래스 (분류)'로 고르세요")
+            seconds = check_seconds(seconds)
+            data_path = str(data_path or Path(file).with_name(Path(file).name.replace(".dllabel", "") + AUDIO_SUFFIX))
+            d = Path(data_path)
+            if d.exists() and (not d.is_dir() or any(d.iterdir())):
+                raise _err(f"소리 폴더가 이미 있음: {data_path}", "다른 작업 파일 이름을 고르세요 (작업 파일 옆에 '<이름>_소리' 폴더를 만듭니다)")
         if purpose not in PURPOSES:
             raise _err(f"작업 목적 '{purpose}'을(를) 모름", "general 또는 anomaly")
         if purpose == "anomaly":
@@ -276,9 +291,16 @@ class LabelProject:
         extra = [str(c) for c in (columns or []) if str(c) and str(c) != column]
         if kind == "series_folder" and extra:                # 함께 볼 열 (기준 열은 column)
             src["columns"] = [column] + list(dict.fromkeys(extra))
+        if audio:
+            src = {"kind": kind, "path": str(data_path), "seconds": seconds}
         _guard_outside(file, make_source(src).guard_root(), "작업 파일")
         if Path(file).exists():
             raise _err(f"작업 파일이 이미 있음: {file}", "이어서 하려면 '작업 파일 열기'를 쓰고, 새로 하려면 다른 경로를 고르세요")
+        if audio:
+            try:
+                Path(data_path).mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise _err(f"소리 폴더를 만들 수 없음: {data_path} ({type(e).__name__})", "쓸 수 있는 폴더의 경로로 작업 파일을 만드세요")
         meta = {"format": FORMAT, "version": VERSION, "source": src, "purpose": purpose,
                 "schema": {"kind": schema, "classes": [{"name": n, "color": COLORS[i]} for i, n in enumerate(names)]},
                 "items": {}, "updated": ""}
@@ -305,12 +327,14 @@ class LabelProject:
         if not isinstance(meta, dict) or meta.get("format") != FORMAT:
             raise _err(f"BlockLearning 라벨링 작업 파일이 아님: {file}", "라벨링 작업실에서 만든 .dllabel 파일을 여세요")
         src, schema = meta.get("source", {}), meta.get("schema", {})
-        if meta.get("version") != VERSION or src.get("kind") not in ("series_folder", "image_folder", "table") \
+        if meta.get("version") != VERSION or src.get("kind") not in ("series_folder", "image_folder", "table", "audio_folder") \
                 or schema.get("kind") not in SCHEMAS:
             raise _err(f"이 작업실 버전에서는 아직 못 여는 작업: {src.get('kind')} / {schema.get('kind')}",
                        "시계열 폴더·이미지 폴더·표의 클래스·숫자 정답 작업만 열 수 있습니다")
         combo = {"segments": "series_folder", "boxes": "image_folder"}.get(schema.get("kind"))
-        if combo and src.get("kind") != combo:               # 구간은 시계열에서만, 상자는 그림에서만
+        if src.get("kind") == "audio_folder" and schema.get("kind") != "class":
+            combo = "class"
+        if combo and src.get("kind") != combo:               # 구간은 시계열에서만, 상자는 그림에서만, 소리는 클래스만
             raise _err(f"맞지 않는 작업: {src.get('kind')} 데이터에 {schema.get('kind')} 정답", "작업 파일이 손상되었는지 확인하세요")
         meta.setdefault("items", {})
         if meta.get("purpose") not in PURPOSES:
@@ -350,6 +374,8 @@ class LabelProject:
                 clean[n]["segments"] = segs
             if isinstance(it.get("who"), str) and it["who"].strip():
                 clean[n]["who"] = it["who"].strip()[:40]
+            if it.get("removed") is True:                  # 소리 작업에서 지운 토막 (되돌리기로 살아남)
+                clean[n]["removed"] = True
             kind = meta["schema"]["kind"]
             names_ok = {c["name"] for c in meta["schema"]["classes"]}
             cf = it.get("conflict")
@@ -400,7 +426,17 @@ class LabelProject:
         if isinstance(self.meta.get("assigned"), list):   # 나눈 작업: 맡은 샘플만
             mine = set(self.meta["assigned"])
             self.samples = {n: s for n, s in self.samples.items() if n in mine}
-        self.missing = sorted(n for n in self.meta["items"] if n not in self.samples)
+        self._hidden = {}
+        self._sync_removed()
+        self.missing = sorted(n for n, it in self.meta["items"].items() if n not in self.samples and not it.get("removed"))
+
+    def _sync_removed(self) -> None:
+        """지운 토막(정답에 removed 표시)은 샘플 목록에서 숨기고, 되돌리면 다시 보임."""
+        for n, it in self.meta["items"].items():
+            if it.get("removed") and n in self.samples:
+                self._hidden[n] = self.samples.pop(n)
+        for n in [n for n in self._hidden if not self._it(n).get("removed")]:
+            self.samples[n] = self._hidden.pop(n)
 
     # ------------------------------------------------------------ 읽기
     @property
@@ -474,7 +510,9 @@ class LabelProject:
             out.append(n)
         return out
 
-    def items(self, filter: Optional[dict] = None, sort: Optional[dict] = None, page: int = 0, size: int = PAGE) -> dict:
+    def items(self, filter: Optional[dict] = None, sort: Optional[dict] = None, page: int = 0, size: int = PAGE,
+              find: Optional[str] = None) -> dict:
+        """한 쪽의 샘플. find(샘플 이름)를 주면 그 샘플이 있는 쪽 (방금 녹음한 토막으로 넘어갈 때)."""
         names = self._filtered(filter)
         key = (sort or {}).get("key", "name")
         desc = bool((sort or {}).get("desc"))
@@ -491,6 +529,8 @@ class LabelProject:
         else:
             names.sort(reverse=desc)
         size = max(1, int(size))
+        if find in names:
+            page = names.index(find) // size
         pages = max(1, -(-len(names) // size))
         page = min(max(0, int(page)), pages - 1)
         return {"total": len(names), "page": page, "pages": pages,
@@ -523,6 +563,7 @@ class LabelProject:
         before = {n: copy.deepcopy(self.meta["items"].get(n)) for n in names}
         cls_before = copy.deepcopy(self.classes) if classes else None
         fn()
+        self._sync_removed()
         changed = any(self.meta["items"].get(n) != b for n, b in before.items()) or \
             (classes and self.classes != cls_before)
         if not changed:
@@ -549,6 +590,7 @@ class LabelProject:
                 self.meta["items"][n] = it
         if cls_before is not None:
             self.meta["schema"]["classes"] = cls_before
+        self._sync_removed()
         return now, cls_now
 
     def _norm_label(self, label):
@@ -1281,6 +1323,127 @@ class LabelProject:
         except OSError as e:
             raise _err(f"정답 표를 저장할 수 없음: {file} ({type(e).__name__})", "쓸 수 있는 폴더의 경로를 넣으세요")
         return len(lab)
+
+    # ------------------------------------------------------------ 소리 작업: 토막 넣기·지우기·듣기·클래스 폴더로 내보내기
+    def _need_audio(self) -> None:
+        if self.source.kind != "audio_folder":
+            raise _err("소리 작업이 아님", "")
+
+    def _clip_name(self, name, number: bool, taken: set) -> str:
+        """화면이 준 이름 ('하위폴더/이름' 또는 '이름') → 폴더 안의 겹치지 않는 상대 이름 'sub/stem.wav'.
+        number면 끝에 _0001부터 빈 번호 (녹음)."""
+        parts = [p for p in re.split(r"[\\/]+", str(name or "")) if p not in ("", ".", "..")][-2:]
+        parts = [re.sub(r'[<>:"|?*\x00-\x1f]', "_", p).strip(" .")[:80] or "_" for p in parts]
+        stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", parts[-1]) if parts else ""
+        stem = stem or "소리"
+        sub = parts[0] + "/" if len(parts) == 2 else ""
+        i = 0
+        while True:
+            i += 1
+            cand = f"{sub}{stem}_{i:04d}.wav" if number else f"{sub}{stem}.wav" if i == 1 else f"{sub}{stem}_{i}.wav"
+            if cand.lower() not in taken:
+                taken.add(cand.lower())
+                return cand
+
+    def add_clips(self, clips: list) -> dict:
+        """소리 토막 넣기 [{name, rate, pcm(base64 int16), label?, by?, fit?, number?}] → 작업 폴더에 8 kHz 16비트 wav로 씀.
+        fit이면 작업 길이로 맞춤 (녹음: 가장 큰 구간), 아니면 그대로. label이 있으면 정답으로 (by "manual"이면 사람·확인됨,
+        아니면 가져옴·확인 안 함), 클래스 목록에 없으면 더함 (9개까지). 되돌리기 기록에는 넣지 않음. → {added: [이름]}."""
+        from blocklearning import audio as A
+        self._need_audio()
+        if not isinstance(clips, list) or not clips:
+            raise _err("넣을 소리가 없음", "소리 파일을 고르거나 녹음하세요")
+        root = Path(self.source.path)
+        taken = {n.lower() for n in list(self.samples) + list(self._hidden)}
+        if root.is_dir():
+            taken |= {str(p.relative_to(root)).replace("\\", "/").lower() for p in root.rglob("*.wav")}
+        ready = []
+        for c in clips:                                     # 모두 검사한 뒤에 씀 (하나라도 틀리면 아무것도 안 씀)
+            c = c if isinstance(c, dict) else {}
+            try:
+                rate = int(c.get("rate") or 0)
+            except (TypeError, ValueError):
+                rate = 0
+            if rate < 1000 or rate > 384000:
+                raise _err("소리의 표본화율이 맞지 않음", "다시 녹음하거나 파일을 다시 고르세요")
+            x = A.from_b64(c.get("pcm")).astype(np.float64) / 32768.0
+            if not len(x):
+                raise _err(f"빈 소리: {c.get('name')}", "소리가 든 파일을 고르세요")
+            x = A.prepare(x, rate, self.source.seconds) if c.get("fit") else A.resample(x, rate, A.SR)
+            lab = c.get("label") if isinstance(c.get("label"), str) and c.get("label").strip() else None
+            ready.append((self._clip_name(c.get("name"), bool(c.get("number")), taken), x,
+                          lab.strip() if lab else None, "manual" if c.get("by") == "manual" else "import"))
+        try:
+            for n, x, _, _ in ready:
+                f = root / n
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(A.write_wav(x, A.SR))
+        except OSError as e:
+            raise _err(f"소리 토막을 쓸 수 없음: {root} ({type(e).__name__})", "쓸 수 있는 폴더에 작업을 만드세요")
+        known = [c["name"] for c in self.classes]
+        for lab in dict.fromkeys(r[2] for r in ready if r[2]):
+            if lab not in known and len(self.classes) < MAX_CLASSES:
+                self.classes.append({"name": lab, "color": COLORS[len(self.classes) % len(COLORS)]})
+                known.append(lab)
+        for n, _, lab, by in ready:
+            self.samples[n] = self.source.read(n, root / n)
+            if lab in known:
+                it = {"label": lab, "by": by, "confirmed": by == "manual", "note": ""}
+                if self.who:
+                    it["who"] = self.who
+                self.meta["items"][n] = it
+        self._save()
+        return {"added": [r[0] for r in ready]}
+
+    def remove_samples(self, names: list) -> int:
+        """소리 토막 지우기: 작업에서만 빼고 (removed 표시, 파일은 둠) 되돌리기로 살릴 수 있음. 지운 수."""
+        self._need_audio()
+        todo = [n for n in dict.fromkeys(names) if self._need(n)]
+
+        def run():
+            for n in todo:
+                self.meta["items"][n] = dict(self.meta["items"].get(n) or {"label": None, "by": None, "confirmed": False, "note": ""},
+                                             removed=True)
+        self._edit(todo, run)
+        return len(todo)
+
+    def clip(self, name: str) -> dict:
+        """듣기: 토막 → {rate, pcm: base64 int16}."""
+        from blocklearning.audio import b64
+        self._need_audio()
+        rate, pcm = self.source.clip(self._need(name))
+        return {"rate": rate, "pcm": b64(pcm)}
+
+    def export_wavs(self, folder: str, confirmed_only: bool = False, unlabeled: bool = True, clean: bool = False) -> int:
+        """클래스 폴더로: folder/<클래스>/<이름>.wav (정답 없는 것은 _정답없음/, unlabeled가 거짓이거나 확인된 것만이면 뺌).
+        clean이면 folder 안의 예전 wav(하위 폴더 한 단계)를 먼저 지움 (학습 데이터로 쓰기가 만드는 폴더). 쓴 파일 수."""
+        self._need_audio()
+        _guard_outside(folder, self.source.guard_root(), "내보낼 폴더")
+        lab = self.labels(confirmed_only)
+        rows = [(n, lab.get(n)) for n in sorted(self.samples) if not self.samples[n]["error"]
+                and (n in lab or (unlabeled and not confirmed_only))]
+        root = Path(folder)
+        safe = lambda c: re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", c).strip(" .") or "_"
+        try:
+            if clean and root.is_dir():
+                for d in [d for d in root.iterdir() if d.is_dir()]:
+                    for f in d.glob("*.wav"):
+                        f.unlink()
+                    if not any(d.iterdir()):
+                        d.rmdir()
+            used = set()
+            for n, c in rows:
+                d = safe(c) if c else NO_LABEL
+                stem, ext = Path(n).stem, Path(n).suffix or ".wav"
+                name, i = stem + ext, 2
+                while (d, name.lower()) in used:               # 다른 하위 폴더의 같은 이름
+                    name, i = f"{stem}_{i}{ext}", i + 1
+                used.add((d, name.lower()))
+                (root / d).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.samples[n]["path"], root / d / name)
+        except OSError as e:
+            raise _err(f"클래스 폴더에 쓸 수 없음: {folder} ({type(e).__name__})", "쓸 수 있는 폴더의 경로를 넣으세요")
+        return len(rows)
 
     def export_training(self, file: str, confirmed_only: bool = False) -> int:
         """표 작업: 정답 있는 행만 숫자 열 + 마지막 열 label로 (studio CSV 불러오기 형식). 쓴 행 수."""

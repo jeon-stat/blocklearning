@@ -382,8 +382,8 @@ async function preview(body) {                         // ③ 블록 미리보�
 
 // ------------------------------------------------------------ 라벨링 (라벨링 페이지 · studio ② 라벨링한 데이터)
 // 계산은 core.api_label 그대로 (numpy만 씀). 파일 경로가 필요한 동작만 여기서: 새로 만들기·합치기·내보내기(내려받기)·그림 보기
-const LABEL_READ = new Set(["state", "items", "item", "rule_preview", "cluster", "normal_candidates", "columns"]);
-const LABEL_OUT = new Set(["export", "export_yolo", "export_coco", "export_normals", "split", "bundle"]);
+const LABEL_READ = new Set(["state", "items", "item", "rule_preview", "cluster", "normal_candidates", "columns", "clip"]);
+const LABEL_OUT = new Set(["export", "export_yolo", "export_coco", "export_normals", "export_wavs", "split", "bundle"]);
 let labelUrls = {};                                      // 그림 이름 → blob URL (크게 보기)
 function resetLabelUrls() { Object.values(labelUrls).forEach((u) => URL.revokeObjectURL(u)); labelUrls = {}; }
 function labelCall(op, body) {
@@ -397,7 +397,8 @@ function labelCall(op, body) {
     for (const [name, p] of r.files) download(name, W.py.FS.readFile(p));
     return r;
   } else r = pyCall("POST", "/api/label/" + op, body);
-  if (!LABEL_READ.has(op)) changed("label");
+  if (op === "add_audio") changed("label-data");        // 소리 토막을 더함: 데이터 사본도 바뀜
+  else if (!LABEL_READ.has(op)) changed("label");
   return r;
 }
 function loadScript(src, integrity) {

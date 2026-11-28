@@ -283,6 +283,47 @@ def meta(seconds: float, fitted: int = 0, skipped: Optional[list] = None, non_wa
             "non_wav": int(sum(non_wav.values())), "non_wav_exts": sorted(non_wav)}
 
 
+# ------------------------------------------------------------------ 데이터 준비 (소리 작업의 카드·크게 보기)
+QUIET_DB = 30.0           # 조용한 칸: 그 소리의 10 ms 칸 크기 95번째 백분위에서 이만큼 아래 (audio.js의 '조용한 곳에서 나누기'와 같은 기준)
+THUMB_MELS, THUMB_FRAMES = 16, 32     # 카드 썸네일 스펙트로그램 (멜 32칸을 둘씩 평균 × 시간 32칸)
+VIEW_MAX_FRAMES = 320     # 크게 보기 스펙트로그램의 시간 칸 상한 (10초)
+
+
+def clip_stats(x) -> dict:
+    """8 kHz 파형 → 요약값: 길이(초)·가장 큰 소리(dBFS)·평균 소리 크기(dBFS, RMS)·조용한 칸의 비율."""
+    x = np.asarray(x, np.float64)
+    db = lambda v: round(float(20 * np.log10(v)), 2) if v > 0 else -120.0
+    f = SR // 100
+    m = len(x) // f
+    quiet = 0.0
+    if m:
+        e = 10 * np.log10(np.mean(x[:m * f].reshape(m, f) ** 2, 1) + 1e-12)
+        quiet = float(np.mean(e <= np.percentile(e, 95) - QUIET_DB))
+    return {"seconds": round(len(x) / SR, 3), "peak_db": db(float(np.abs(x).max()) if len(x) else 0.0),
+            "rms_db": db(float(np.sqrt(np.mean(x * x))) if len(x) else 0.0), "quiet": round(quiet, 3)}
+
+
+def thumb(x) -> list:
+    """카드 썸네일: 로그 멜 (THUMB_MELS × THUMB_FRAMES) dB 정수, 멜 칸이 먼저 (멜 0 = 가장 낮은 소리)."""
+    m = log_mel_fitted(np.asarray(x, np.float64), THUMB_FRAMES)
+    return np.round(m.reshape(THUMB_MELS, N_MELS // THUMB_MELS, THUMB_FRAMES).mean(1)).astype(int).ravel().tolist()
+
+
+def view(x) -> dict:
+    """크게 보기: 파형 봉우리 + 로그 멜 (N_MELS × 시간 칸, 1초에 32칸·최대 VIEW_MAX_FRAMES칸) + 눈금 정보."""
+    x = np.asarray(x, np.float64)
+    F = int(min(VIEW_MAX_FRAMES, max(16, round(len(x) / (SR / FRAMES_PER_SECOND)))))
+    m = log_mel_fitted(x, F)
+    return {"audio": True, "env": envelope(x), "spec": np.round(m, 1).ravel().tolist(), "spec_shape": [N_MELS, F],
+            "seconds": round(len(x) / SR, 3), "rate": SR, "fmin": FMIN, "fmax": SR / 2}
+
+
+def read_clip(path) -> np.ndarray:
+    """데이터 준비의 토막 wav → 8 kHz float (다른 표본화율이면 바꿈)."""
+    x, sr = read_wav(path)
+    return resample(x, sr, SR) if sr != SR else x
+
+
 # ------------------------------------------------------------------ 폴더·토막 읽기
 def _err(message: str, hint: str):
     from blocklearning.data import DataError, Issue

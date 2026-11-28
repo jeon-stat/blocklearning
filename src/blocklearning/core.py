@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 import threading
 import traceback
 from pathlib import Path
@@ -201,11 +202,16 @@ class Studio:
                 return self.label.state()
             return {"who": self.label_who}
         if op == "new":
+            kind = str(b.get("kind") or "series_folder")
+            file = _path(b.get("file"))
+            if kind == "audio_folder" and not file:            # 소리: 브라우저가 고른 파일이라 데이터 경로가 없음 → 기본 자리
+                file = _audio_job_file(str(b.get("name") or ""))
             self.label = LabelProject.new(_path(b.get("path")), str(b.get("column", "")), list(b.get("classes") or []),
-                                          _path(b.get("file")), kind=str(b.get("kind") or "series_folder"),
+                                          file, kind=kind,
                                           schema=str(b.get("schema") or "class"), id_col=b.get("id_col") or None,
                                           purpose=str(b.get("purpose") or "general"),
-                                          columns=[str(c) for c in (b.get("columns") or []) if isinstance(c, str)])
+                                          columns=[str(c) for c in (b.get("columns") or []) if isinstance(c, str)],
+                                          seconds=b.get("seconds"))
             self.label.who = self.label_who
             return self.label.state()
         if op == "open":
@@ -218,7 +224,7 @@ class Studio:
         if op == "state":
             return p.state()
         if op == "items":
-            return p.items(b.get("filter"), b.get("sort"), int(b.get("page", 0)), int(b.get("size", 60)))
+            return p.items(b.get("filter"), b.get("sort"), int(b.get("page", 0)), int(b.get("size", 60)), b.get("find"))
         if op == "item":
             return p.item(str(b.get("name", "")))
         if op == "set":
@@ -287,6 +293,19 @@ class Studio:
             return {"rows": n}
         if op == "use":
             return self._label_use(p, bool(b.get("confirmed_only")), _path(b.get("file")) or None)
+        if op == "add_audio":                              # 소리 작업: 바꾼 토막·녹음 넣기
+            r = p.add_clips(b.get("clips"))                # 먼저 넣고 상태를 (dict 인자 순서 주의)
+            return dict(p.state(), **r)
+        if op == "remove":
+            n = p.remove_samples(list(b.get("names") or []))
+            return dict(p.state(), changed=n)
+        if op == "clip":
+            return p.clip(str(b.get("name", "")))
+        if op == "export_wavs":
+            folder = _path(b.get("folder"))
+            if not folder:
+                raise UserError("내보낼 폴더가 없음", "클래스 폴더를 만들 경로를 넣으세요")
+            return {"files": p.export_wavs(folder, bool(b.get("confirmed_only"))), "folder": folder}
         raise UserError(f"라벨링 동작 '{op}'을(를) 모름", "")
 
     def _deep_suggest(self, p) -> dict:
@@ -325,6 +344,11 @@ class Studio:
         stem = work.name.replace(".dllabel", "")
         src = p.meta["source"]
         task = "regression" if number else "auto"
+        if src["kind"] == "audio_folder":                  # 소리: 정답 있는 토막을 클래스 폴더로 모아 소리 폴더로 불러옴 (작업의 길이로)
+            folder = file or p.file[:len(p.file) - len(work.name)] + stem + "_학습소리"     # 작업 파일 옆 (경로 구분자는 그대로)
+            p.export_wavs(folder, confirmed_only, unlabeled=False, clean=True)
+            d = self.api_data_load({"audio_folder": folder, "audio_seconds": src.get("seconds") or 1.0})
+            return dict(d, label_file=folder)
         if src["kind"] == "table":
             file = file or str(work.with_name(stem + "_학습.csv"))
             p.export_training(file, confirmed_only)
@@ -942,6 +966,18 @@ def deep_graph(kind: str) -> dict:
 def graph_name(kind: str) -> str:
     return {"series_folder": "1D CNN", "image_folder": "작은 CNN", "table": "MLP"}[kind]
 MAX_SAMPLES = 24          # 틀린 샘플 모아 보기에서 한 번에 보이는 수
+
+
+def _audio_job_file(name: str) -> str:
+    """설치형 소리 작업의 기본 작업 파일: ~/BlockLearning/데이터 준비/<이름>.dllabel (작업 파일·'<이름>_소리' 폴더가 없는 이름)."""
+    from blocklearning.labeling import AUDIO_SUFFIX
+    base = Path.home() / "BlockLearning" / "데이터 준비"
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:60] or "소리"
+    for i in range(1, 1000):
+        s = stem if i == 1 else f"{stem} {i}"
+        if not (base / f"{s}.dllabel").exists() and not (base / f"{s}{AUDIO_SUFFIX}").exists():
+            return str(base / f"{s}.dllabel")
+    raise UserError("작업 파일 이름을 정할 수 없음", "작업 파일 경로를 넣으세요")
 
 
 def _label_of(d, i: int):

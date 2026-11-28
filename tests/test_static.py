@@ -104,11 +104,20 @@ def test_label_page_can_go_back_to_start():
 
 
 def test_label_start_text_names_every_data_kind():
+    """데이터 준비 처음 화면: 설명 문단 없이 (설명서로), 데이터 고르기 칸이 모든 종류를 보여 줌. 화면 이름은 '데이터 준비'."""
     html = (STATIC / "label.html").read_text(encoding="utf-8")
-    lead = html[html.find('<p class="lead">'):]
-    lead = lead[:lead.find("</p>")]
-    for word in ("시계열", "이미지", "표"):
-        assert word in lead, word
+    assert 'class="lead"' not in html and "<h2>데이터 준비</h2>" in html and "<title>BlockLearning · 데이터 준비</title>" in html
+    kinds = html[html.find('<select id="lab-kind">'):]
+    kinds = kinds[:kinds.find("</select>")]
+    for word in ("시계열", "이미지", "표", "소리"):
+        assert word in kinds, word
+    for v in ("series_folder", "image_folder", "table", "audio_folder"):
+        assert f'value="{v}"' in kinds, v
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<button id="btn-label">데이터 준비 ↗</button>' in index and "라벨링" not in index
+    assert html.index("/static/audio.js") < html.index("/static/label.js")
+    boot = (STATIC / "boot.js").read_text(encoding="utf-8")
+    assert '"audio.js", "label.js"' in boot
 
 
 def test_label_page_stays_on_start_when_coming_from_studio():

@@ -1,6 +1,6 @@
-// BlockLearning 웹 버전의 라벨링 페이지: 작업 목록(이 브라우저 보관함)·자동 저장·데이터 고르기·내려받기·studio로 보내기.
-// 라벨링 화면과 계산은 label.js(로컬 실행과 같음)가 하고, 여기서는 웹에서만 다른 부분(파일 고르기·저장)을 맡는다.
-// 작업 = 정답 JSON(work) + 데이터 사본 zip(data, 처음 한 번). store.js의 DLStore.labels.
+// BlockLearning 웹 버전의 데이터 준비 페이지: 작업 목록(이 브라우저 보관함)·자동 저장·데이터 고르기·내려받기·studio로 보내기.
+// 화면과 계산은 label.js(로컬 실행과 같음)가 하고, 여기서는 웹에서만 다른 부분(파일 고르기·저장)을 맡는다.
+// 작업 = 정답 JSON(work) + 데이터 사본 zip(data, 처음 한 번 — 소리 작업은 토막을 더할 때마다 다시). store.js의 DLStore.labels.
 (function () {
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -43,7 +43,8 @@ async function saveNow() {
   saving = null;
 }
 function onChange(kind) {
-  if (kind !== "label" || !cur) return;
+  if (kind === "label-data" && cur) needData = true;       // 소리 토막을 더함: 데이터 사본도 다시 저장
+  if ((kind !== "label" && kind !== "label-data") || !cur) return;
   dirty = true;
   clearTimeout(timer);
   timer = setTimeout(saveNow, 800);
@@ -59,10 +60,10 @@ async function createRecord(name) {                     // 새 작업·가져온
 }
 function showName() { const el = $("lab-job-name"); if (el) el.textContent = cur ? cur.name : ""; }
 
-// ------------------------------------------------------------ 처음 화면: 내 라벨링 작업
+// ------------------------------------------------------------ 처음 화면: 내 작업
 function jobLine(m) {
   if (!m) return "";
-  const kind = { series_folder: "시계열", image_folder: "이미지", table: "표" }[m.kind] || "";
+  const kind = { series_folder: "시계열", image_folder: "이미지", table: "표", audio_folder: "소리" }[m.kind] || "";
   return `${kind} · ${SCHEMA[m.schema] || ""} 정답 · ${m.total}개 중 ${m.labeled}개 붙임` + (m.unconfirmed ? ` (확인 안 함 ${m.unconfirmed})` : "");
 }
 async function render() {
@@ -83,7 +84,7 @@ async function render() {
           <span class="pa"><button data-a="use" class="ghost" title="studio에서 이 정답으로 학습 데이터 불러오기">studio에서 쓰기 ↗</button>
           <button data-a="rename" class="ghost icon" title="이름 바꾸기" aria-label="이름 바꾸기">${PEN}</button>
           <button data-a="remove" class="ghost danger icon" title="지우기" aria-label="지우기">${TRASH}</button></span></div></div>`;
-    }).join("") : `<div class="empty"><b>아직 라벨링 작업이 없습니다</b><span>아래 [새 작업]에서 데이터를 고르고 정답 종류를 정하면 시작합니다. 붙인 정답은 이 브라우저에 자동으로 저장됩니다.</span></div>`;
+    }).join("") : `<div class="empty"><b>아직 작업이 없습니다</b><span>아래 [새 작업]에서 데이터를 고르고 정답 종류를 정하면 시작합니다. 붙인 정답은 이 브라우저에 자동으로 저장됩니다.</span></div>`;
   } catch (e) { list.innerHTML = `<p class="err">${esc(e.message || e)}</p>`; }
 }
 async function openJob(item) {
@@ -110,10 +111,7 @@ function setup() {
   const studio = document.querySelector("a.btn-link");
   if (studio) studio.href = "./";
   // 처음 화면: 작업 목록 + 데이터 고르기 (경로 칸 대신)
-  const lead = document.querySelector("#lab-start .lead");
-  lead.innerHTML = lead.innerHTML.replace("붙인 정답은 작업 파일에 바로바로 저장되고, 다 붙이면 studio 학습 데이터로 씁니다.",
-    "붙인 정답은 이 브라우저에 자동으로 저장되고, studio ② 데이터의 <b>라벨링한 데이터</b>에서 학습 데이터로 불러 씁니다.");
-  lead.insertAdjacentHTML("afterend", `<div class="sec-title"><h3>내 라벨링 작업</h3><span class="muted">이 브라우저에 저장됩니다. studio ② 데이터의 '라벨링한 데이터'에서 불러 씁니다</span>
+  document.querySelector("#lab-start h2").insertAdjacentHTML("afterend", `<div class="sec-title"><h3>내 작업</h3><span class="muted">이 브라우저에 저장됩니다. studio ② 데이터의 '준비한 데이터'에서 불러 씁니다</span>
     <span class="grow"></span><button id="lab-import-bundle">작업 묶음 가져오기 (.dllabel.zip)</button></div>
     <div id="lab-jobs" class="proj-cards"></div>`);
   for (const h of document.querySelectorAll("#lab-start h3")) if (h.textContent.trim() === "작업 파일 열기") { h.hidden = true; h.nextElementSibling.hidden = true; }
@@ -130,13 +128,15 @@ function setup() {
   const newBtn = $("lab-new"), origNew = newBtn.onclick;
   newBtn.onclick = async () => {
     await saveNow();
-    const before = LB().state();
+    const before = LB().state(), prev = cur;
+    clearTimeout(timer);
+    cur = null;                                           // 만드는 동안(소리는 오래 걸림)의 바뀜 알림이 앞 작업으로 저장되지 않게
     await origNew();
     const st = LB().state();
     if (st && st !== before && (!before || st.file !== before.file)) {
       const data = $("lab-folder").value.replace(/\s*\(파일 \d+개\)$/, "").replace(/\.(csv|tsv|txt)$/i, "");
       await createRecord(`${data} · ${SCHEMA[st.schema] || ""} 정답`);
-    }
+    } else cur = prev;
   };
   $("lab-import-bundle").onclick = async () => {
     const files = await W().pick({ accept: ".zip" });
@@ -187,8 +187,11 @@ function setup() {
   $("lab-yolo-go").textContent = "YOLO로 내려받기 (.zip)"; $("lab-coco-go").textContent = "COCO로 내려받기 (.json)";
   $("lab-yolo-go").onclick = () => out("export_yolo", (r) => `YOLO로 도형 ${r.boxes}개를 내려받았음 (다각형이 있으면 분할 형식, 점은 COCO로)`);
   $("lab-coco-go").onclick = () => out("export_coco", () => "COCO 형식으로 내려받았음");
+  $("lab-wav-dir").hidden = true;
+  $("lab-wav-go").textContent = "클래스 폴더로 내려받기 (.zip)";
+  $("lab-wav-go").onclick = () => out("export_wavs", (r) => `소리 ${r.rows}개를 클래스 폴더 묶음(.zip)으로 내려받았음`);
   $("lab-export-normal").onclick = () => out("export_normals", (r) => `정상 ${r.rows}개 목록을 내려받았음`);
-  $("lab-split-go").onclick = () => out("split", (r) => `작업을 ${r.files.length}개로 나눠 내려받았음 — 각자 라벨링 페이지의 [작업 묶음 가져오기]로 엽니다`,
+  $("lab-split-go").onclick = () => out("split", (r) => `작업을 ${r.files.length}개로 나눠 내려받았음 — 각자 데이터 준비 페이지의 [작업 묶음 가져오기]로 엽니다`,
     { n: Number($("lab-split-n").value) || 2 });
   const splitNote = $("lab-split-go").parentElement.querySelector(".muted");
   if (splitNote) splitNote.textContent = "나눈 묶음(.dllabel.zip)을 각자에게 보내면, 맡은 샘플만 열립니다";
@@ -208,7 +211,7 @@ function setup() {
       return LB().showMessage("구간 정답으로 학습하는 '구간 분할' 과제는 아직 studio에 없습니다", "[내보내기]로 구간 표를 받아 두세요");
     await saveNow();
     useInStudio(cur.id);
-    LB().showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "라벨링은 이 탭에서 계속할 수 있습니다", "", true);
+    LB().showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
   };
   $("lab-switch").addEventListener("click", () => { saveNow(); render(); $("lab-back-name").textContent = cur ? cur.name : ""; });
   // 머리: 작업 이름·저장 상태

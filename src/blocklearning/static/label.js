@@ -1,4 +1,5 @@
-// BlockLearning 라벨링 작업실: 격자(카드) + 옆 크게 보기 + 단축키 + 규칙·가져오기·내보내기. 계산·저장은 서버(/api/label/*).
+// BlockLearning 데이터 준비(라벨링 작업실): 격자(카드) + 옆 크게 보기 + 단축키 + 규칙·가져오기·내보내기. 계산·저장은 서버(/api/label/*).
+// 소리 작업(audio_folder): 브라우저가 소리 파일을 읽어(audio.js decode) 자르고(split) 8 kHz 토막으로 서버에 넣음, 녹음(R)·듣기(Space).
 // 웹 버전(GitHub Pages)에서는 같은 요청을 브라우저 안(web.js → Pyodide)에서 처리하고, 작업 목록·저장은 labels.js가 맡는다.
 (function () {
 "use strict";
@@ -130,7 +131,8 @@ function filterBody() {
 
 // 요약값 이름 (데이터 종류마다 다름: 시계열·그림은 고정, 표는 열 이름 그대로)
 const STAT_LABEL = { max: "최대", min: "최소", mean: "평균", std: "표준편차", range: "범위 (최대 − 최소)", length: "길이",
-  first: "처음 값", last: "마지막 값", argmax_frac: "최대 위치 (0–1)", width: "너비 (픽셀)", height: "높이 (픽셀)" };
+  first: "처음 값", last: "마지막 값", argmax_frac: "최대 위치 (0–1)", width: "너비 (픽셀)", height: "높이 (픽셀)",
+  seconds: "길이 (초)", peak_db: "가장 큰 소리 (dB)", rms_db: "평균 소리 크기 (dB)", quiet: "조용한 비율" };
 const statLabel = (k) => {
   const i = k.lastIndexOf("·");
   return i > 0 && STAT_LABEL[k.slice(i + 1)] ? `${k.slice(0, i)} ${STAT_LABEL[k.slice(i + 1)]}` : STAT_LABEL[k] || k;
@@ -169,8 +171,27 @@ function sparks(ts, w, h, color) {                      // 여러 열: 위아래
     return `<polyline fill="none" stroke="${col}" stroke-width="1.1" points="${pts.join(" ")}"/>`;
   }).join("") + `</svg>`;
 }
+// ------------------------------------------------------------ 소리: 스펙트로그램·파형 그림과 듣기 단추 (그리기·재생은 audio.js)
+const isAudioJob = () => !!(S.state && S.state.source.kind === "audio_folder");
+const RATE = 8000, TH = 16, TW = 32;                      // 토막 표본화율 · 카드 썸네일 (멜 16칸 × 시간 32칸) = Python audio.SR·THUMB_*
+const clipKey = (n) => "lab/" + n;
+const cssLen = (v) => (typeof v === "number" ? v + "px" : v);
+const specPic = (vals, H, W, w, h, key) => `<span class="spec"${key ? ` data-snd="${esc(key)}"` : ""} style="width:${cssLen(w)};height:${cssLen(h)}">` +
+  `<img src="${DLAudio.specURL(vals, H, W)}" alt=""><i class="playhead"></i></span>`;
+const wavePic = (env, h, key, color) => `<span class="spec wave" data-snd="${esc(key)}" style="width:100%;height:${h}px"><img src="${DLAudio.waveURL(env, h, color)}" alt=""><i class="playhead"></i></span>`;
+const sndBtn = (key, small) => `<button type="button" class="snd${small ? " sm" : ""}" data-snd="${esc(key)}" aria-label="듣기">${DLAudio.ICON.spk}</button>`;
+function specAxes(d, h, key) {                           // 크게 보기: 왼쪽 주파수 눈금(멜 눈금 위치)·아래 시간 눈금
+  const [H, W] = d.spec_shape, mel = (f) => 2595 * Math.log10(1 + f / 700), m0 = mel(d.fmin), m1 = mel(d.fmax);
+  const fq = [8000, 4000, 2000, 1000, 0].filter((f) => f <= d.fmax).map((f) =>
+    `<span style="top:${(100 * (1 - Math.max(0, mel(f) - m0) / (m1 - m0))).toFixed(1)}%">${f ? f / 1000 + "k" : "0 Hz"}</span>`).join("");
+  const t = (v) => Number(v.toFixed(2));
+  return `<div class="spec-ax lab-spec"><div class="fq" style="height:${h}px">${fq}</div>${specPic(d.spec, H, W, "100%", h, key)}` +
+    `<div class="tm"><span>0</span><span>${t(d.seconds / 2)}</span><span>${t(d.seconds)}초</span></div></div>`;
+}
+if (window.DLAudio) DLAudio.loader = (key) => L("clip", { name: key.replace(/^lab\//, "") });
 function thumbOf(it, w, h, color) {
   const k = kindOf();
+  if (k === "audio_folder") return specPic(it.thumb, TH, TW, "100%", h);
   if (k === "image_folder") return svgGray(it.thumb, 24, h);
   if (k === "table") return bars(it.thumb, w, h);
   if (it.thumbs && it.thumbs.length > 1) return sparks(it.thumbs, w, h, color);
@@ -188,13 +209,154 @@ function defaultWorkFile(folder) {
   return f + "_labels.dllabel";                       // 데이터 폴더 옆
 }
 function kindChanged() {
-  const k = $("lab-kind").value;
-  $("lab-folder").placeholder = { series_folder: "C:\\data\\사이클 (샘플마다 CSV 하나)", image_folder: "C:\\data\\사진 (그림 폴더)", table: "C:\\data\\공정.csv (한 행 = 샘플)" }[k];
+  const k = $("lab-kind").value, au = k === "audio_folder";
+  $("lab-folder").placeholder = { series_folder: "C:\\data\\사이클 (샘플마다 CSV 하나)", image_folder: "C:\\data\\사진 (그림 폴더)", table: "C:\\data\\공정.csv (한 행 = 샘플)" }[k] || "";
+  $("lab-path-row").hidden = au;                          // 소리: 경로 대신 브라우저가 고르고 읽음 (설치형도 같음 — mp3는 브라우저가 읽음)
+  $("lab-audio-src").hidden = !au;
+  $("lab-purpose").closest("label").hidden = au;
+  if (au) { $("lab-purpose").value = "general"; $("lab-schema").value = "class"; }
+  $("lab-schema").disabled = au;
   $("lab-column-box").hidden = k !== "series_folder";
   $("lab-extra-box").hidden = true;
   $("lab-idcol-box").hidden = k !== "table";
   $("lab-classes-box").hidden = $("lab-schema").value === "number";
+  $("lab-cut-box").hidden = $("lab-cut-len-box").hidden = true;
+  $("lab-scan-info").hidden = false;
+  AU.start = null;
   $("lab-new-box").hidden = true;
+}
+
+// ------------------------------------------------------------ 소리 넣기: 고르기 → 읽기(8 kHz 모노) → 자르기 → 서버에 토막으로 (처음 화면·소리 더하기 같음)
+const AUDIO_EXT = /\.(wav|mp3|m4a|ogg|oga|opus|flac|aac|webm)$/i;
+const AU = { start: null, add: null };
+const MIC_ERR = { NotAllowedError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
+  SecurityError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
+  NotFoundError: ["마이크를 찾지 못했습니다", "마이크를 꽂고 다시 누르세요"],
+  NoMediaDevices: ["이 주소에서는 브라우저가 마이크를 열지 않습니다", "localhost나 https 주소로 여세요"] };
+function pickAudioFiles(dir) {
+  return new Promise((resolve) => {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.multiple = true;
+    if (dir) inp.webkitdirectory = true; else inp.accept = "audio/*,.wav,.mp3,.m4a,.ogg";
+    inp.onchange = () => resolve(Array.from(inp.files || []));
+    inp.click();
+  });
+}
+async function readAudio(files, info, bar) {             // → {items: [{stem, sub, pcm}], bad, exts, root, subs, labels}
+  const list = files.filter((f) => AUDIO_EXT.test(f.name) && !f.name.startsWith("."));
+  const items = [], bad = [], exts = {};
+  let root = "";
+  bar.hidden = false;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i], rel = f.webkitRelativePath || f.name, parts = rel.split("/");
+      if (parts.length > 1) root = parts[0];
+      info.textContent = `읽는 중 ${i + 1}/${list.length}`;
+      bar.firstElementChild.style.width = `${((100 * (i + 1)) / list.length).toFixed(1)}%`;
+      try {
+        const d = await DLAudio.decode(f, RATE);
+        const ext = f.name.split(".").pop().toLowerCase();
+        exts[ext] = (exts[ext] || 0) + 1;
+        items.push({ stem: f.name.replace(/\.[^.]+$/, ""), sub: parts.length >= 3 ? parts[1] : null, pcm: d.pcm });
+      } catch (e) { bad.push(rel); }
+    }
+  } finally { bar.hidden = true; }
+  const subs = [...new Set(items.map((x) => x.sub).filter(Boolean))];
+  if (!root && items.length) root = items[0].stem + (items.length > 1 ? ` 외 ${items.length - 1}개` : "");
+  if (bad.length) showMessage(`읽지 못한 파일 ${bad.length}개`, "Chrome이나 Edge에서 열어 보세요", bad.join("\n"));
+  if (!items.length) { info.textContent = ""; if (!bad.length) showMessage("소리 파일이 없습니다", "wav·mp3·m4a·ogg 파일이 든 폴더를 고르세요"); return null; }
+  return { items, bad, exts, root, subs, labels: subs.length >= 2 };
+}
+const secsOf = (src) => src.items.map((x) => x.pcm.length / RATE).sort((a, b) => a - b);
+function audioInfo(src, mode, secs) {                    // 사실만: 파일 수(형식별) · 길이 · 하위 폴더 · → 샘플 수
+  const L = secsOf(src), med = L.length % 2 ? L[(L.length - 1) / 2] : (L[L.length / 2 - 1] + L[L.length / 2]) / 2, f1 = (v) => v.toFixed(1);
+  const n = src.items.reduce((s, x) => s + DLAudio.ranges(x.pcm, RATE, mode, secs).length, 0);
+  return `파일 <b>${src.items.length}</b>개 (${Object.entries(src.exts).map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}) · ` +
+    `길이 <b>${f1(L[0])}–${f1(L[L.length - 1])}초</b> (중앙값 ${f1(med)}초)` +
+    (src.subs.length ? ` · 하위 폴더 ${src.subs.length}개 (${src.subs.map(esc).join(", ")})` : "") +
+    (src.bad.length ? ` · 읽지 못한 파일 ${src.bad.length}개` : "") + ` · <b>→ 샘플 ${n.toLocaleString("ko-KR")}개</b>`;
+}
+function defaultCut(src, secs) { const L = secsOf(src); return L[Math.floor((L.length - 1) / 2)] <= 2 * secs ? "whole" : "quiet"; }
+function tooLong(src) {
+  if (secsOf(src).reduce((a, b) => a + b, 0) <= 3600) return false;
+  showMessage("한 번에 60분까지 넣을 수 있습니다", "폴더를 나눠 [+ 소리 더하기]로 더 넣으세요");
+  return true;
+}
+async function addAudio(src, mode, secs, onStep) {       // 파일마다 자르고 base64로 묶어 서버에 (한 번에 3MB 안팎) → 마지막 상태 + 더한 수
+  let batch = [], size = 0, st = null, n = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    st = await L("add_audio", { clips: batch });
+    n += st.added.length;
+    batch = []; size = 0;
+  };
+  for (let i = 0; i < src.items.length; i++) {
+    const it = src.items[i];
+    DLAudio.ranges(it.pcm, RATE, mode, secs).forEach(([s, e], k) => {
+      const pcm = DLAudio.b64(DLAudio.take(it.pcm, s, e - s));
+      batch.push({ name: (it.sub ? it.sub + "/" : "") + (mode === "whole" ? it.stem : `${it.stem}_${String(k + 1).padStart(3, "0")}`) + ".wav",
+        rate: RATE, pcm, label: src.labels ? it.sub : null });
+      size += pcm.length;
+    });
+    if (size > 3e6) await flush();
+    onStep(i + 1, src.items.length);
+  }
+  await flush();
+  return st && Object.assign(st, { n_added: n });
+}
+function startAudioInfo() {
+  if (AU.start) $("lab-scan-info").innerHTML = audioInfo(AU.start, $("lab-cut").value, Number($("lab-cut-len").value));
+}
+async function pickStartAudio(dir) {
+  const files = await pickAudioFiles(dir);
+  if (!files.length) return;
+  AU.start = null;
+  $("lab-new-box").hidden = false;
+  $("lab-scan-info").hidden = false;
+  $("lab-cut-box").hidden = $("lab-cut-len-box").hidden = true;
+  const src = await readAudio(files, $("lab-scan-info"), $("lab-new-bar"));
+  if (!src) { $("lab-new-box").hidden = true; return; }
+  AU.start = src;
+  $("lab-folder").value = src.root;                       // 작업 이름 (웹 보관함 이름·설치형 기본 작업 파일 이름)
+  if (src.labels) $("lab-classes-input").value = src.subs.slice(0, 9).join(", ");
+  $("lab-cut").value = defaultCut(src, Number($("lab-cut-len").value));
+  $("lab-cut-box").hidden = $("lab-cut-len-box").hidden = false;
+  startAudioInfo();
+}
+$("lab-audio-dir").onclick = () => pickStartAudio(true);
+$("lab-audio-files").onclick = () => pickStartAudio(false);
+$("lab-audio-rec").onclick = () => {                     // 녹음으로 시작: 파일 없이 길이·클래스만
+  AU.start = null;
+  $("lab-folder").value = "녹음";
+  $("lab-new-box").hidden = false;
+  $("lab-scan-info").hidden = true;
+  $("lab-cut-box").hidden = true;
+  $("lab-cut-len-box").hidden = false;
+};
+$("lab-cut").onchange = startAudioInfo;
+$("lab-cut-len").onchange = startAudioInfo;
+async function newAudioJob(classes) {
+  const src = AU.start, secs = Number($("lab-cut-len").value), mode = $("lab-cut").value, b = $("lab-new"), bar = $("lab-new-bar"), label = b.textContent;
+  if (src && tooLong(src)) return;
+  let st;
+  b.disabled = true;
+  try {
+    st = await L("new", { kind: "audio_folder", schema: "class", classes, seconds: secs, file: $("lab-file").value.trim(), name: $("lab-folder").value.trim() || "소리" });
+  } catch (e) { b.disabled = false; return showError(e); }
+  let err = null;
+  if (src) {
+    bar.hidden = false;
+    try {
+      st = (await addAudio(src, mode, secs, (i, n) => { b.textContent = `바꾸는 중 ${i}/${n}`; bar.firstElementChild.style.width = `${((100 * i) / n).toFixed(1)}%`; })) || st;
+    } catch (e) { err = e; }
+    bar.hidden = true;
+  }
+  b.disabled = false;
+  b.textContent = label;
+  AU.start = null;
+  start(st.counts ? st : await L("state", {}));
+  if (err) showError(err);
 }
 $("lab-kind").onchange = kindChanged;
 $("lab-schema").onchange = () => { $("lab-classes-box").hidden = $("lab-schema").value === "number"; };
@@ -238,6 +400,7 @@ $("lab-extra-cols").onchange = extraSync;
 $("lab-folder").oninput = () => { $("lab-new-box").hidden = true; $("lab-file").value = ""; delete $("lab-folder").dataset.path; };
 $("lab-new").onclick = async () => {
   const classes = $("lab-classes-input").value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+  if ($("lab-kind").value === "audio_folder") return newAudioJob(classes);
   try {
     const columns = $("lab-kind").value === "series_folder" ? [...document.querySelectorAll("#lab-extra-cols input:checked")].map((b) => b.value) : [];
     const st = await L("new", { path: pathOf("lab-folder"), column: $("lab-column").value, columns, classes, file: $("lab-file").value.trim(),
@@ -256,6 +419,7 @@ function start(st) {
   $("lab-work").hidden = false;
   $("lab-switch").hidden = false;
   S.page = 0; S.sel.clear(); S.cur = null;
+  if (window.DLAudio) { DLAudio.stop(); DLAudio.clear("lab/"); }   // 다른 작업의 같은 이름 토막을 듣지 않게
   setState(st);
   if (st.missing) showMessage(`작업 파일에 정답이 있지만 폴더에서 사라진 샘플 ${st.missing}개`, "그 정답은 작업 파일에 남아 있고 내보내기에서는 빠집니다");
   loadItems();
@@ -311,6 +475,16 @@ function setState(st) {
   $("lab-rule-label").innerHTML = st.classes.map((k) => `<option value="${esc(k.name)}">${esc(k.name)}</option>`).join("");
   if (rl) $("lab-rule-label").value = rl;
   if (!$("lab-export-file").value) $("lab-export-file").value = st.file.replace(/\.dllabel$/, "") + "_정답.csv";
+  const au = st.source.kind === "audio_folder";          // 소리 작업 1단계: 녹음·소리 더하기·클래스 폴더 내보내기만 (규칙·묶기·제안·나눠 하기는 나중)
+  $("lab-tool-cluster").hidden = $("lab-tool-team").hidden = au;
+  if (au) for (const id of ["lab-tool-rule", "lab-suggest", "lab-deep", "lab-tool-import", "lab-normal-cand", "lab-export-normal", "lab-tool-column"]) $(id).hidden = true;
+  for (const id of ["lab-rec-class-box", "lab-rec", "lab-add-audio", "lab-export-audio"]) $(id).hidden = !au;
+  if (!au) { $("lab-add").hidden = true; return; }
+  $("lab-title").textContent += ` · ${st.source.seconds}초`;
+  const rc = $("lab-rec-class"), had = rc.options.length, keepC = rc.value;
+  rc.innerHTML = st.classes.map((k) => `<option value="${esc(k.name)}">${esc(k.name)}</option>`).join("") + `<option value="">정답 없음</option>`;
+  rc.value = had && [...rc.options].some((o) => o.value === keepC) ? keepC : st.classes.length ? st.classes[0].name : "";
+  if (!$("lab-wav-dir").value) $("lab-wav-dir").value = st.file.replace(/\.dllabel$/, "") + "_wav";
 }
 $("lab-classes").onclick = async (e) => {
   if (e.target.closest("#lab-class-add")) {
@@ -331,9 +505,9 @@ $("lab-classes").ondblclick = async (e) => {
 };
 
 // ------------------------------------------------------------ 격자
-async function loadItems() {
+async function loadItems(find) {                          // find: 그 샘플이 있는 쪽으로 (방금 녹음한 토막)
   try {
-    const r = await L("items", filterBody());
+    const r = await L("items", Object.assign(filterBody(), typeof find === "string" ? { find } : {}));
     Object.assign(S, { items: r.items, total: r.total, page: r.page, pages: r.pages });
     const shown = new Set(r.items.map((x) => x.name));       // 안 보이는 샘플은 고른 것에서 뺌 (숫자키가 숨은 샘플에 붙지 않게)
     S.sel = new Set([...S.sel].filter((n) => shown.has(n)));
@@ -342,11 +516,13 @@ async function loadItems() {
   } catch (e) { showError(e); }
 }
 function renderGrid() {
+  if (window.DLAudio) DLAudio.stop();                     // 다시 그리면 재생 표시가 사라지므로 멈춤 (카드를 옮겨 감·쪽 넘김)
+  const au = isAudioJob();
   $("lab-grid").innerHTML = S.items.length ? S.items.map((it) => {
     const has = (it.label !== null && it.label !== undefined) || (it.segments && it.segments.length > 0) || (it.boxes && it.boxes.length > 0);
     const chip = isBox() ? (has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:#4b5563">도형 ${it.boxes.length}</span>` : `<span class="lab-tag none">도형 없음</span>`) : isSeg() ? (has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:#4b5563">구간 ${it.segments.length}</span>` : `<span class="lab-tag none">구간 없음</span>`) : has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:${isNum() ? "#2f6fde" : colorOf(it.label)}">${esc(labelText(it.label))}</span>` : `<span class="lab-tag none">정답 없음</span>`;
-    return `<div class="lab-card${S.sel.has(it.name) ? " sel" : ""}${S.cur === it.name ? " cur" : ""}${it.error ? " bad" : ""}" data-n="${esc(it.name)}">` +
-      `<div class="lab-name" title="${esc(it.name)}">${esc(it.name)}</div>` +
+    return `<div class="lab-card${au ? " audio" : ""}${S.sel.has(it.name) ? " sel" : ""}${S.cur === it.name ? " cur" : ""}${it.error ? " bad" : ""}" data-n="${esc(it.name)}">` +
+      `<div class="lab-name" title="${esc(it.name)}">${esc(it.name)}</div>` + (au && !it.error ? sndBtn(clipKey(it.name), true) : "") +
       (it.error ? `<div class="lab-err">${esc(it.error)}</div>` : `<div class="lab-thumb">${thumbOf(it, 150, 46, has && !isNum() && !isSeg() ? colorOf(it.label) : "#6b7280")}</div>`) +
       (isSeg() && it.stats ? segStrip(it.segments, it.stats.length, 150, 6) : "") +
       `<div class="lab-meta">${chip}${it.p != null ? `<span class="lab-p" title="모델 확신도">${Math.round(it.p * 100)}%</span>` : ""}` +
@@ -357,7 +533,7 @@ function renderGrid() {
 const names = () => S.items.map((x) => x.name);
 $("lab-grid").onclick = (e) => {
   const c = e.target.closest(".lab-card");
-  if (!c) return;
+  if (!c || e.target.closest(".snd")) return;              // 스피커는 듣기만 (audio.js가 처리)
   const n = c.dataset.n;
   if (e.shiftKey && S.anchor) { S.sel = new Set(rangeSelect(names(), S.anchor, n)); }
   else if (e.ctrlKey || e.metaKey) { S.sel.has(n) ? S.sel.delete(n) : S.sel.add(n); S.anchor = n; }
@@ -378,6 +554,7 @@ async function loadDetail(n) {
     S.boxSel = null;
     S.polyDraft = null;
     S.view = [0, Math.max(1, S.detail.values.length - 1)];
+    if (S.detail.audio && $("lab-rec-class").options.length) $("lab-rec-class").value = S.detail.label || "";   // 녹음할 클래스 = 고른 카드의 클래스
     renderDetail();
   } catch (e) { showError(e); }
 }
@@ -463,6 +640,10 @@ function fillImages() {                                  // 웹: 그림 원본�
 }
 function bigView() {                                     // 데이터 종류마다 크게 보기
   const d = S.detail;
+  if (d.audio) {                                          // 소리: 파형(정답 색) + 스펙트로그램 (누른 곳부터 재생, 빨간 세로선이 함께 지나감)
+    const key = clipKey(d.name);
+    return `<div class="lab-wave">${sndBtn(key)}${wavePic(d.env, 46, key, d.label ? colorOf(d.label) : "#334155")}</div>` + specAxes(d, 140, key);
+  }
   if (d.image && isBox()) return shapeTools() + `<div class="lab-boxwrap tool-${S.tool || "box"}"><img class="lab-boximg${(d.width || 0) < 256 ? " px" : ""}" ${imgSrc(d.name)} alt="${esc(d.name)}" draggable="false">` +
     `<svg id="lab-boxsvg" viewBox="0 0 1000 1000" preserveAspectRatio="none">${boxOverlay()}</svg></div>` +
     `<div class="muted lab-help">도형을 누르면 고름 → 끌어 옮기기 · 상자는 오른쪽 아래 □로 크기 · 원은 테두리 ●로 반지름 · 다각형은 꼭짓점을 끌고, 변 가운데 ◦를 끌면 꼭짓점 추가, Alt+꼭짓점 누르면 지우기 · 숫자키 클래스 · Delete 지우기 · C 이전 그림 도형 복사 · ${d.width}×${d.height}</div>`;
@@ -529,6 +710,7 @@ function renderDetail() {
       (has && !d.confirmed ? `<button id="lab-d-confirm" class="lab-chip">Enter 확인</button>` : "") + `</div>`) +
     `<div class="muted">정답: ${isBox() ? ((S.boxes || []).length ? `도형 ${S.boxes.length}개` : "도형 없음") : isSeg() ? ((d.segments || []).length ? `구간 ${d.segments.length}개 (${BY_NAME[d.by] || "-"}${d.confirmed ? ", 확인됨" : ", 확인 안 함"})` : "구간 없음")
       : has ? `${esc(labelText(d.label))} (${BY_NAME[d.by] || "-"}${d.confirmed ? ", 확인됨" : ", 확인 안 함"})` : "없음"}</div>` +
+    (d.audio ? `<div class="row"><button id="lab-d-del" class="lab-del">이 소리 지우기</button></div>` : "") +
     (d.conflict ? `<div class="lab-conflict">⚠ 충돌: ${esc(d.conflict.who || "다른 작업자")}의 정답은 <b>${esc(conflictText(d.conflict))}</b>` +
       `<div class="row"><button id="lab-res-mine">내 것 유지</button><button id="lab-res-theirs">그쪽 것으로</button></div></div>` : "") +
     (d.who ? `<div class="muted">작업자: ${esc(d.who)}</div>` : "") +
@@ -538,6 +720,9 @@ function renderDetail() {
   $("lab-d-prev").onclick = () => move(-1);
   $("lab-d-next").onclick = () => move(1);
   if ($("lab-d-clear")) $("lab-d-clear").onclick = () => clearLabel();
+  if ($("lab-d-del")) $("lab-d-del").onclick = async () => {        // 작업에서만 뺌 (Ctrl+Z로 되살림, 확인 창 없음)
+    try { await after(await L("remove", { names: [d.name] }), true); } catch (err) { showError(err); }
+  };
   if ($("lab-res-mine")) $("lab-res-mine").onclick = () => resolveConflict(d.name, "mine");
   if ($("lab-res-theirs")) $("lab-res-theirs").onclick = () => resolveConflict(d.name, "theirs");
   $("lab-detail").querySelectorAll("[data-brush]").forEach((b) => (b.onclick = () => {
@@ -853,7 +1038,94 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------ 도구: 규칙·가져오기·내보내기·학습 데이터로 쓰기
-function togglePanel(id) { for (const p of ["lab-rule", "lab-import", "lab-export", "lab-cluster", "lab-column-panel", "lab-team"]) $(p).hidden = p === id ? !$(p).hidden : true; }
+function togglePanel(id) { for (const p of ["lab-rule", "lab-import", "lab-export", "lab-cluster", "lab-column-panel", "lab-team", "lab-add"]) $(p).hidden = p === id ? !$(p).hidden : true; }
+
+// ------------------------------------------------------------ 소리 작업: 녹음(R) · 듣기(Space) · 소리 더하기 · 클래스 폴더로 내보내기
+function recIdle() {
+  const b = $("lab-rec");
+  b.disabled = false; b.classList.remove("on"); b.style.removeProperty("--p");
+  b.innerHTML = "● 녹음 <kbd>R</kbd>";
+  $("lab-rec-meter").hidden = true;
+}
+async function recordClip() {                            // 작업 길이 + 0.5초 녹음 → 가장 큰 구간으로 맞춰 고른 클래스로 (사람·확인됨)
+  if (!isAudioJob()) return;
+  if (S.recJob) return S.recJob.stop();                    // ■ 멈추기
+  const b = $("lab-rec");
+  b.disabled = true; b.textContent = "● 마이크 여는 중…";
+  let rec = null;
+  try {
+    S.recJob = DLAudio.record((S.state.source.seconds || 1) + 0.5, {
+      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("lab-rec-meter").hidden = false; },
+      onLevel: (m) => ($("lab-rec-meter").firstElementChild.style.width = `${Math.min(100, Math.round(Math.sqrt(m) * 100))}%`),
+      onProgress: (f) => b.style.setProperty("--p", `${(f * 100).toFixed(1)}%`),
+    });
+    rec = await S.recJob;
+  } catch (e) {
+    const m = MIC_ERR[e && e.name];
+    S.recJob = null;
+    recIdle();
+    return m ? showMessage(m[0], m[1]) : showError(e);
+  }
+  S.recJob = null;
+  recIdle();
+  if (!rec) return;
+  if (!(DLAudio.peakDb(rec.pcm) >= -40)) return showMessage("소리가 거의 녹음되지 않았습니다", "마이크 음량과 장치를 확인하세요");
+  const cls = $("lab-rec-class").value;
+  try {
+    const st = await L("add_audio", { clips: [{ name: (cls ? cls + "/" : "") + "rec.wav", number: true, fit: true, rate: rec.rate,
+      pcm: DLAudio.b64(rec.pcm), label: cls || null, by: "manual" }] });
+    setState(st);
+    const n = st.added[0];
+    S.cur = n; S.sel = new Set([n]); S.anchor = n;
+    await loadItems(n);
+    loadDetail(n);
+  } catch (e) { showError(e); }
+}
+$("lab-rec").onclick = recordClip;
+document.addEventListener("keydown", (e) => {            // 소리 작업 단축키: R 녹음(다시 누르면 멈춤) · Space 듣기/멈춤
+  if ($("lab-work").hidden || !isAudioJob() || e.repeat) return;
+  const tag = ((e.target && e.target.tagName) || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "r" || e.key === "R") { e.preventDefault(); recordClip(); }
+  else if (e.key === " " && S.cur) { e.preventDefault(); DLAudio.play(clipKey(S.cur), DLAudio.loader).catch(() => {}); }
+});
+$("lab-add-audio").onclick = () => togglePanel("lab-add");
+async function pickAddAudio(dir) {
+  const files = await pickAudioFiles(dir);
+  if (!files.length) return;
+  AU.add = null;
+  $("lab-add-go").disabled = true;
+  const src = await readAudio(files, $("lab-add-info"), $("lab-add-bar"));
+  if (!src) return;
+  AU.add = src;
+  $("lab-add-cut").value = defaultCut(src, S.state.source.seconds);
+  addInfo();
+  $("lab-add-go").disabled = false;
+}
+function addInfo() { if (AU.add) $("lab-add-info").innerHTML = audioInfo(AU.add, $("lab-add-cut").value, S.state.source.seconds); }
+$("lab-add-dir").onclick = () => pickAddAudio(true);
+$("lab-add-files").onclick = () => pickAddAudio(false);
+$("lab-add-cut").onchange = addInfo;
+$("lab-add-go").onclick = async () => {
+  const src = AU.add, b = $("lab-add-go"), bar = $("lab-add-bar");
+  if (!src || tooLong(src)) return;
+  b.disabled = true;
+  bar.hidden = false;
+  try {
+    const st = await addAudio(src, $("lab-add-cut").value, S.state.source.seconds, (i, n) => {
+      b.textContent = `바꾸는 중 ${i}/${n}`; bar.firstElementChild.style.width = `${((100 * i) / n).toFixed(1)}%`; });
+    AU.add = null;
+    $("lab-add-info").textContent = "";
+    if (st) { showMessage(`소리 ${st.n_added}개를 더했음`, "", "", true); await after(st, false); }
+  } catch (e) { showError(e); b.disabled = false; }
+  finally { bar.hidden = true; b.textContent = "더하기"; }
+};
+$("lab-wav-go").onclick = async () => {
+  try {
+    const r = await L("export_wavs", { folder: $("lab-wav-dir").value.trim(), confirmed_only: $("lab-confirmed-only").checked });
+    showMessage(`소리 ${r.files}개를 클래스 폴더로 저장했음: ${r.folder}`, "", "", true);
+  } catch (e) { showError(e); }
+};
 $("lab-tool-column").onclick = async () => {
   togglePanel("lab-column-panel");
   try { const r = await L("columns", {}); $("lab-col-select").innerHTML = r.columns.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join(""); }

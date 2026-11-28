@@ -38,7 +38,7 @@
   const css = document.querySelector('link[href$="style.css"]');
   if (css) css.href = STATIC + "style.css" + v;
   const STUDIO = ["engine.js", "store.js", "web.js", "graph.js", "audio.js", "app.js", "projects.js"];
-  const LABELS = ["store.js", "web.js", "label.js", "labels.js"];         // 라벨링 페이지
+  const LABELS = ["store.js", "web.js", "audio.js", "label.js", "labels.js"];   // 데이터 준비 페이지 (label.html)
   for (const f of LABEL ? LABELS : STUDIO) await load(STATIC + f + v);
   if (LABEL) return window.DLLabels.init();
   window.DLS_WEB.afterApp();

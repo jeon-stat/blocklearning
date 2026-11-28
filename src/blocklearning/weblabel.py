@@ -1,5 +1,6 @@
 """웹 버전의 라벨링 작업: 브라우저 보관함(IndexedDB)에 '작업'(정답 JSON)과 '데이터 사본'(zip)으로 두고,
-열 때 Pyodide 파일 시스템에 다시 풀어 LabelProject로 연다. 라벨링 페이지와 studio(② 라벨링한 데이터)가 함께 쓴다.
+열 때 Pyodide 파일 시스템에 다시 풀어 LabelProject로 연다. 데이터 준비 페이지와 studio(② 준비한 데이터)가 함께 쓴다.
+소리 작업은 새 자리 /data/L<번호>/<이름>/에 토막을 쓰므로 데이터 사본이 토막을 더할 때마다 바뀐다 (labels.js가 다시 저장).
 
 파일 자리: 고른 데이터는 /data/u<번호>/... (web.js의 writeFiles), 다시 푼 작업은 /data/L<번호>/...
 작업 파일은 그 뿌리 바로 아래 _work.dllabel (데이터 폴더 밖이라 데이터로 읽히지 않음).
@@ -42,9 +43,14 @@ def _new_root() -> str:
 
 @_wrap
 def new_job(studio: Studio, body_json: str) -> dict:
-    """새 라벨링 작업: 고른 데이터(/data/u<번호>/...) 옆에 작업 파일을 두고 만듦."""
+    """새 라벨링 작업: 고른 데이터(/data/u<번호>/...) 옆에 작업 파일을 두고 만듦. 소리 작업은 새 자리에 빈 토막 폴더로."""
     b = json.loads(body_json)
-    root = _root(b.get("path"))
+    if b.get("kind") == "audio_folder":
+        root = _new_root()
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(b.get("name") or "")).strip(" .")[:60] or "소리"
+        b["path"] = f"{web.DATA_DIR}/{root}/{name}"
+    else:
+        root = _root(b.get("path"))
     b["file"] = f"{web.DATA_DIR}/{root}/{WORK}"
     code, r = studio.call("POST", "/api/label/new", b)
     if code != 200:
@@ -81,7 +87,7 @@ def summary(studio: Studio) -> str:
     """보관함 목록에 보일 한 줄 요약."""
     st = studio.label.state()
     c = st["counts"]
-    kind = {"series_folder": "시계열", "image_folder": "이미지", "table": "표"}.get(st["source"]["kind"], "")
+    kind = {"series_folder": "시계열", "image_folder": "이미지", "table": "표", "audio_folder": "소리"}.get(st["source"]["kind"], "")
     schema = {"class": "클래스", "number": "숫자", "segments": "구간", "boxes": "도형"}.get(st["schema"], "")
     return json.dumps({"kind": st["source"]["kind"], "schema": st["schema"], "text": f"{kind} · {schema} 정답",
                        "total": c["total"], "labeled": c["labeled"], "unconfirmed": c["unconfirmed"],
@@ -114,6 +120,8 @@ def _unpack(studio: Studio, data_path: str, work: str) -> str:
     if not m:
         raise UserError("라벨링 작업의 데이터 자리를 알 수 없음", "작업을 다시 만드세요")
     meta["source"]["path"] = base + (m.group(2) or "")
+    if meta["source"].get("kind") == "audio_folder":       # 토막이 하나도 없던 소리 작업: 빈 폴더는 zip에 없음
+        os.makedirs(meta["source"]["path"], exist_ok=True)
     file = f"{base}/{WORK}"
     with open(file, "w", encoding="utf-8") as f:
         f.write(json.dumps(meta, ensure_ascii=False))
@@ -185,6 +193,16 @@ def export_file(studio: Studio, op: str, body_json: str) -> dict:
                 fh.write(_bundle(_portable(meta, p.file), data))
             files.append([os.path.basename(z), z])
         return {"files": files}
+    if op == "export_wavs":                              # 소리: 클래스 폴더 묶음 (.zip, 압축 없이 — wav는 잘 안 줄어듦)
+        d = f"{out}/{name}"
+        n = p.export_wavs(d, co)
+        z = f"{out}/{name}_wav.zip"
+        with zipfile.ZipFile(z, "w", compression=zipfile.ZIP_STORED) as zf:
+            for dirpath, _, files in os.walk(d):
+                for fn in sorted(files):
+                    full = os.path.join(dirpath, fn)
+                    zf.write(full, os.path.relpath(full, d).replace(os.sep, "/"))
+        return {"files": [[os.path.basename(z), z]], "rows": n}
     if op == "bundle":                                   # 작업 내려받기: 정답 + 데이터 사본 (다른 PC·다른 사람이 그대로 엶)
         z = f"{out}/{name}.dllabel.zip"
         with open(z, "wb") as fh:

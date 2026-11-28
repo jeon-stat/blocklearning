@@ -3,7 +3,8 @@
 - series_folder: 샘플마다 CSV 하나인 폴더 (기준 값 열 하나 + 함께 볼 열 여러 개)
 - image_folder: 그림 폴더 (맨 위 + 하위 폴더 한 단계)
 - table: CSV 한 파일, 한 행 = 샘플
-화면·HTTP·정답은 모른다 (labeling.py가 씀). 데이터 파일은 읽기만 한다.
+- audio_folder: 데이터 준비가 만든 소리 토막(8 kHz wav) 폴더
+화면·HTTP·정답은 모른다 (labeling.py가 씀). 데이터 파일은 읽기만 한다 (소리 작업의 토막 쓰기는 labeling.py).
 """
 from __future__ import annotations
 
@@ -207,11 +208,64 @@ class TableSource:
         return len(labels)
 
 
-KINDS = {"series_folder": SeriesSource, "image_folder": ImageSource, "table": TableSource}
+AUDIO_STATS = ("seconds", "peak_db", "rms_db", "quiet")
+
+
+def _audio_key(s: str) -> str:
+    """정답 표와 소리 이름 맞추기: 공백·대소문자·.wav 무시."""
+    s = s.strip().lower()
+    return s[:-4] if s.endswith(".wav") else s
+
+
+class AudioSource:
+    """소리 작업: 데이터 준비가 만든 8 kHz 16비트 모노 wav 토막 폴더 (설치형은 작업 파일 옆 '<작업 이름>_소리',
+    웹은 브라우저 보관함). 토막은 화면이 바꿔 넣고(add_clips), 원본 소리 파일은 건드리지 않는다."""
+    kind = "audio_folder"
+    key = staticmethod(_audio_key)
+
+    def __init__(self, src: dict):
+        from blocklearning.audio import check_seconds
+        self.path = str(src["path"])
+        self.seconds = check_seconds(src.get("seconds") or 1.0)
+        self.stat_names = AUDIO_STATS
+
+    def guard_root(self) -> str:
+        return self.path
+
+    def read(self, name: str, f) -> dict:
+        from blocklearning import audio as A
+        try:
+            x = A.read_clip(f)
+        except (OSError, ValueError, MemoryError):
+            return _sample(f, error=f"소리를 읽을 수 없음: {name}")
+        if not len(x):
+            return _sample(f, error=f"빈 소리: {name}")
+        return _sample(f, A.clip_stats(x), A.thumb(x))
+
+    def scan(self) -> tuple:
+        from blocklearning.audio import audio_files
+        if not Path(self.path).is_dir():
+            raise _err(f"소리 폴더를 찾을 수 없음: {self.path}", "작업 파일 옆의 '<작업 이름>_소리' 폴더를 작업 파일과 함께 두세요")
+        files, _ = audio_files(self.path)
+        return {n: self.read(n, f) for n, f, _ in files}, {}     # 하위 폴더는 이름일 뿐 (정답은 작업 파일에)
+
+    def detail(self, name: str, s: dict) -> dict:
+        from blocklearning import audio as A
+        return dict(A.view(A.read_clip(s["path"])), n=0, values=[])
+
+    def clip(self, s: dict) -> tuple:
+        from blocklearning import audio as A
+        return A.SR, A.to_int16(A.read_clip(s["path"]))
+
+    def file(self, s: dict) -> Path:
+        return Path(s["path"])
+
+
+KINDS = {"series_folder": SeriesSource, "image_folder": ImageSource, "table": TableSource, "audio_folder": AudioSource}
 
 
 def make_source(src: dict):
     kind = src.get("kind")
     if kind not in KINDS:
-        raise _err(f"이 작업실 버전에서는 못 여는 데이터 종류: {kind}", "시계열 폴더·이미지 폴더·표(CSV) 작업만 열 수 있습니다")
+        raise _err(f"이 작업실 버전에서는 못 여는 데이터 종류: {kind}", "시계열 폴더·이미지 폴더·표(CSV)·소리 작업만 열 수 있습니다")
     return KINDS[kind](src)

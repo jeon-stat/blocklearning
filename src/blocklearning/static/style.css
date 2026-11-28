@@ -919,12 +919,12 @@ table.tab td.seg-cell { text-align: left; }
 .snd { flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; display: inline-grid; place-items: center;
   color: var(--accent); border: 1px solid var(--line-2); background: var(--card); box-shadow: none; }
 .snd:hover:not(:disabled) { background: var(--accent-bg); border-color: var(--accent); }
-.snd.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.snd.on, .snd.on:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
 .snd:disabled { opacity: .35; cursor: default; }
 .snd.sm { width: 24px; height: 24px; }
 .snd svg { width: 15px; height: 15px; display: block; }
 .spec { position: relative; display: block; line-height: 0; cursor: pointer; }
-.spec img { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 4px; image-rendering: auto; }
+.spec img { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 4px; image-rendering: pixelated; }   /* 모델이 본 칸 그대로 */
 .spec .playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--bad); opacity: 0; pointer-events: none; }
 .spec.playing .playhead { opacity: 1; }
 .spec.wave { height: 46px; }
@@ -954,3 +954,16 @@ button.rec.on::after { content: ""; position: absolute; left: 0; bottom: 0; heig
 .rec-meter i { display: block; height: 100%; width: 0; background: var(--ok); }
 .cm-items .cm-item { position: relative; display: inline-block; }
 .cm-items .cm-item .snd { position: absolute; top: 4px; right: 4px; }
+#subtasks:has(> :nth-child(4)) { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }   /* 분류 네 장이 한 줄 (1280·1366px) */
+/* 데이터 준비: 소리 작업 */
+.lab-card.audio { position: relative; }
+.lab-card.audio .lab-name { padding-right: 28px; }
+.lab-card.audio .snd { position: absolute; top: 4px; right: 4px; }
+.lab-card.audio .lab-thumb { display: block; }
+.lab-card.audio .lab-thumb .spec { height: 46px; }
+.lab-audio-src { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.lab-wave { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; margin: 6px 0; }
+.lab-wave .spec { flex: 1; min-width: 0; }
+.lab-spec { margin: 6px 0; }
+.lab-del { color: var(--bad); }
+button.rec kbd { font: inherit; font-size: 11px; opacity: .7; }
