@@ -101,8 +101,8 @@ async function openJob(item) {
     status("열었음");
   } catch (e) { status(""); LB().showError(e); }
 }
-function useInStudio(id) {                              // studio(새 탭)에서 이 작업의 정답으로 학습 데이터
-  window.open("./?label=" + encodeURIComponent(id), "_blank");
+function useInStudio(id, confirmed) {                   // studio(새 탭)에서 이 작업의 정답으로 학습 데이터
+  window.open("./?label=" + encodeURIComponent(id) + (confirmed ? "&confirmed=1" : ""), "_blank");
 }
 
 // ------------------------------------------------------------ 화면 붙이기 (label.js 화면을 웹에 맞게)
@@ -210,7 +210,7 @@ function setup() {
     if (sc === "segments")                                  // studio에 아직 없는 과제: 내보내기로 안내
       return LB().showMessage("구간 정답으로 학습하는 '구간 분할' 과제는 아직 studio에 없습니다", "[내보내기]로 구간 표를 받아 두세요");
     await saveNow();
-    useInStudio(cur.id);
+    useInStudio(cur.id, $("lab-confirmed-only").checked);
     LB().showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
   };
   $("lab-switch").addEventListener("click", () => { saveNow(); render(); $("lab-back-name").textContent = cur ? cur.name : ""; });

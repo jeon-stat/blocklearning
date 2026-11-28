@@ -120,6 +120,35 @@ def test_label_start_text_names_every_data_kind():
     assert '"audio.js", "label.js"' in boot
 
 
+def test_label_use_opens_studio_like_web():
+    """[학습 데이터로 쓰기]: 설치형도 웹처럼 studio 새 탭(?label=)이 ② 불러오기로 받아 작업 이름·자동 과제로 새 프로젝트를 만듦."""
+    js = (STATIC / "label.js").read_text(encoding="utf-8")
+    use = js[js.index('$("lab-use").onclick'):]
+    use = use[:use.index("\n};")]
+    assert 'window.open("/?label=" + encodeURIComponent(S.state.file)' in use and '"&confirmed=1"' in use and "/api/label/use" not in use
+    projects = (STATIC / "projects.js").read_text(encoding="utf-8")
+    init = projects[projects.index("async function init()"):projects.index("async function resume()")]
+    assert init.index('get("label")') < init.index("if (PC()) return resume();")           # 설치형도 ?label= 을 먼저 봄
+    assert "WEBB().reset()" in init and 'confirmed_only: q.get("confirmed") === "1"' in init
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "st.dataName = r.label_name" in app and "autoName" in projects
+
+
+def test_audio_job_hides_team_filters_and_keeps_record_bar_still():
+    """소리 작업: 묶기·나눠 하기가 없으니 묶음·작업자·충돌 거르기와 작업자 표시를 숨김. 녹음 중 도구 줄이 밀리지 않게
+    단추 최소 폭과 소리 크기 막대 자리(보이지 않게)를 늘 둠. 재생선은 흰 테두리로 어떤 바탕에서도 보임."""
+    js = (STATIC / "label.js").read_text(encoding="utf-8")
+    assert 'for (const id of ["lab-f-cluster", "lab-f-who", "lab-f-conflict"]) $(id).closest("label").hidden = au;' in js
+    assert '$("lab-who-show").hidden = au;' in js and "scrollIntoView({ block: \"nearest\" })" in js
+    assert '"lab-rec-meter").hidden' not in js and '$("lab-rec-meter").classList.add("on")' in js
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert '"rec-meter").hidden' not in app and '$("rec-meter").classList.add("on")' in app
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"\.rec-meter \{[^}]*visibility: hidden", css) and ".rec-meter.on { visibility: visible; }" in css
+    assert re.search(r"#lab-rec \{[^}]*min-width", css) and re.search(r"#btn-predict-rec \{[^}]*min-width", css)
+    assert re.search(r"\.spec \.playhead \{[^}]*box-shadow: 0 0 0 1px #fff", css)
+
+
 def test_label_page_stays_on_start_when_coming_from_studio():
     """studio에서 ?folder= 로 넘어오면 남은 작업으로 건너뛰지 않는다."""
     js = (STATIC / "label.js").read_text(encoding="utf-8")

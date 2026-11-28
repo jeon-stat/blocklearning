@@ -2055,7 +2055,8 @@ function recIdle() {
   const b = $("btn-predict-rec");
   b.disabled = false; b.classList.remove("on"); b.style.removeProperty("--p");
   b.textContent = "● 녹음하고 추론";
-  $("rec-meter").hidden = true;
+  $("rec-meter").classList.remove("on");
+  $("rec-meter").firstElementChild.style.width = "0";
 }
 async function predictClip(rec) {                          // 녹음 하나 → 목록에 쌓고 추론 (조용하면 추론하지 않음)
   $("predict-issues").innerHTML = "";
@@ -2072,11 +2073,11 @@ $("btn-predict-rec").onclick = async () => {
   const b = $("btn-predict-rec");
   if (st.recJob) return st.recJob.stop();                    // ■ 멈추기
   if (!isAudio()) return;
-  b.disabled = true; b.textContent = "● 마이크 여는 중…";
+  b.disabled = true;                                         // 마이크를 여는 동안은 글자를 그대로 (단추 폭이 바뀌지 않게)
   let rec = null;
   try {
     st.recJob = DLAudio.record(st.summary.audio.seconds + 0.5, {
-      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("rec-meter").hidden = false; },
+      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("rec-meter").classList.add("on"); },
       onLevel: (m) => ($("rec-meter").firstElementChild.style.width = `${Math.min(100, Math.round(Math.sqrt(m) * 100))}%`),
       onProgress: (f) => b.style.setProperty("--p", `${(f * 100).toFixed(1)}%`),
     });

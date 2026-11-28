@@ -98,6 +98,8 @@ class Studio:
         return to_model_input(self.model.kind, X, image=self.data.image, channels=channels_of(self.data.length))
 
     def api_data_load(self, b: dict) -> dict:
+        if b.get("label_job") and not self.web:            # 데이터 준비 [학습 데이터로 쓰기] → studio ?label=<작업 파일> (웹은 web.js가 보관함에서)
+            return self._label_job_load(str(b["label_job"]), bool(b.get("confirmed_only")))
         opts = {k: b[k] for k in ("normalize", "test_ratio", "seed") if k in b}
         self.cancel_training()
         if b.get("forecast_reload"):                        # 예측: 지금 데이터를 값 열·입력·예측 길이만 바꿔 다시
@@ -324,6 +326,18 @@ class Studio:
             probs = torch.softmax(net(xin(prep["X_pred"])), 1).numpy()
         r = p.apply_model(prep["targets"], list(d.classes), probs)
         return dict(r, acc=acc, trained_on=int(len(d.y_train) + len(d.y_test)), model=graph_name(prep["kind"]))
+
+    def _label_job_load(self, file: str, confirmed_only: bool) -> dict:
+        """작업 파일의 정답으로 학습 데이터를 불러오고 작업 이름(작업 파일 이름)을 함께 줌 (프로젝트 이름에, 웹의 label_name과 같게)."""
+        from blocklearning.labeling import LabelProject
+        path = _path(file)
+        with self.label_lock:
+            same = self.label is not None and os.path.normcase(os.path.abspath(self.label.file)) == os.path.normcase(os.path.abspath(path))
+            if not same and not os.path.isfile(path):
+                raise UserError(f"데이터 준비 작업을 찾을 수 없음: {path}", "데이터 준비 페이지에서 작업을 열고 [학습 데이터로 쓰기]를 다시 누르세요")
+            p = self.label if same else LabelProject.open(path)
+            r = self._label_use(p, confirmed_only, None)
+        return dict(r, label_name=Path(p.file).name.replace(".dllabel", ""))
 
     def _label_use(self, p, confirmed_only: bool, file) -> dict:
         """정답을 내보내고 studio 데이터로 불러옴. 시계열·그림 폴더는 정답 표로, 표는 정답 열을 붙인 학습용 CSV로."""

@@ -478,8 +478,11 @@ function setState(st) {
   if (!$("lab-export-file").value) $("lab-export-file").value = st.file.replace(/\.dllabel$/, "") + "_정답.csv";
   const au = st.source.kind === "audio_folder";          // 소리 작업 1단계: 녹음·소리 더하기·클래스 폴더 내보내기만 (규칙·묶기·제안·나눠 하기는 나중)
   $("lab-tool-cluster").hidden = $("lab-tool-team").hidden = au;
+  for (const id of ["lab-f-cluster", "lab-f-who", "lab-f-conflict"]) $(id).closest("label").hidden = au;   // 묶기·나눠 하기가 없으니 그 거르기도
+  $("lab-who-show").hidden = au;
+  if (au) { $("lab-f-cluster").value = ""; $("lab-f-conflict").checked = false; }   // 숨긴 거르기가 앞 작업 값으로 걸리지 않게
   if (au) for (const id of ["lab-tool-rule", "lab-suggest", "lab-deep", "lab-tool-import", "lab-normal-cand", "lab-export-normal", "lab-tool-column"]) $(id).hidden = true;
-  for (const id of ["lab-rec-class-box", "lab-rec", "lab-add-audio", "lab-export-audio"]) $(id).hidden = !au;
+  for (const id of ["lab-rec-class-box", "lab-rec", "lab-rec-meter", "lab-add-audio", "lab-export-audio"]) $(id).hidden = !au;
   $("lab-export-note").hidden = au;                      // 소리는 클래스 폴더 묶음이 본 내보내기 (studio 소리 폴더에는 정답 표 칸이 없음)
   if (!WEB) $("lab-export-go").textContent = au ? "정답 표 CSV로 저장" : "내보내기";   // 설명 글을 숨기므로 단추 이름으로 (웹은 labels.js가 정함)
   if (!au) { $("lab-add").hidden = true; return; }
@@ -1048,17 +1051,18 @@ function recIdle() {
   const b = $("lab-rec");
   b.disabled = false; b.classList.remove("on"); b.style.removeProperty("--p");
   b.innerHTML = "● 녹음 <kbd>R</kbd>";
-  $("lab-rec-meter").hidden = true;
+  $("lab-rec-meter").classList.remove("on");
+  $("lab-rec-meter").firstElementChild.style.width = "0";
 }
 async function recordClip() {                            // 작업 길이 + 0.5초 녹음 → 가장 큰 구간으로 맞춰 고른 클래스로 (사람·확인됨)
   if (!isAudioJob()) return;
   if (S.recJob) return S.recJob.stop();                    // ■ 멈추기
   const b = $("lab-rec");
-  b.disabled = true; b.textContent = "● 마이크 여는 중…";
+  b.disabled = true;                                       // 마이크를 여는 동안은 글자를 그대로 (단추 폭이 바뀌지 않게)
   let rec = null;
   try {
     S.recJob = DLAudio.record((S.state.source.seconds || 1) + 0.5, {
-      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("lab-rec-meter").hidden = false; },
+      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("lab-rec-meter").classList.add("on"); },
       onLevel: (m) => ($("lab-rec-meter").firstElementChild.style.width = `${Math.min(100, Math.round(Math.sqrt(m) * 100))}%`),
       onProgress: (f) => b.style.setProperty("--p", `${(f * 100).toFixed(1)}%`),
     });
@@ -1081,6 +1085,8 @@ async function recordClip() {                            // 작업 길이 + 0.5�
     const n = st.added[0];
     S.cur = n; S.sel = new Set([n]); S.anchor = n;
     await loadItems(n);
+    const card = $("lab-grid").querySelector(`.lab-card[data-n="${CSS.escape(n)}"]`);
+    if (card) card.scrollIntoView({ block: "nearest" });
     loadDetail(n);
   } catch (e) { showError(e); }
 }
@@ -1283,13 +1289,12 @@ $("lab-export-go").onclick = async () => {
     showMessage(`정답 ${r.rows}개를 내보냈음: ${$("lab-export-file").value.trim()}`, "", "", true);
   } catch (e) { showError(e); }
 };
-$("lab-use").onclick = async () => {
-  try {
-    const r = await api("/api/label/use", { confirmed_only: $("lab-confirmed-only").checked });
-    const s = r.summary;
-    showMessage(`studio 데이터로 불러왔음: 샘플 ${s.n_train + s.n_test}개, ` + (s.task === "regression" ? "회귀" : `클래스 ${s.classes.join(" · ")}`) + ` (${r.label_file})`,
-      "studio 탭을 새로 고치면 ③ 모델로 이어서 할 수 있습니다", "", true);
-  } catch (e) { showError(e); }
+$("lab-use").onclick = () => {                           // 웹과 같게: studio를 새 탭으로 열어 새 프로젝트로 불러옴 (작업 이름·과제는 studio가 정함)
+  if (!S.state) return;
+  if (S.state.schema === "segments")
+    return showMessage("구간 정답으로 학습하는 '구간 분할' 과제는 아직 studio에 없습니다", "[내보내기]로 구간 표를 받아 두세요");
+  window.open("/?label=" + encodeURIComponent(S.state.file) + ($("lab-confirmed-only").checked ? "&confirmed=1" : ""), "_blank");
+  showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
 };
 
 // 시작 화면 ↔ 지금 작업 (열린 작업은 새 작업을 만들거나 다른 파일을 열 때까지 그대로)

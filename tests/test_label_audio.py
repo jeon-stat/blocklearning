@@ -151,6 +151,24 @@ def test_use_in_studio_and_train(tmp_path):
     assert res["test_metric"] is not None
 
 
+def test_studio_loads_label_job_with_its_name(tmp_path):
+    """설치형 [학습 데이터로 쓰기] → studio ?label=<작업 파일>: 웹처럼 ② 불러오기에서 정답을 쓰고 작업 이름(프로젝트 이름에)을 줌."""
+    s = Studio()
+    work = tmp_path / "공장 소리.dllabel"
+    _ok(s.call("POST", "/api/label/new", {"kind": "audio_folder", "classes": ["낮음", "높음"], "file": str(work), "seconds": 0.5}))
+    _ok(s.call("POST", "/api/label/add_audio", {"clips": _clips()}))
+    c, r = s.call("POST", "/api/data/load", {"label_job": str(work), "confirmed_only": True})   # 확인된 정답이 없음
+    assert c == 400
+    r = _ok(s.call("POST", "/api/data/load", {"label_job": str(work), "normalize": True}))
+    assert r["label_name"] == "공장 소리" and r["summary"]["n_train"] + r["summary"]["n_test"] == 24
+    assert sorted(r["summary"]["classes"]) == ["낮음", "높음"] and r["summary"]["audio"]["seconds"] == 0.5
+    s2 = Studio()                                                   # 데이터 준비 작업이 열려 있지 않은 서버: 작업 파일을 열어서
+    r = _ok(s2.call("POST", "/api/data/load", {"label_job": str(work)}))
+    assert r["label_name"] == "공장 소리" and s2.data is not None
+    c, r = s2.call("POST", "/api/data/load", {"label_job": str(tmp_path / "없음.dllabel")})
+    assert c == 400 and r["error"]["message"].startswith("데이터 준비 작업을 찾을 수 없음")
+
+
 @pytest.fixture()
 def fs(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "DATA_DIR", str(tmp_path / "data").replace("\\", "/"))

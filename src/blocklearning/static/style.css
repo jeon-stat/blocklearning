@@ -925,7 +925,7 @@ table.tab td.seg-cell { text-align: left; }
 .snd svg { width: 15px; height: 15px; display: block; }
 .spec { position: relative; display: block; line-height: 0; cursor: pointer; }
 .spec img { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 4px; image-rendering: pixelated; }   /* 모델이 본 칸 그대로 */
-.spec .playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--bad); opacity: 0; pointer-events: none; }
+.spec .playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--bad); box-shadow: 0 0 0 1px #fff; opacity: 0; pointer-events: none; }   /* 흰 테두리: 빨간 파형 위에서도 보이게 */
 .spec.playing .playhead { opacity: 1; }
 .spec.wave { height: 46px; }
 .spec-ax { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 4px; max-width: 760px; }
@@ -950,7 +950,10 @@ table.tab td.seg-cell { text-align: left; }
 button.rec { position: relative; overflow: hidden; }
 button.rec.on { background: var(--bad); border-color: var(--bad); color: #fff; }
 button.rec.on::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p, 0%); background: rgba(255, 255, 255, .85); }
-.rec-meter { width: 90px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.rec-meter { width: 90px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; visibility: hidden; }   /* 자리는 늘 잡아 둠 (녹음할 때 도구 줄이 밀리지 않게) */
+.rec-meter.on { visibility: visible; }
+#lab-rec { min-width: 6em; }   /* '● 녹음 R' ↔ '■ 멈추기' 같은 폭 */
+#btn-predict-rec { min-width: 8.8em; }
 .rec-meter i { display: block; height: 100%; width: 0; background: var(--ok); }
 .cm-items .cm-item { position: relative; display: inline-block; }
 .cm-items .cm-item .snd { position: absolute; top: 4px; right: 4px; }

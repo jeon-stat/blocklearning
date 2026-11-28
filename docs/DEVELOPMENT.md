@@ -13,7 +13,7 @@
 | 데이터 넣기 | 경로 입력 | 파일·폴더 고르기 (브라우저 안에만 둠) |
 | 내보내기 | TorchScript `.pt` | PyTorch 코드 + 가중치 `.npz` 내려받기 |
 | 저장·열기 | **내 프로젝트**: 바뀌면 `~/BlockLearning/projects/`에 자동 저장, 카드를 눌러 이어서. `.blocklearning` 파일 가져오기 | **내 프로젝트**: 바뀌면 자동 저장, 다시 열면 데이터·학습 결과째 이어서. 저장 위치는 이 브라우저(IndexedDB) 또는 **구글 드라이브**(내 드라이브/BlockLearning/<프로젝트>/). `.blocklearning`(데이터 포함) 내려받기·가져오기 |
-| 라벨링 | `/label` | `label.html` |
+| 데이터 준비 | `/label` | `label.html` |
 
 - 엔진은 PyTorch 식을 TF.js 연산으로 그대로 옮겨서, 같은 가중치면 출력·기울기·BatchNorm 갱신이 PyTorch와 같습니다 (`tests/test_engine.py`, 46개 경우).
   그래서 웹에서 학습한 가중치를 PyTorch 코드로 그대로 내보냅니다.
@@ -67,7 +67,7 @@ SSH로 접속한 서버에서 실행하면 저장·내보낸 파일(프로젝트
 | 이상 탐지 · 이미지 | 강판 표면 — 양호만 학습해 불량 찾기 (SteelBlastQC) / 흉부 X-ray — 정상만 학습해 폐렴 찾기 (PneumoniaMNIST) | 사전학습 특징 + 정상과의 거리 |
 | 예측 · 시계열 | 철강 공장 전력 사용량 1시간마다 — 지난 일주일과 요일·시각으로 다음 하루 ([UCI, 광양 철강 공장](https://archive.ics.uci.edu/dataset/851), CC BY 4.0) | 선형 (DLinear식), MLP, 1D CNN, LSTM, Transformer |
 | 분류 · 이미지 | 강판 표면 양호·불량 64×64 ([SteelBlastQC](https://doi.org/10.34894/EKZNN0), CC BY 4.0) / 흉부 X-ray 정상·폐렴 28×28 ([PneumoniaMNIST](https://medmnist.com/), CC BY 4.0, 진단용 아님) / 손글씨 숫자 32×32 ([UCI](https://archive.ics.uci.edu/dataset/80), CC BY 4.0) | 작은 CNN, LeNet식, 작은 ResNet, 전이 학습 (MobileNetV3), CNN + Transformer, ViT |
-| 분류 · 소리 | 영어 단어 4개 yes·no·left·right, 8 kHz 0.8초 토막 490개 ([Speech Commands v0.02](https://arxiv.org/abs/1804.03209), Google, CC BY 4.0) — 로그 멜 32칸 × 시간 칸을 채널 32개의 시계열로 (`audio.py`) | ResNet1D, Transformer, 1D CNN |
+| 분류 · 소리 | 영어 단어 4개 yes·no·left·right, 8 kHz 1초 토막 440개(학습·시험 430 + 추론 예시 10, 3/4에 배경 소음을 섞음) ([Speech Commands v0.02](https://arxiv.org/abs/1804.03209), Google, CC BY 4.0) — 로그 멜 32칸 × 시간 칸을 채널 32개의 시계열로 (`audio.py`) | ResNet1D, Transformer, 1D CNN |
 | 구간 분할 · 시계열 | 출하 검사 기계 전류 100Hz — 시점마다 공정 단계 5묶음 / 같은 기계 전류 + 공압 압력 두 채널 ([Mendeley ypzswhhzh9](https://doi.org/10.17632/ypzswhhzh9.3), CC BY 4.0) | TCN (팽창 합성곱), U-Net식, 양방향 GRU |
 | 여러 정답 · 표 | 유압 시스템 — 냉각기·펌프 상태(분류)와 밸브 %·축압기 압력(숫자)을 한 번에 (UCI, CC BY 4.0) | MLP (몸통 함께 쓰기), 깊은 MLP (몸통 함께 쓰기) |
 
@@ -102,14 +102,14 @@ pred = [info["classes"][i] for i in scores.argmax(1)]    # 분류. 회귀면 sco
 
 TensorFlow 코드는 문법과 구조(층 이름·모양 계산)를 시험으로 확인했지만, 이 PC에서 TensorFlow를 실행해 보지는 못했습니다 (`tests/test_codegen.py`의 Keras 시험은 TensorFlow가 설치된 환경에서만 돎).
 
-## 라벨링
+## 데이터 준비
 
-[라벨링 ↗] (새 탭, 웹은 `label.html`, 로컬은 `/label`): 정답이 없는 데이터에 정답을 붙입니다. 데이터 파일은 바꾸지 않습니다.
+[데이터 준비 ↗] (새 탭, 웹은 `label.html`, 로컬은 `/label`): 정답이 없는 데이터에 정답을 붙입니다. 데이터 파일은 바꾸지 않습니다.
 
-- **웹 버전:** 라벨링 페이지에서 데이터(폴더·CSV)를 고르고 정답을 붙이면, 정답과 데이터 사본이 이 브라우저 보관함에 자동 저장됩니다 ('내 라벨링 작업').
-  studio ② 데이터의 **라벨링한 데이터**에서 골라 학습 데이터로 불러오거나, 라벨링 페이지의 [학습 데이터로 쓰기]로 studio를 새 탭에 엽니다.
-  다른 PC·다른 사람과는 [작업 내려받기] → [작업 묶음 가져오기] (`.dllabel.zip`: 정답 + 데이터 사본). 라벨링 작업의 구글 드라이브 저장은 아직 없습니다.
-- **로컬 실행:** 작업 파일(`.dllabel`)에 바로바로 저장합니다.
+- **웹 버전:** 데이터 준비 페이지에서 데이터(폴더·CSV)를 고르고 정답을 붙이면, 정답과 데이터 사본이 이 브라우저 보관함에 자동 저장됩니다 ('내 작업').
+  studio ② 데이터의 **준비한 데이터**에서 골라 학습 데이터로 불러오거나, 데이터 준비 페이지의 [학습 데이터로 쓰기]로 studio를 새 탭에 엽니다.
+  다른 PC·다른 사람과는 [작업 내려받기] → [작업 묶음 가져오기] (`.dllabel.zip`: 정답 + 데이터 사본). 데이터 준비 작업의 구글 드라이브 저장은 아직 없습니다.
+- **로컬 실행:** 작업 파일(`.dllabel`)에 바로바로 저장합니다. [학습 데이터로 쓰기]도 웹처럼 studio를 새 탭(`/?label=<작업 파일>`)에 열어 새 프로젝트로 불러옵니다 (프로젝트 이름은 작업 이름, 과제는 데이터를 보고 정함).
 
 - 데이터: 시계열(샘플마다 CSV 하나인 폴더) · 이미지 폴더 · 표(CSV). 정답: 클래스 · 숫자 · 구간(시계열 시점별) · **도형**(이미지: 상자·다각형·원·점, 도구 B·P·R·O, 꼭짓점 끌기·변 가운데로 추가·Alt+누르기로 지우기, 원은 테두리 ●로 반지름)
 - 시계열은 기준 열 + **함께 볼 열**(센서 여러 개, 7개까지)을 위아래로 함께 보며 붙임. 함께 볼 열의 요약값(평균·최대 등)도 규칙·정렬·묶기에 씀 (studio 학습은 기준 열 하나)
@@ -141,7 +141,7 @@ python -m pytest                # 화면 그래프 편집기·웹 엔진 시험�
 | `codegen.py` | 그래프 → PyTorch·TensorFlow Keras 코드, 가중치 이름 옮기기 |
 | `pretrained.py` · `pretrained/` | 사전학습 가중치 (고정) 읽기·채우기 |
 | `tasks.py` | 과제·대표 모델 목록 |
-| `labeling*.py` | 라벨링 작업실 |
+| `labeling*.py` | 데이터 준비 (정답 붙이기 작업) |
 | `core.py` | 상태와 API (HTTP와 상관없음: 로컬 서버와 웹 버전이 함께 씀) |
 | `server.py` · `cli.py` · `myprojects.py` | 로컬 HTTP 서버(표준 라이브러리만)와 실행 명령, 설치형 내 프로젝트 폴더 |
 | `web.py` · `static/web.js` · `static/engine.js` · `static/train-worker.js` | 웹 버전: Pyodide 쪽 함수, 화면과 잇는 다리, TF.js 학습 엔진, 학습 일꾼(화면과 다른 스레드) |

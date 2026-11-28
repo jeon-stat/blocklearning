@@ -516,16 +516,21 @@ async function init() {
   let then = "";
   try { then = sessionStorage.getItem(START) || ""; sessionStorage.removeItem(START); } catch (e) { /* 없음 */ }
   if (then) { await WEBB().ready; afterStart(then); return; }
-  if (PC()) return resume();
-  const job = new URLSearchParams(location.search).get("label");   // 라벨링 페이지 [studio에서 쓰기]: 새 프로젝트로 그 정답을 불러옴
-  if (job) {
-    history.replaceState(null, "", location.pathname);
+  const q = new URLSearchParams(location.search), job = q.get("label");   // 데이터 준비 [학습 데이터로 쓰기]: 새 프로젝트로 그 정답을 불러옴
+  if (job) {                                               // (웹: 보관함 작업 id, 설치형: 작업 파일 경로)
     await WEBB().ready;
+    if (PC() && (st.summary || st.sub)) {                   // 설치형: 서버에 남은 작업은 그 프로젝트에 두고 비운 뒤 다시 (주소는 그대로)
+      try { await WEBB().reset(); } catch (e) { return showError(e); }
+      location.reload();
+      return;
+    }
+    history.replaceState(null, "", location.pathname);
     for (let i = 0; i < 80 && !(st.catalog && st.catalog.length); i++) await new Promise((r) => setTimeout(r, 250));
     go("data");
-    await loadData(Object.assign(dataOptions(), { label_job: job }));
+    await loadData(Object.assign(dataOptions(), { label_job: job, confirmed_only: q.get("confirmed") === "1" }));
     return;
   }
+  if (PC()) return resume();
   const last = recall();
   tab = last ? last.kind : "local";
   home();
