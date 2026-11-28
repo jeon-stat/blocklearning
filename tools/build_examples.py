@@ -13,6 +13,7 @@
     pcb/          PCB-Defect, Mendeley vdj74sngvn v2 (PCB_Defect.zip)                          CC BY 4.0
     optdigits/    UCI Optical Recognition of Handwritten Digits (optdigits-orig.* 풀어 둔 것)    CC BY 4.0
     pneumatic/    Pneumatic Pressure and Electrical Current Time Series in Manufacturing, Mendeley ypzswhhzh9 v3 (zip 그대로)  CC BY 4.0
+    speech_commands/  Speech Commands v0.02 테스트 세트 (speech_commands_test_set_v0.02.tar.gz를 푼 것: yes/ no/ left/ right/ …)  CC BY 4.0
 출처·바꾼 내용은 이름마다 <이름>.SOURCE.txt로 함께 씀.
 """
 from __future__ import annotations
@@ -450,7 +451,42 @@ P: 같은 창의 공압 라인 압력 (Dump_long_100Hz_line_pressure_*, bar)을 
     print("  단계 비율", np.round(np.bincount(Y.ravel(), minlength=5) / Y.size, 3))
 
 
-BUILD = {"pneumatic": build_pneumatic, "ecg": build_ecg, "bearing": build_bearing, "hydraulic": build_hydraulic,
+# ---------------------------------------------------------------- 소리: 말소리 단어 4개 (Speech Commands)
+
+def build_speech_words(raw: Path, words=("yes", "no", "left", "right"), per: int = 125, sec: float = 0.8):
+    """단어마다 per개를 무작위로 (한 화자는 단어마다 최대 2개) → 8 kHz, 소리가 가장 큰 sec초 int16 (blocklearning.audio와 같은 계산)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from blocklearning import audio as A
+    src, rng, n = raw / "speech_commands", np.random.default_rng(0), int(round(8000 * sec))
+    X, Y, S = [], [], []
+    for k, w in enumerate(words):
+        files = sorted((src / w).glob("*.wav"))
+        cnt = {}
+        for f in [files[i] for i in rng.permutation(len(files))]:
+            spk = f.name.split("_")[0]
+            if cnt.get(spk, 0) >= 2:
+                continue
+            x, sr = A.read_wav(f)
+            X.append(A.to_int16(A.fit(A.resample(x - x.mean(), sr, 8000), n)))
+            Y.append(k)
+            S.append(spk)
+            cnt[spk] = cnt.get(spk, 0) + 1
+            if sum(cnt.values()) >= per:
+                break
+    uniq = {v: i for i, v in enumerate(sorted(set(S)))}
+    X, Y, S = np.stack(X), np.array(Y, np.int8), np.array([uniq[v] for v in S], np.int16)
+    keep, new = hold_out(Y)                              # 예측 예시용 10개 (같은 녹음이 두 번 든 원본도 그대로 고름)
+    save("speech_words", f"""
+말소리 단어 {len(words)}개 ({"·".join(words)}) — Speech Commands v0.02 (Google), CC BY 4.0
+Warden P. Speech Commands: A Dataset for Limited-Vocabulary Speech Recognition. arXiv:1804.03209 (2018).
+원본: https://download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz (테스트 세트, md5 854c580ee90bff80c516491c84544e32)
+바꾼 내용: 위 단어 폴더마다 {per}개를 무작위(numpy seed 0)로 고름 (한 화자는 단어마다 최대 2개, 화자 {len(uniq)}명).
+16 kHz → 8 kHz (FFT 방식 리샘플), 소리 에너지가 가장 큰 {sec}초({n}칸)만 남겨 int16으로 저장. speaker는 화자 번호 (파일 이름의 해시를 0부터 다시 매김).
+{NEW_NOTE}
+""", X=X[keep], y=Y[keep], speaker=S[keep], X_new=X[new], y_new=Y[new], speaker_new=S[new], classes=np.array(words), sr=np.int32(8000))
+
+
+BUILD = {"pneumatic": build_pneumatic, "speech_words": build_speech_words, "ecg": build_ecg, "bearing": build_bearing, "hydraulic": build_hydraulic,
          "concrete": build_concrete, "steel_energy": build_steel_energy, "digits": build_digits, "steelblast": build_steelblast,
          "steel_plates": build_steel_plates, "pcb": build_pcb, "pneumonia": build_pneumonia}
 

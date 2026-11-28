@@ -114,7 +114,7 @@ def _score(out, x, d):
 
 def saliency(model, x, d) -> list:
     """샘플 하나(모델 입력 모양)에서 입력 값마다 |∂ 예측 / ∂ 입력|, 가장 큰 것이 1. 데이터 순서로 펼치고,
-    여러 채널 시계열은 시점마다 채널을 더함 (길이 L)."""
+    여러 채널 시계열은 시점마다 채널을 더함 (길이 L). 소리(로그 멜)는 더하지 않고 칸마다 (멜 칸 × 시간 칸)."""
     import torch
     model.eval()
     dtype = next(model.parameters()).dtype
@@ -126,7 +126,7 @@ def saliency(model, x, d) -> list:
     if getattr(model, "kind", "") == "rnn":
         g = g.transpose(0, 1)
     g = g.abs().double().cpu().numpy()
-    if g.ndim >= 2 and g.shape[0] > 1:                          # 여러 채널 (시계열·컬러 그림): 시점·픽셀마다 더함
+    if g.ndim >= 2 and g.shape[0] > 1 and not getattr(d, "audio", None):   # 여러 채널 (시계열·컬러 그림): 시점·픽셀마다 더함
         g = g.sum(0)
     g = g.reshape(-1)
     hi = float(g.max()) or 1.0

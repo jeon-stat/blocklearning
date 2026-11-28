@@ -37,6 +37,11 @@ def thumb(d, xn) -> dict:
     """새 데이터 한 샘플(정규화한 값) → 목록 썸네일: 그림은 원래 값(한 변 THUMB_PX 이하로 건너뛰어 뽑음)과 그 크기,
     그 밖은 원래 값 (첫 채널, 점이 많으면 고르게 THUMB_POINTS개)."""
     raw = d.raw(np.asarray(xn, dtype=np.float64))
+    if getattr(d, "audio", None):                           # 소리: 스펙트로그램 (멜 칸 × 시간 칸, 시간이 길면 건너뛰어 뽑음)
+        H = int(d.audio["n_mels"])
+        a = raw.reshape(H, -1)
+        a = a[:, ::int(np.ceil(a.shape[1] / THUMB_PX))]
+        return {"input": np.round(a.reshape(-1), 1).tolist(), "input_hw": [H, int(a.shape[1])]}
     if d.image:
         H, W = d.image
         a = raw.reshape(-1, H, W)
@@ -87,7 +92,8 @@ def read_new(d, b: dict) -> dict:
         from blocklearning.data import example_new
         e = example_new(d)
         Xn = ((np.asarray(e["X"], dtype=np.float64) - d.mean) / d.std).astype(np.float32)
-        return {"names": e["names"], "X": Xn, "labels": e["labels"], "truth": e["truth"]}
+        return {"names": e["names"], "X": Xn, "labels": e["labels"], "truth": e["truth"], "pcm": e.get("pcm")}
+    pcm = None
     if d.task == "forecast":
         if not b.get("path"):
             raise _err("시계열 예측은 긴 시계열 CSV로 예측함", "한 행 = 한 시점인 CSV를 고르세요 (학습 때와 같은 값 열)")
@@ -110,6 +116,17 @@ def read_new(d, b: dict) -> dict:
         if X.shape[1] != n_feat:
             raise _err(f"값이 {X.shape[1]}개 (모델은 {n_feat}개)", "칸을 모두 채우세요")
         names, labels = [f"입력 {i + 1}" for i in range(len(X))], None
+    elif b.get("clips") is not None or b.get("audio_folder"):     # 소리: 녹음한 토막 · 소리 폴더 (학습 때와 같은 길이·로그 멜)
+        if not d.audio:
+            raise _err("이 모델은 소리로 학습하지 않았음", "학습 때와 같은 모양의 데이터로 추론하세요")
+        from blocklearning import audio as A
+        sec = float(d.audio["seconds"])
+        if b.get("clips") is not None:
+            names, X, pcm = A.read_clips(b["clips"], sec)
+            labels = None
+        else:
+            names, X, pcm, labels = A.read_predict_folder(str(b["audio_folder"]), sec, d.classes)
+        X = X.astype(np.float64)
     elif b.get("folder"):
         names, X, labels = _read_images(d, str(b["folder"]))
     elif b.get("series_folder"):
@@ -133,7 +150,7 @@ def read_new(d, b: dict) -> dict:
     Xn = ((X - d.mean) / d.std).astype(np.float32)
     if labels is not None:
         labels = [str(v) for v in labels]
-    return {"names": list(names), "X": Xn, "labels": labels}
+    return {"names": list(names), "X": Xn, "labels": labels, "pcm": pcm}
 
 
 def _read_forecast(d, path: str) -> tuple:
@@ -473,6 +490,8 @@ def new_data_kinds(d) -> list:
         return ex
     if d.task == "multi":                                   # 정답 열이 여럿인 CSV는 ② 역할 표가 생기면
         return ex + (["rows"] if _n_inputs(d) <= 40 else [])
+    if d.audio:                                             # 소리: 녹음 (브라우저 마이크) · 소리 폴더
+        return ex + ["mic", "audio"]
     if d.source.get("series_folder"):
         return ex + ["series", "csv"]
     if d.image:

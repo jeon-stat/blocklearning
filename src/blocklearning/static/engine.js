@@ -863,7 +863,7 @@ function saliency(net, X, d) {
   });
   let v = g.dataSync().slice();
   g.dispose();
-  if (C > 1) {                                               // 여러 채널 (시계열·컬러 그림): 시점·픽셀마다 더함
+  if (C > 1 && !d.audio) {                                   // 여러 채널 (시계열·컬러 그림): 시점·픽셀마다 더함 (소리는 칸마다 그대로)
     const s = new Float32Array(L);
     for (let c = 0; c < C; c++) for (let t = 0; t < L; t++) s[t] += v[c * L + t];
     v = s;

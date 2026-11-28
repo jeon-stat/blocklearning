@@ -296,6 +296,12 @@ CATALOG = [
           "example_data": [["steelblast", "강판 표면 양호·불량 (제조, 64×64)"],
                            ["pneumonia", "흉부 X-ray 정상·폐렴 (의료, 28×28)"], ["digits", "손글씨 숫자 0–9 (32×32)"]],
           "templates": [T_CNN2D, T_LENET, T_RESNET2D, T_TRANSFER, T_HYBRID, T_VIT]},
+         # 소리: 로그 멜 (멜 32칸 × 시간 칸)을 채널 32개의 시계열로 학습 (audio.py). 그림 템플릿보다 시간 순서를 잘 씀
+         {"id": "cls_audio", "name": "소리 분류", "input": "audio", "available": True, "task": "classification",
+          "desc": "짧은 소리 한 토막을 스펙트로그램(시간 × 높낮이)으로 바꿔 종류를 맞힘",
+          "examples_text": "설비 소리로 정상·고장 판별, 말한 단어 알아듣기, 기침·새소리 구분",
+          "example_data": [["speech_words", "영어 단어 4개 (yes·no·left·right) (1초)"]],
+          "templates": [T_RESNET, T_TRANSFORMER, T_CNN]},
      ]},
     {"id": "regression", "name": "회귀", "icon": "📈",
      "desc": "숫자 값(수율, 수명, 수치)을 예측합니다",

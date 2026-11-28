@@ -127,6 +127,20 @@ class Dataset:
             return label_text(y[i], self.n_out.heads)
         return self.classes[int(y[i])] if self.task == "classification" else float(y[i])
 
+    @property
+    def audio(self) -> Optional[dict]:
+        """소리 데이터면 {rate, seconds, n_mels, frames, …, train·test: 듣기용 PCM int16} (audio.py), 아니면 None."""
+        return self.extra.get("audio") if isinstance(self.extra, dict) else None
+
+    def audio_picks(self) -> list:
+        """소리 미리보기: 클래스마다 첫 학습 샘플 하나 (최대 12개). summary.preview[i].key = 'preview/i'."""
+        out = []
+        for k in range(len(self.classes)):
+            idx = np.flatnonzero(self.y_train == k)
+            if len(idx):
+                out.append(int(idx[0]))
+        return out[:12]
+
     def raw(self, X: np.ndarray) -> np.ndarray:
         """정규화를 되돌린 값 (그림용)."""
         return X * self.std + self.mean
@@ -180,6 +194,8 @@ class Dataset:
             picks = [i for grp in zip(*[g + [None] * (3 - len(g)) for g in order]) for i in grp if i is not None]
             picks = [i for i in picks if not (i in seen or seen.add(i))][:6]
             label = lambda i: self.classes[int(self.y_train[i])]
+            if self.audio:
+                return self._audio_summary(counts)
             if self.task == "anomaly":                          # 학습에는 정상만: 미리보기는 시험의 이상도 함께
                 return self._ae_summary(counts)
         elif self.task == "generation" and (self.extra or {}).get("labels"):   # 생성 (클래스 있음): 클래스 조건 블록이 씀
@@ -203,6 +219,15 @@ class Dataset:
                 [round(float(v), 4) for v in self.raw(self.X_train).mean(0)],    # ⑤ 직접 넣기 칸의 처음 값
                 "preview": [{"label": label(i), "values": [round(float(v), 5) for v in raw[i]]} for i in picks],
                 **({"gen_labels": list((self.extra or {}).get("labels") or [])} if self.task == "generation" else {})}
+
+    def _audio_summary(self, counts: dict) -> dict:
+        """소리: 스펙트로그램 미리보기 (클래스마다 하나, 듣기 키 preview/i) + summary.audio."""
+        picks = self.audio_picks()
+        raw = self.raw(self.X_train[picks]) if picks else np.zeros((0, self.X_train.shape[1]))
+        a = {k: v for k, v in self.audio.items() if k not in ("train", "test")}
+        return dict(self._base_summary(), class_counts=counts, target_range=None, features=[], feature_means=None, audio=a,
+                    preview=[{"label": self.classes[int(self.y_train[i])], "key": f"preview/{j}",
+                              "values": np.round(raw[j], 2).tolist()} for j, i in enumerate(picks)])
 
     def _channel_info(self) -> dict:
         C = channels_of(self.length)
@@ -1069,8 +1094,10 @@ def _labels(y: np.ndarray, task: str, classes: Optional[list]):
 
 def make_dataset(X: np.ndarray, y: np.ndarray, task: str = "auto", normalize: bool = True, test_ratio: float = 0.2,
                  seed: int = 0, classes: Optional[list] = None, source: Optional[dict] = None,
-                 features: Optional[list] = None, image: Optional[tuple] = None, channels: int = 1) -> Dataset:
+                 features: Optional[list] = None, image: Optional[tuple] = None, channels: int = 1,
+                 audio: Optional[dict] = None) -> Dataset:
     """배열 → Dataset: 과제 판단, 문자열 정답 변환, (분류면 클래스 비율을 지켜) 나누기, 학습 데이터로 정규화.
+    audio: 소리 정보 + pcm (샘플마다 듣기용 토막) → extra["audio"]에 학습·시험으로 나눠 둠 (audio.make_audio_dataset).
     task "anomaly": 분류처럼 읽되 종류가 하나(정상만)여도 됨 — 이상 탐지로 바꾸는 일은 anomaly.to_anomaly."""
     one_ok = task == "anomaly"
     if one_ok:
@@ -1112,8 +1139,14 @@ def make_dataset(X: np.ndarray, y: np.ndarray, task: str = "auto", normalize: bo
     src.setdefault("seed", seed)
     if channels > 1 and X.shape[1] % channels:
         raise DataError([Issue(None, None, f"값 {X.shape[1]}개를 채널 {channels}개로 나눌 수 없음", "채널마다 길이가 같아야 합니다")])
+    extra = None
+    if audio is not None:
+        a = dict(audio)
+        pcm = np.asarray(a.pop("pcm"))
+        extra = {"audio": dict(a, train=pcm[train], test=pcm[test])}
     return Dataset((Xtr - mean) / std, (Xte - mean) / std, yv[train], yv[test], task, names,
-                   seq_length(X.shape[1] // channels, channels), mean, std, src, list(features or []), tuple(image) if image else None)
+                   seq_length(X.shape[1] // channels, channels), mean, std, src, list(features or []), tuple(image) if image else None,
+                   extra=extra)
 
 
 # ---------------------------------------------------------------- 예시 데이터 (모두 공개된 실제 데이터)
@@ -1199,12 +1232,13 @@ DET_EXAMPLES = {"pcb_det": ("pcb_det", 64)}                                    #
 SEG_EXAMPLES = {"pneumatic_seg": ("pneumatic_seg", ["X"]),                       # 구간 분할: 종류 → (파일, 채널 배열들) (창·시점마다 상태 y)
                 "pneumatic_seg2": ("pneumatic_seg", ["X", "P"])}
 SEG_CHANNELS = {"X": "전류 (A)", "P": "공압 압력 (bar)"}
+AUDIO_EXAMPLES = {"speech_words": "speech_words"}                              # 소리 분류: 종류 → 파일 (X int16 파형, sr, classes)
 MULTI_EXAMPLES = {"hydraulic_multi": ("hydraulic", _hydraulic_multi, HYDRAULIC_TARGETS, HYDRAULIC_FEATURES)}   # 정답 여러 개
 ALIASES = {"vibration": "bearing", "process_cls": "steel_plates", "process_reg": "concrete", "wear_rul": "hydraulic_valve",
            "surface": "steelblast", "parts_det": "pcb_det", "factory_power": "steel_power", "vibration_ae": "bearing_ae",
            "process_ae": "hydraulic_ae"}                                       # 예전(합성) 예시 이름 → 바꾼 실제 데이터
 EXAMPLE_KINDS = sorted(set(EXAMPLES) | set(FC_EXAMPLES) | set(AE_EXAMPLES) | set(DET_EXAMPLES) | set(SEG_EXAMPLES)
-                       | set(MULTI_EXAMPLES) | set(GEN_EXAMPLES))
+                       | set(MULTI_EXAMPLES) | set(GEN_EXAMPLES) | set(AUDIO_EXAMPLES))
 
 
 def example_files(kind: str) -> list:
@@ -1218,6 +1252,8 @@ def example_files(kind: str) -> list:
         return [SEG_EXAMPLES[kind][0] + ".npz"]
     if kind in MULTI_EXAMPLES:
         return [MULTI_EXAMPLES[kind][0] + ".npz"]
+    if kind in AUDIO_EXAMPLES:
+        return [AUDIO_EXAMPLES[kind] + ".npz"]
     kind = AE_EXAMPLES.get(kind, GEN_EXAMPLES.get(kind, kind))
     return [EXAMPLES[kind][0] + ".npz"] if kind in EXAMPLES else []
 
@@ -1248,6 +1284,13 @@ def example_new(d) -> dict:
         f, make = MULTI_EXAMPLES[kind][:2]
         X, Y = make({k[:-4]: v for k, v in _npz(f).items() if k.endswith("_new")})
         return {"names": [f"새 데이터 {i + 1}" for i in range(len(X))], "X": X, "labels": None, "truth": Y.tolist()}
+    if kind in AUDIO_EXAMPLES:                              # 소리: 학습 때와 같은 길이로 맞춘 토막 → 로그 멜 (원래 값) + 듣기용 PCM
+        from blocklearning import audio as A
+        z, sec = _npz(AUDIO_EXAMPLES[kind]), float(d.audio["seconds"])
+        clips = A.example_clips(z["X_new"], int(z["sr"]), sec)
+        names = [str(c) for c in z["classes"]]
+        return {"names": [f"새 소리 {i + 1}" for i in range(len(clips))], "X": A.features(clips, sec).astype(np.float64),
+                "labels": [names[int(v)] for v in z["y_new"]], "truth": None, "pcm": A.to_int16(clips)}
     if kind in DET_EXAMPLES:
         z = _npz(DET_EXAMPLES[kind][0])
         X, boxes, _ = _det_arrays({"X": z["X_new"], "boxes": z["boxes_new"], "names": z["names"]})
@@ -1272,7 +1315,7 @@ def _det_arrays(z: dict) -> tuple:
 
 
 def load_example(kind: str = "ecg", normalize: bool = True, test_ratio: float = 0.2, seed: int = 0,
-                 L=None, H=None, stride=None, calendar: bool = True) -> Dataset:
+                 L=None, H=None, stride=None, calendar: bool = True, seconds=None) -> Dataset:
     """예시 데이터 (모두 공개된 실제 데이터, 출처는 blocklearning/data/*.SOURCE.txt). 예전 합성 예시 이름은 ALIASES로 바꿔 읽음."""
     kind = ALIASES.get(kind, kind)
     if kind not in EXAMPLE_KINDS:
@@ -1307,6 +1350,15 @@ def load_example(kind: str = "ecg", normalize: bool = True, test_ratio: float = 
         d = load_example(GEN_EXAMPLES[kind], normalize=normalize, test_ratio=test_ratio, seed=seed)
         d.source = dict(d.source, example=kind)
         return to_generation(d)
+    if kind in AUDIO_EXAMPLES:                              # 소리: 파형을 seconds초로 맞춰 로그 멜 (audio.py)
+        from blocklearning import audio as A
+        sec = A.check_seconds(seconds)
+        z = _npz(AUDIO_EXAMPLES[kind])
+        clips = A.example_clips(z["X"], int(z["sr"]), sec)
+        return A.make_audio_dataset(A.features(clips, sec), z["y"].astype(np.int64), A.to_int16(clips), sec,
+                                    classes=[str(c) for c in z["classes"]], source={"example": kind, "seconds": sec},
+                                    normalize=normalize, test_ratio=test_ratio, seed=seed,
+                                    fitted=int(round(A.SR * sec)) != int(z["X"].shape[1]) and len(clips))
     if kind in DET_EXAMPLES:
         f, size = DET_EXAMPLES[kind]
         X, boxes, names = _det_arrays(_npz(f))

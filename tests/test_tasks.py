@@ -28,7 +28,7 @@ def test_catalog_shape_and_json():
     for fam in CATALOG:
         assert fam["name"] and fam["desc"] and fam["subtasks"]
         for sub in fam["subtasks"]:
-            assert sub["input"] in ("timeseries", "tabular", "image") and sub["examples_text"]
+            assert sub["input"] in ("timeseries", "tabular", "image", "audio") and sub["examples_text"]
             if sub["available"]:
                 assert sub["task"] in ("classification", "regression", "detection", "forecast", "anomaly", "segmentation", "multi", "generation") and sub["example_data"] and sub["templates"]
                 for t in sub["templates"]:

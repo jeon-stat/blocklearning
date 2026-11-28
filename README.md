@@ -55,6 +55,7 @@ python -m blocklearning        # 실행: 브라우저가 열립니다 (끝내려
 | 분류 · 시계열 | 베어링 진동 결함 ([오타와대](https://doi.org/10.17632/v43hmbwxpm.2)) / 심전도 박동 정상·이상 ([MIT-BIH](https://physionet.org/content/mitdb/1.0.0/), 진단용 아님) | 1D CNN, ResNet1D, InceptionTime, TCN, LSTM, Transformer |
 | 분류 · 표 | 강판 결함 7종 ([UCI](https://archive.ics.uci.edu/dataset/198)) | MLP, FT-Transformer식 |
 | 분류 · 이미지 | 강판 표면 양호·불량 ([SteelBlastQC](https://doi.org/10.34894/EKZNN0)) / 흉부 X-ray ([PneumoniaMNIST](https://medmnist.com/), 진단용 아님) / 손글씨 숫자 ([UCI](https://archive.ics.uci.edu/dataset/80)) | 작은 CNN, 작은 ResNet, 전이 학습 (MobileNetV3), ViT |
+| 분류 · 소리 | 영어 단어 4개 yes·no·left·right ([Speech Commands v0.02](https://arxiv.org/abs/1804.03209), Google, CC BY 4.0) — wav를 로그 멜 스펙트로그램으로 | ResNet1D, Transformer, 1D CNN |
 | 회귀 | 유압 신호 → 밸브 상태 % ([UCI](https://archive.ics.uci.edu/dataset/447)) / 콘크리트 배합 → 강도 ([UCI](https://archive.ics.uci.edu/dataset/165)) | ResNet1D, 1D CNN, MLP |
 | 객체 탐지 · 이미지 | PCB 결함 위치 ([PCB-Defect](https://doi.org/10.17632/vdj74sngvn.2)) | 작은·깊은 탐지 모델, 전이 학습 탐지 |
 | 이상 탐지 | 베어링 진동 · 유압 시스템 · 강판 표면 · 흉부 X-ray (정상만 학습) | 오토인코더, 사전학습 특징 + 정상과의 거리 |

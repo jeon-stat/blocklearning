@@ -1,0 +1,6 @@
+말소리 단어 4개 (yes·no·left·right) — Speech Commands v0.02 (Google), CC BY 4.0
+Warden P. Speech Commands: A Dataset for Limited-Vocabulary Speech Recognition. arXiv:1804.03209 (2018).
+원본: https://download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz (테스트 세트, md5 854c580ee90bff80c516491c84544e32)
+바꾼 내용: 위 단어 폴더마다 125개를 무작위(numpy seed 0)로 고름 (한 화자는 단어마다 최대 2개, 화자 181명).
+16 kHz → 8 kHz (FFT 방식 리샘플), 소리 에너지가 가장 큰 0.8초(6400칸)만 남겨 int16으로 저장. speaker는 화자 번호 (파일 이름의 해시를 0부터 다시 매김).
+예측 예시용: 샘플 10개는 학습·시험에서 빼 따로 둠 (<이름>_new). ⑤ 예측의 [예시 새 데이터].

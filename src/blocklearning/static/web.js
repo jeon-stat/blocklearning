@@ -6,7 +6,7 @@
 "use strict";
 const PY_VERSION = "0.27.7";
 const BASE = "src/blocklearning/";
-const PY_FILES = ["__init__.py", "analysis.py", "anomaly.py", "blocks.py", "codegen.py", "core.py", "data.py", "detect.py", "forecast.py", "generate.py", "graph.py", "jobs.py", "layers.py", "losses.py", "nn_extra.py", "optim.py",
+const PY_FILES = ["__init__.py", "analysis.py", "anomaly.py", "blocks.py", "codegen.py", "core.py", "data.py", "detect.py", "forecast.py", "generate.py", "graph.py", "jobs.py", "layers.py", "audio.py", "losses.py", "nn_extra.py", "optim.py",
   "labeling.py", "labeling_sources.py", "predict.py", "pretrained.py", "project.py", "multi.py", "segment.py", "tasks.py", "web.py", "weblabel.py"];
 const PRETRAINED = BASE + "pretrained/";                 // 사전학습 가중치 (그 블록을 쓸 때만 받음)
 const gotData = new Set();                               // 받아 둔 예시 데이터 파일 (예시를 누를 때만 받음)
@@ -295,6 +295,7 @@ function activations(body) {
   try { sal = E().saliency(net, Float32Array.from(s.x), d); } catch (e) { sal = null; }   // 기울기를 못 내는 블록이면 보이지 않음
   const r = { index: isNew ? s.index : i, name: isNew ? s.name : `시험 샘플 ${i}`, label: s.label, prediction: pred, input: s.input, values, attention, order: s.order, saliency: sal };
   if (probs) r.probs = probs;
+  if (s.audio) r.audio = s.audio;                           // 소리: 듣기 키·파형 봉우리
   return r;
 }
 
@@ -574,23 +575,27 @@ function pick(opts) {
     inp.click();
   });
 }
-async function writeFiles(files) {                      // → Pyodide 안의 경로 (폴더면 폴더 경로)
+async function writeFiles(files, opts = {}) {           // → Pyodide 안의 경로 (폴더면 폴더 경로). opts.only: 이 파일만 내용을 씀 (나머지는 빈 파일 — 수만 셈)
   await ready;
   const root = `/data/u${++W.n}`;
-  let top = null;
+  let top = null, i = 0;
   for (const f of files) {
     const rel = f.webkitRelativePath || f.name;
     const p = `${root}/${rel}`;
+    if (opts.onStep) opts.onStep(++i, files.length);
     W.py.FS.mkdirTree(p.slice(0, p.lastIndexOf("/")));
-    W.py.FS.writeFile(p, new Uint8Array(await f.arrayBuffer()));
+    W.py.FS.writeFile(p, !opts.only || opts.only.test(f.name) ? new Uint8Array(await f.arrayBuffer()) : new Uint8Array(0));
     if (f.webkitRelativePath) top = rel.split("/")[0];
   }
   return top ? `${root}/${top}` : `${root}/${files[0].name}`;
 }
-async function pickInto(inputId, opts) {
+async function pickInto(inputId, opts, btn) {
   const files = await pick(opts);
   if (!files.length) return false;
-  const p = await writeFiles(files);
+  const label = btn ? btn.textContent : "";
+  let p;
+  try { p = await writeFiles(files, { only: opts.only, onStep: (i, n) => { if (btn && n > 1) btn.textContent = `읽는 중 ${i}/${n}`; } }); }
+  finally { if (btn) btn.textContent = label; }
   const el = document.getElementById(inputId);
   el.dataset.path = p;                                  // app.js의 pathVal이 읽는 실제 위치
   el.value = opts.dir ? files[0].webkitRelativePath.split("/")[0] + ` (파일 ${files.length}개)` : files[0].name;
@@ -600,7 +605,7 @@ async function pickInto(inputId, opts) {
 // app.js를 불러온 뒤: 경로 칸을 '고르기'로, 열기는 파일 고르기로, 라벨링 단추는 안내로
 function afterApp() {
   const $ = (id) => document.getElementById(id);
-  for (const id of ["csv-path", "folder-path", "series-path", "series-label-file", "predict-path", "predict-folder", "predict-series"]) {
+  for (const id of ["csv-path", "folder-path", "series-path", "series-label-file", "predict-path", "predict-folder", "predict-series", "audio-path", "predict-audio"]) {
     const el = $(id);
     if (!el) continue;
     el.readOnly = true;
@@ -611,7 +616,7 @@ function afterApp() {
     if (!b) return;
     const orig = b.onclick;
     if (label) b.textContent = label;
-    b.onclick = async (ev) => { if (await pickInto(inputId, opts)) orig && orig.call(b, ev); };
+    b.onclick = async (ev) => { if (await pickInto(inputId, opts, b)) orig && orig.call(b, ev); };
   };
   const csvLoad = $("btn-csv") && $("btn-csv").onclick;
   wrapBtn("btn-csv", "csv-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "CSV 파일 고르기");
@@ -636,6 +641,8 @@ function afterApp() {
   wrapBtn("btn-predict-folder", "predict-folder", { dir: true }, "그림 폴더 고르고 추론");
   wrapBtn("btn-predict-series", "predict-series", { dir: true }, "폴더 고르고 추론");
   wrapBtn("btn-series-scan", "series-path", { dir: true }, "폴더 고르기");
+  wrapBtn("btn-audio", "audio-path", { dir: true, only: /\.wav$/i }, "소리 폴더 고르기");          // 소리: wav만 읽음 (나머지는 수만 셈)
+  wrapBtn("btn-predict-audio", "predict-audio", { dir: true, only: /\.wav$/i }, "소리 폴더 고르고 추론");
   const lf = $("series-label-file");
   if (lf) {
     const b = document.createElement("button");

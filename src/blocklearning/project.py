@@ -85,6 +85,9 @@ def _export_module(model, data):
             z = (x - self.mean) / self.std
             if self.kind == "image":
                 return self.net(z.reshape(-1, self.channels, self.image[0], self.image[1]))
+            if self.channels > 1:                              # 여러 채널 시계열·소리: 채널이 먼저 이어 붙은 값 → (샘플 수, 채널, 길이)
+                z = z.reshape(z.shape[0], self.channels, -1)
+                return self.net(z if self.kind == "cnn" else z.transpose(1, 2))
             return self.net(z.unsqueeze(1) if self.kind == "cnn" else z.unsqueeze(2))
 
     return StudioExport(model, data.mean, data.std, model.kind, data.image, getattr(data.length, "channels", 1)).eval()
@@ -116,6 +119,12 @@ def export_torch(model, data, path: str) -> dict:
     if any(c.get("kind") == "cat" for c in inputs):        # 글자 열: 값마다 0/1 칸 (features의 '열=값'), 빈 숫자 칸은 fill
         info["inputs"] = inputs
         info["input"] = "행 하나 = 샘플 하나. 학습 CSV의 입력 열을 숫자로 바꾼 값: 숫자 열은 원래 값(빈 칸은 inputs의 fill), 글자 열은 inputs의 cats마다 0/1 칸"
+    if data.audio:                                          # 소리: 입력은 로그 멜 (wav → 같은 전처리는 blocklearning.audio.log_mel)
+        au = {k: v for k, v in data.audio.items() if k not in ("train", "test", "skipped_names", "non_wav_exts")}
+        info["audio"] = au
+        info["input"] = (f"행 하나 = 소리 한 토막의 로그 멜 스펙트로그램 (멜 {au['n_mels']}칸 × 시간 {au['frames']}칸, 멜 칸이 먼저 펼친 dB 값). "
+                         f"wav → {au['rate']} Hz 모노 → 길이 {au['seconds']:g}초로 맞춤 → 로그 멜: "
+                         "BlockLearning의 blocklearning.audio.log_mel(파형, 표본화율, 초) 또는 [코드로 보기]의 wav_features()")
     if data.task == "multi":
         info["heads"] = data.n_out.heads
         info["output"] = "정답마다 머리를 이어 붙인 한 줄 (heads의 start·size): 분류 머리는 클래스 점수, 값 머리는 예측값 (원래 단위)"

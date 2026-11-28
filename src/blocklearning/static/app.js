@@ -8,7 +8,59 @@ const pathVal = (id) => (($(id).dataset.path || $(id).value) || "").trim();   //
 const st = { step: "data", summary: null, ed: null, graph: null, checked: null, graphJson: "", trainedJson: "", defaults: [],
   trained: false, trainJob: null, checkTimer: null, checkSeq: 0,
   catalog: [], fam: null, sub: null, tpl: null };
-const inputKind = () => (st.summary && st.summary.image ? "image" : st.sub ? st.sub.input : "timeseries");
+const inputKind = () => (st.summary && st.summary.image ? "image" : st.sub && st.sub.input !== "audio" ? st.sub.input : "timeseries");   // 소리는 모델 쪽에서 시계열 (멜 칸 = 채널)
+const isAudio = () => !!(st.summary && st.summary.audio);
+// ------------------------------------------------------------ 소리: 스펙트로그램·파형 그림과 듣기 단추 (재생은 audio.js)
+// 값은 멜 칸(채널)이 먼저 펼친 dB (멜 0 = 가장 낮은 소리). 그림은 위아래를 뒤집어 높은 소리가 위로
+const SPEC_TONES = { ink: [[255, 255, 255], [224, 231, 255], [129, 140, 248], [67, 56, 202], [30, 27, 75]], gray: [[255, 255, 255], [203, 213, 225], [100, 116, 139]] };
+function ramp(stops, t) {
+  t = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(t)), f = t - i;
+  return stops[i].map((a, k) => Math.round(a + (stops[i + 1][k] - a) * f));
+}
+function specURL(vals, H, W, tone = "ink", sal = null) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < H * W; i++) { if (vals[i] < lo) lo = vals[i]; if (vals[i] > hi) hi = vals[i]; }
+  if (hi - lo < 1e-9) hi = lo + 1;
+  let sl = null;
+  if (sal && sal.length === H * W) sl = sal;
+  else if (sal && sal.length === W) sl = Array.from({ length: H * W }, (_, i) => sal[i % W]);    // 시점마다 하나면 세로로 같게
+  const shi = sl ? sl.reduce((a, b) => Math.max(a, b), 0) || 1 : 1;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d"), im = g.createImageData(W, H), stops = SPEC_TONES[tone] || SPEC_TONES.ink;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (H - 1 - y) * W + x, o = (y * W + x) * 4;
+    let [r, gg, b] = ramp(stops, (vals[i] - lo) / (hi - lo));
+    if (sl) { const a = 0.08 + 0.72 * (sl[i] / shi); r = Math.round(r * (1 - a) + 239 * a); gg = Math.round(gg * (1 - a) + 68 * a); b = Math.round(b * (1 - a) + 68 * a); }
+    im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return c.toDataURL();
+}
+const cssLen = (v) => (typeof v === "number" ? v + "px" : v);
+function specPic(vals, H, W, w, h, o = {}) {              // o: {key (듣기), tone, sal (어디를 봤나), axes (주파수·시간 눈금)}
+  const sp = `<span class="spec"${o.key ? ` data-snd="${esc(o.key)}"` : ""} style="width:${cssLen(w)};height:${cssLen(h)}"><img src="${specURL(vals, H, W, o.tone, o.sal)}" alt=""><i class="playhead"></i></span>`;
+  const a = st.summary && st.summary.audio;
+  if (!o.axes || !a) return sp;
+  const mel = (f) => 2595 * Math.log10(1 + f / 700), m0 = mel(a.fmin), m1 = mel(a.fmax);
+  const fq = [8000, 4000, 2000, 1000, 0].filter((f) => f <= a.fmax).map((f) =>
+    `<span style="top:${(100 * (1 - Math.max(0, mel(f) - m0) / (m1 - m0))).toFixed(1)}%">${f ? f / 1000 + "k" : "0 Hz"}</span>`).join("");
+  const t = (v) => Number(v.toFixed(2));
+  return `<div class="spec-ax"><div class="fq" style="height:${cssLen(h)}">${fq}</div>${sp}` +
+    `<div class="tm"><span>0</span><span>${t(a.seconds / 2)}</span><span>${t(a.seconds)}초</span></div></div>`;
+}
+function wavePic(env, w, h, key, color = "#334155") {      // 파형: 구간마다 |값|의 최대 (위아래 대칭)
+  const n = env.length || 1, hi = Math.max(1e-6, ...env), c = document.createElement("canvas");
+  c.width = n; c.height = h;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, n, h);
+  g.fillStyle = color;
+  g.fillRect(0, h / 2 - 0.5, n, 1);
+  env.forEach((v, x) => { const a = Math.max(0.5, (v / hi) * (h / 2 - 1)); g.fillRect(x, h / 2 - a, 1, 2 * a); });
+  return `<span class="spec wave"${key ? ` data-snd="${esc(key)}"` : ""} style="width:${cssLen(w)};height:${h}px"><img src="${c.toDataURL()}" alt=""><i class="playhead"></i></span>`;
+}
+const sndBtn = (key, small) => `<button type="button" class="snd${small ? " sm" : ""}" data-snd="${esc(key)}" aria-label="듣기">${window.DLAudio ? DLAudio.ICON.spk : ""}</button>`;
 // 그림: 펼친 값(또는 [H][W]) → 칸마다 색. 흑백은 H·W개, 컬러는 채널이 먼저 (R 전체, G 전체, B 전체). 밝기는 그림 안의 최소~최대
 function pixelRGB(vals, H, W) {
   const flat = Array.isArray(vals[0]) ? vals.flat(Infinity) : vals, n = H * W, color = flat.length >= 3 * n;
@@ -164,7 +216,7 @@ function localSetup() {
     ["csv-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "btn-csv"], ["folder-path", { dir: true }, "btn-folder"],
     ["series-path", { dir: true }, "btn-series-scan"], ["series-label-file", { accept: ".csv,.tsv,.txt,.data,.dat" }, ""],
     ["predict-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "btn-predict-csv"], ["predict-folder", { dir: true }, "btn-predict-folder"],
-    ["predict-series", { dir: true }, "btn-predict-series"],
+    ["predict-series", { dir: true }, "btn-predict-series"], ["audio-path", { dir: true }, "btn-audio"], ["predict-audio", { dir: true }, "btn-predict-audio"],
   ];
   for (const [id, opts, then] of picks) {
     const el = $(id);
@@ -301,6 +353,8 @@ function renderScatter(el, sc, mae, caption) {
 // 주소는 그대로 (새로 고치면 처음 화면부터). fromHistory: 뒤로·앞으로 가기로 온 것이라 기록을 더하지 않음
 function go(step, fromHistory = false) {
   if (!$("step-" + step)) step = "task";
+  if (window.DLAudio) DLAudio.stop();
+  if (st.recJob) st.recJob.cancel();
   st.step = step;
   if (step === "train") renderLoss();                       // 손실 칩의 블록 목록은 지금 모델에서
   setTimeout(() => {                                         // 좁은 화면: 단계 줄이 가로로 밀리면 지금 단계가 보이게
@@ -500,13 +554,16 @@ GUIDE.tabular.anomaly = "한 행 = 샘플 하나, 열 = 측정 항목과 상태(
 function renderDataGuide() {
   const sub = st.sub;
   $("data-task-name").textContent = sub ? `${st.fam.name} · ${sub.name}` : "";
-  const img = sub && sub.input === "image";
+  const img = sub && sub.input === "image", aud = sub && !st.autoTask && sub.input === "audio";
   $("data-guide").textContent = !sub || st.autoTask
     ? "데이터를 넣으면 과제와 추천 모델을 정합니다."
     : img ? `이미지 폴더: ${GUIDE.image.classification} 픽셀 CSV도 됩니다.`
+    : aud ? "소리 폴더: 클래스마다 하위 폴더에 wav. 예: 소리/정상, 소리/고장."
     : `CSV: ${GUIDE[sub.input][sub.task]}`;
   $("mine-title").hidden = $("mine-grid").hidden = false;
   const any = !sub || st.autoTask;                           // 과제 없이: 넣는 방법을 다 보임
+  $("csv-card").hidden = !!aud;                              // 소리 과제: 소리 폴더(와 준비한 데이터)만
+  $("audio-row").hidden = !aud && !any;
   $("image-row").hidden = !img && !any;
   $("image-width-box").hidden = !img;
   const ts = ((sub && sub.input === "timeseries") || any) && !(sub && (sub.task === "forecast" || sub.task === "segmentation"));   // 샘플마다 CSV 하나인 폴더: 시계열 과제에서만 (예측은 긴 CSV 하나)
@@ -550,6 +607,7 @@ function subOfExample(k) {
   return null;
 }
 function guessKind(s) {                                  // 이미지가 아니면: 글자 열이 있거나 열 이름이 항목 이름이고 열이 적으면 표, 아니면 시계열
+  if (s.audio) return "audio";
   if (s.image) return "image";
   if (s.input_columns) return "tabular";
   const generic = (s.features || []).every((n) => /^(열\s*\d+|[a-z_]*\d+)$/i.test(String(n).trim()));
@@ -569,7 +627,7 @@ function renderAutoTask() {
   const s = st.summary, sub = st.sub;
   $("auto-task").hidden = !st.autoTask || !sub || !s;
   if ($("auto-task").hidden) return;
-  const other = !s.image && findSub(sub.input === "tabular" ? "timeseries" : "tabular", s.task);
+  const other = !s.image && !s.audio && findSub(sub.input === "tabular" ? "timeseries" : "tabular", s.task);
   $("auto-task").innerHTML = `과제: <b>${esc(sub.name)}</b> — 데이터를 보고 정했습니다 (추천 모델: ${esc(st.tpl ? st.tpl.name : "")}).` +
     (other ? ` <button data-sub="${esc(other[1].id)}">${sub.input === "tabular" ? "시계열 (값이 시간 순서)" : "표 데이터 (열마다 다른 항목)"}로 바꾸기</button>` : "") +
     ` <button data-go="task">① 과제 직접 고르기</button>`;
@@ -602,7 +660,7 @@ function csvFormat(sub) {                                // CSV 모양 예시 (�
     return `<table class="tab"><tr>${rows[0].map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>` +
       `<p class="muted">값 열이 여럿이면 채널이 됩니다. 빈 칸은 앞뒤 값으로 메웁니다.</p>`;
   }
-  const kind = sub ? sub.input : "timeseries", reg = sub && sub.task === "regression";
+  const kind = sub && sub.input !== "audio" ? sub.input : "timeseries", reg = sub && sub.task === "regression";   // 소리 과제는 CSV 칸을 숨김
   const ex = {
     timeseries: [["t1", "t2", "t3", "…", "t140", reg ? "남은수명" : "정답"],
       ["0.12", "0.15", "0.11", "…", "0.09", reg ? "120" : "정상"], ["0.31", "0.29", "0.40", "…", "0.22", reg ? "35" : "이상"]],
@@ -621,6 +679,7 @@ function dataOptions() {
   const o = { normalize: $("normalize").checked, test_ratio: Number($("test-ratio").value) || 0.2 };
   if ($("label-col").value) o.label_col = Number($("label-col").value) - 1;
   if ($("task").value && $("task").value !== "auto") o.task = $("task").value;
+  if (isAudio() || (st.sub && !st.autoTask && st.sub.input === "audio")) o.audio_seconds = Number($("audio-len").value) || 1;   // 예시·소리 폴더 같은 길이
   return o;
 }
 async function loadData(body) {                       // 성공하면 true
@@ -663,6 +722,7 @@ function clearTrainView() {
 const lossKey = (s) => (s && s.losses ? JSON.stringify([s.losses.allowed, (s.losses.heads || []).map((h) => h.name)]) : "");
 function onData(s) {
   st.summary = s;
+  if (window.DLAudio) DLAudio.clear();                        // 받아 둔 소리는 지난 데이터의 것
   if (lossKey(s) !== st.lossKey) st.loss = null;              // 정답 종류가 바뀌면 손실은 기본으로 (자동 과제는 요약을 먼저 넣으므로 따로 기억)
   st.lossKey = lossKey(s);
   renderLoss();
@@ -679,7 +739,15 @@ function onData(s) {
   const cards = fc ? [["학습 창", s.n_train], ["시험 창 (뒤쪽 구간)", s.n_test], ["입력 길이", `지난 ${s.length}개`], ["예측 길이", `다음 ${fc.horizon}개`],
     ["맞힐 값 열", esc(fc.column)], ["점 수", fc.n_points]]
     : [[det ? "학습 그림" : ae ? "학습 샘플 (정상만)" : "학습 샘플", s.n_train], [det ? "시험 그림" : "시험 샘플", s.n_test],
-      s.image ? ["크기 (픽셀)", `${s.image[0]}×${s.image[1]}`] : [tab ? "측정 항목 (열)" : "길이 (시점)", s.input_columns ? s.input_columns.length : s.length], ["과제", task]];
+      ...(s.audio ? [["길이", `${s.audio.seconds}초`], ["스펙트로그램", `${s.audio.n_mels}×${s.audio.frames}`]]
+        : [s.image ? ["크기 (픽셀)", `${s.image[0]}×${s.image[1]}`] : [tab ? "측정 항목 (열)" : "길이 (시점)", s.input_columns ? s.input_columns.length : s.length]]), ["과제", task]];
+  if (s.audio && s.audio.fitted) cards.push(["길이를 맞춘 파일", s.audio.fitted]);
+  if (s.audio && s.audio.skipped) cards.push(["읽지 못해 뺀 파일", s.audio.skipped]);
+  if (s.audio && $("audio-len").value !== String(s.audio.seconds)) $("audio-len").value = String(s.audio.seconds);
+  if (s.audio) $("data-issues").innerHTML = (s.audio.non_wav ? [`<li>wav가 아닌 파일 ${s.audio.non_wav}개(${s.audio.non_wav_exts.map(esc).join("·")})는 읽지 않았습니다` +
+      `<span class="hint">→ 데이터 준비(왼쪽 아래)에서 폴더를 열면 wav로 바꿔 바로 쓸 수 있습니다</span></li>`] : [])
+    .concat(s.audio.skipped_names.length ? [`<li>읽지 못한 파일: ${s.audio.skipped_names.map(esc).join(", ")}${s.audio.skipped > s.audio.skipped_names.length ? " …" : ""}` +
+      `<span class="hint">→ PCM·float wav인지 확인하세요</span></li>`] : []).join("");
   if (ae) cards.push(["정상으로 본 클래스", esc(ae.normal)], ["이상으로 본 클래스", ae.others.length ? ae.others.map(esc).join(", ") : "없음 (정상만)"]);
   renderFcBox(s);
   renderRoleBox(s);
@@ -687,7 +755,7 @@ function onData(s) {
   if (s.dropped_rows) cards.push(["정답이 비어 뺀 행", s.dropped_rows]);
   if (s.filled_cells) cards.push(["빈 칸을 채운 칸", s.filled_cells]);
   if (fc && fc.calendar.length) cards.push(["함께 보는 값", fc.calendar.some((c) => c.startsWith("시각")) ? "요일 · 시각" : "요일"]);
-  else if (s.channels > 1) cards.push(["채널", (s.channel_names || []).length ? s.channel_names.map(esc).join(" · ") : `${s.channels}개`]);
+  else if (s.channels > 1 && !s.audio) cards.push(["채널", (s.channel_names || []).length ? s.channel_names.map(esc).join(" · ") : `${s.channels}개`]);
   if (multi) for (const t of s.targets) cards.push([`정답 '${esc(t.name)}'`, t.kind === "class" ? `${t.classes.length}클래스`
     : `${Number(t.range[0].toPrecision(3))} ~ ${Number(t.range[1].toPrecision(3))}`]);
   if (s.target_range) cards.push(["정답 범위", `${Number(s.target_range[0].toPrecision(3))} ~ ${Number(s.target_range[1].toPrecision(3))}`]);
@@ -697,7 +765,11 @@ function onData(s) {
   $("data-preview").classList.toggle("table", tab);
   $("data-preview").classList.toggle("thumbs", !!s.image);
   $("data-preview").classList.toggle("det", det);
-  $("data-preview").innerHTML = det
+  $("data-preview").classList.toggle("sounds", !!s.audio);
+  $("data-preview").innerHTML = s.audio
+    ? s.preview.map((p) => `<div class="pv"><div class="pv-head">${sndBtn(p.key)}<span class="lab">${esc(p.label)}</span></div>` +
+      `${specPic(p.values, s.audio.n_mels, s.audio.frames, "100%", 72, { key: p.key })}</div>`).join("")
+    : det
     ? s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${detImage(p.values, s.image[0], s.image[1], 150, p.boxes, null, s.classes)}</div>`).join("") +
       detLegend(s.classes, false)
     : s.image
@@ -887,6 +959,13 @@ $("btn-series-load").onclick = async () => {
     $("data-cards").insertAdjacentHTML("beforeend", `<div class="card"><div class="k">원래 길이</div><div class="v">${lo}–${hi} → ${st.summary.length}</div></div>`);
   }
 };
+$("btn-audio").onclick = async () => {
+  if (!pathVal("audio-path")) return showMessage("소리 폴더 경로를 넣으세요", "예: C:\\data\\소리 (안에 클래스별 하위 폴더)");
+  const b = $("btn-audio"), label = b.textContent, o = Object.assign(dataOptions(), { audio_folder: pathVal("audio-path"), audio_seconds: Number($("audio-len").value) || 1 });
+  delete o.label_col;
+  b.disabled = true; b.textContent = "불러오는 중…";
+  try { await loadData(o); } finally { b.disabled = false; b.textContent = label; }
+};
 $("btn-folder").onclick = () => {
   if (!pathVal("folder-path")) return showMessage("이미지 폴더 경로를 넣으세요", "예: C:\\data\\사진 (안에 클래스별 하위 폴더)");
   loadData(Object.assign(dataOptions(), { folder: pathVal("folder-path"), size: Number($("folder-size").value), ...($("folder-color").value === "rgb" ? { color: true } : {}) }));
@@ -990,16 +1069,19 @@ $("train-confusion").onclick = async (e) => {            // 혼동 행렬 칸 �
   try {
     const r = await api("/api/samples", { cell: [i, j] });
     const im = st.summary.image, tab = inputKind() === "tabular" && !im;
-    const pic = (v) => (im ? svgImage(v, im[0], im[1], Math.max(2, Math.round(40 / im[1]))) : tab ? "" : svgLine(v, 120, 34));
+    const au = st.summary.audio;
+    const pic = (v) => (au ? specPic(v, au.n_mels, au.frames, 96, 40) : im ? svgImage(v, im[0], im[1], Math.max(2, Math.round(40 / im[1]))) : tab ? "" : svgLine(v, 120, 34));
+    const item = (it) => `<button data-idx="${it.index}" title="시험 샘플 ${it.index} 따라가 보기">${pic(it.input)}<span>#${it.index}</span></button>`;
     $("cm-pick").hidden = false;
     $("cm-pick").innerHTML = `<div class="cm-pick-head"><b>정답 '${esc(names[i])}' → 예측 '${esc(names[j])}'</b> ${i === j ? "(맞힌 샘플)" : "(틀린 샘플)"} ${r.indices.length}개` +
       (r.indices.length > r.items.length ? ` · 처음 ${r.items.length}개` : "") + ` <button class="x" data-close="1" aria-label="닫기">×</button></div>` +
-      `<div class="cm-items">${r.items.map((it) => `<button data-idx="${it.index}" title="시험 샘플 ${it.index} 따라가 보기">${pic(it.input)}<span>#${it.index}</span></button>`).join("")}</div>` +
+      `<div class="cm-items">${r.items.map((it) => (au ? `<span class="cm-item">${item(it)}${sndBtn("test/" + it.index, true)}</span>` : item(it))).join("")}</div>` +
       "";
   } catch (err) { showError(err); }
 };
 $("cm-pick").onclick = (e) => {
   if (e.target.closest("[data-close]")) return ($("cm-pick").hidden = true);
+  if (e.target.closest(".snd")) return;
   const b = e.target.closest("[data-idx]");
   if (!b) return;
   $("sample-index").value = b.dataset.idx;
@@ -1884,6 +1966,7 @@ function renderPredictStep() {
   }
 }
 $("predict-guard").onclick = (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); };
+if (window.DLAudio) DLAudio.loader = (key) => api("/api/audio", { key });   // 듣기: 모델이 본 그 토막
 async function runPredict(body) {
   $("predict-issues").innerHTML = "";
   $("predict-note").textContent = "추론하는 중…";
@@ -1972,6 +2055,8 @@ function renderPredictMulti(r) {                        // 정답 여러 개: �
 }
 function renderPredict(r) {
   clearInfer();
+  if (window.DLAudio) DLAudio.clear("new/");                 // 지난 추론의 소리
+  $("infer-list").classList.toggle("audio", isAudio());
   if (r.summary.task === "segmentation") return renderPredictSeg(r);
   if (r.summary.task === "multi") { $("predict-gallery").innerHTML = ""; return renderPredictMulti(r); }
   $("predict-gallery").innerHTML = "";
@@ -1991,7 +2076,55 @@ function renderPredict(r) {
   $("predict-result").hidden = false;
   if (r.rows.length) pickInfer(r.rows[0].index);
 }
-$("btn-predict-example").onclick = () => runPredict({ example_new: true });
+$("btn-predict-example").onclick = () => { st.recs = []; runPredict({ example_new: true }); };
+$("btn-predict-audio").onclick = () => (pathVal("predict-audio") ? (st.recs = [], runPredict({ audio_folder: pathVal("predict-audio") })) : showMessage("소리 폴더 경로를 넣으세요"));
+// ⑤ 녹음하고 추론: 길이 + 0.5초를 녹음 → 가장 큰 구간으로 맞춤 → 지금까지의 녹음(새것이 위, 최대 20개)을 한꺼번에 추론. 녹음은 저장하지 않음
+const MIC_ERR = { NotAllowedError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
+  SecurityError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
+  NotFoundError: ["마이크를 찾지 못했습니다", "마이크를 꽂고 다시 누르세요"],
+  NoMediaDevices: ["이 주소에서는 브라우저가 마이크를 열지 않습니다", "localhost나 https 주소로 여세요"] };
+function recIdle() {
+  const b = $("btn-predict-rec");
+  b.disabled = false; b.classList.remove("on"); b.style.removeProperty("--p");
+  b.textContent = "● 녹음하고 추론";
+  $("rec-meter").hidden = true;
+}
+async function predictClip(rec) {                          // 녹음 하나 → 목록에 쌓고 추론 (조용하면 추론하지 않음)
+  $("predict-issues").innerHTML = "";
+  if (!(DLAudio.peakDb(rec.pcm) >= -40)) {
+    $("predict-issues").innerHTML = `<li>소리가 거의 녹음되지 않았습니다<span class="hint">→ 마이크 음량과 장치를 확인하세요</span></li>`;
+    return;
+  }
+  const secs = st.summary.audio.seconds;
+  st.recN = (st.recN || 0) + 1;
+  st.recs = [{ name: `녹음 ${st.recN}`, rate: rec.rate, pcm: DLAudio.b64(DLAudio.fit(rec.pcm, rec.rate, secs)) }].concat(st.recs || []).slice(0, 20);
+  await runPredict({ clips: st.recs });
+}
+$("btn-predict-rec").onclick = async () => {
+  const b = $("btn-predict-rec");
+  if (st.recJob) return st.recJob.stop();                    // ■ 멈추기
+  if (!isAudio()) return;
+  b.disabled = true; b.textContent = "● 마이크 여는 중…";
+  let rec = null;
+  try {
+    st.recJob = DLAudio.record(st.summary.audio.seconds + 0.5, {
+      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("rec-meter").hidden = false; },
+      onLevel: (m) => ($("rec-meter").firstElementChild.style.width = `${Math.min(100, Math.round(Math.sqrt(m) * 100))}%`),
+      onProgress: (f) => b.style.setProperty("--p", `${(f * 100).toFixed(1)}%`),
+    });
+    rec = await st.recJob;
+  } catch (e) {
+    const m = MIC_ERR[e && e.name];
+    st.recJob = null;
+    recIdle();
+    return m ? showMessage(m[0], m[1]) : showError(e);
+  }
+  st.recJob = null;
+  recIdle();
+  if (!rec) return;
+  b.disabled = true;
+  try { await predictClip(rec); } finally { b.disabled = false; }
+};
 $("btn-predict-csv").onclick = () => (pathVal("predict-path") ? runPredict({ path: pathVal("predict-path") }) : showMessage("CSV 파일 경로를 넣으세요", "예: C:\\data\\new.csv"));
 $("btn-predict-folder").onclick = () => (pathVal("predict-folder") ? runPredict({ folder: pathVal("predict-folder") }) : showMessage("그림 폴더 경로를 넣으세요"));
 $("btn-predict-series").onclick = () => (pathVal("predict-series") ? runPredict({ series_folder: pathVal("predict-series") }) : showMessage("폴더 경로를 넣으세요"));
@@ -2041,9 +2174,14 @@ function inputPic(input, edit = false) {                  // 입력: 그림 · �
 }
 // a = /api/activations 응답. 그림마다 data-k (입력 input · 어디를 봤나 sal · 어텐션 attn · 블록 id): ⑤ 단계 줄·재생이 찾아 씀
 function flowHtml(a, opts = {}) {
-  const graph = st.trainedGraph || st.graph, im = st.summary.image;     // 값은 학습한 모델 기준
-  let html = opts.noInput ? "" : `<div class="fs" data-k="input"><div class="name">입력</div>${inputPic(a.input)}</div>`;
-  if (a.saliency && a.saliency.length) {                  // 어디를 봤나: 입력의 어느 값이 예측을 크게 바꾸는가 (빨갈수록)
+  const graph = st.trainedGraph || st.graph, im = st.summary.image, au = st.summary.audio;     // 값은 학습한 모델 기준
+  let html = opts.noInput ? "" : au
+    ? (a.audio ? `<div class="fs" data-k="wave"><div class="name">소리</div><div class="row snd-row">${sndBtn(a.audio.key)}${wavePic(a.audio.env, "100%", 46, a.audio.key)}</div></div>` : "") +
+      `<div class="fs" data-k="input"><div class="name">스펙트로그램</div>${specPic(a.input, au.n_mels, au.frames, "100%", 160, { key: a.audio && a.audio.key, axes: true })}</div>`
+    : `<div class="fs" data-k="input"><div class="name">입력</div>${inputPic(a.input)}</div>`;
+  if (au && a.saliency && a.saliency.length)                // 소리: 회색 스펙트로그램 위에 빨강 (칸마다)
+    html += `<div class="fs sal" data-k="sal"><div class="name">어디를 봤나</div>${specPic(a.input, au.n_mels, au.frames, "100%", 160, { tone: "gray", sal: a.saliency, axes: true })}</div>`;
+  else if (a.saliency && a.saliency.length) {                  // 어디를 봤나: 입력의 어느 값이 예측을 크게 바꾸는가 (빨갈수록)
     const L = st.summary.length, C = st.summary.channels || 1;
     html += `<div class="fs sal" data-k="sal"><div class="name">어디를 봤나</div>${attnOverlay(a.saliency, im || C < 2 ? a.input : a.input.slice(0, L))}</div>`;
   }
@@ -2064,6 +2202,7 @@ function flowHtml(a, opts = {}) {
   return html;
 }
 async function showSample() {
+  if (window.DLAudio) DLAudio.stop();
   const n = st.summary ? st.summary.n_test : 0;               // 데이터를 바꾸면 예전 번호가 범위를 넘을 수 있음 → 맞춤
   const i = Math.max(0, Math.min(Number($("sample-index").value) || 0, n - 1));
   $("sample-index").value = i;
@@ -2085,6 +2224,11 @@ function thumbPic(vals, H, W, px = 40) {                   // 목록 썸네일 (
 }
 function inferItem(x, cls) {                              // 왼쪽 목록 한 줄: 썸네일 · 이름 · 예측 (분류는 확신 막대) · 맞음/틀림
   const im = st.summary.image, num = (v) => Number(Number(v).toPrecision(4));
+  if (isAudio())                                           // 소리: 줄 앞에 듣기 단추 (누르면 듣기만), 썸네일은 스펙트로그램
+    return `<div class="infer-row" data-i="${x.index}">${sndBtn("new/" + x.index, true)}<button class="infer-item${cls && x.ok === false ? " bad" : ""}">` +
+      `<span class="th">${x.input ? specPic(x.input, x.input_hw[0], x.input_hw[1], 72, 30) : ""}</span><span class="bd"><span class="nm">${esc(x.name)}</span>` +
+      (cls ? `<span class="pv"><b>${esc(x.pred)}</b> <span class="muted">${pct(x.conf)}</span></span><span class="conf"><i style="width:${(x.conf * 100).toFixed(1)}%"></i></span>` : "") +
+      `</span>` + (cls && x.ok !== null && x.ok !== undefined ? `<span class="mark">${x.ok ? "✓" : "✗"}</span>` : "") + `</button></div>`;
   const th = isTab() ? null : !x.input ? "" : im ? thumbPic(x.input, x.input_hw[0], x.input_hw[1]) : svgLine(x.input, 56, 28);
   const has = (v) => v !== null && v !== undefined;
   return `<button class="infer-item${cls && x.ok === false ? " bad" : ""}" data-i="${x.index}">` + (th === null ? "" : `<span class="th">${th}</span>`) +
@@ -2095,7 +2239,7 @@ function inferItem(x, cls) {                              // 왼쪽 목록 한 �
 }
 function inferSteps(a) {                                   // 단계 줄: 입력 → 정규화 → 블록들 (학습한 그래프 순서) → 출력 → 확률/값
   const items = orderItems(a.order, st.trainedGraph || st.graph), out = items.find(([, b]) => b.type === "output");
-  return [["input", "입력"], ["norm", "정규화"]]
+  return (isAudio() ? [["wave", "소리"], ["input", "스펙트로그램"], ["norm", "정규화"]] : [["input", "입력"], ["norm", "정규화"]])
     .concat(items.filter(([, b]) => b.type !== "input" && b.type !== "output").map(([id, b]) => [id, blockName(b)]))
     .concat([[out ? out[0] : "out", "출력"], ["res", a.probs ? "확률" : "값"]]);
 }
@@ -2196,6 +2340,7 @@ for (const id of ["infer-detail", "infer-panel"]) {
   el.addEventListener("input", (e) => { if (e.target.matches(".infer-edit [data-f]")) inferEdited(el); });
 }
 $("predict-result").addEventListener("click", (e) => {     // 목록·표의 행·그림 카드 → 그 샘플의 추론 과정
+  if (e.target.closest(".snd")) return;                     // 듣기 단추는 듣기만 (audio.js)
   const row = e.target.closest("#infer-list [data-i], #predict-table [data-i], #predict-gallery [data-i]");
   if (row) pickInfer(Number(row.dataset.i));
 });

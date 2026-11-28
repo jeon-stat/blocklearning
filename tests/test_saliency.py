@@ -19,11 +19,11 @@ JS = Path(__file__).parent / "js"
 HAS_NODE = shutil.which("node") is not None and (JS / "node_modules" / "@tensorflow" / "tfjs").exists()
 T = {t["id"]: t for f in tasks.CATALOG for s in f["subtasks"] for t in s.get("templates", [])}
 CASES = [("ecg", "cnn"), ("ecg", "lstm"), ("pneumatic_seg2", "seg_tcn"), ("hydraulic_multi", "multi_mlp"), ("digits", "cnn2d"),
-         ("bearing_ae", "ae_dense"), ("concrete", "mlp")]
+         ("bearing_ae", "ae_dense"), ("concrete", "mlp"), ("speech_words", "resnet1d")]
 
 
 def _meta(d):
-    return {"task": d.task, "length": int(d.length), "channels": channels_of(d.length), "image": list(d.image) if d.image else None,
+    return {"task": d.task, "length": int(d.length), "channels": channels_of(d.length), "image": list(d.image) if d.image else None, "audio": bool(d.audio),
             "seg": {"n_cls": d.n_out.n_cls, "length": d.n_out.length} if d.task == "segmentation" else None,
             "multi": {"heads": d.n_out.heads} if d.task == "multi" else None}
 

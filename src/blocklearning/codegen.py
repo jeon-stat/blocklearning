@@ -207,8 +207,22 @@ def _io_doc(plan: Plan, data_info: Optional[dict], channels_last: bool) -> list:
                      "정상만으로 학습하세요")
     else:
         lines.append(f"출력: (샘플 수, {plan.n_out})")
+    au = info.get("audio")
+    if au:                                                     # 소리: wav → 로그 멜 (아래 wav_features, BlockLearning과 같은 계산)
+        lines.append(f"소리: wav → {au['rate']} Hz 모노 → 길이 {au['seconds']:g}초로 맞춤 (짧으면 가운데 두고 0 채움, 길면 소리가 가장 큰 구간) "
+                     f"→ 로그 멜 {au['n_mels']}칸 × 시간 {au['frames']}칸 (dB, 클립 최대 0 · 바닥 -{au['top_db']:g}). "
+                     "멜 칸이 채널 (채널 0 = 가장 낮은 소리). 아래 wav_features()·load_wav_folder()")
     lines.append("데이터 준비: BlockLearning처럼 학습 데이터의 열마다 평균·표준편차로 정규화한 뒤 위 모양으로 바꿔 넣으세요.")
     return lines
+
+
+def _audio_code(data_info: Optional[dict]) -> list:
+    """소리 과제: 내보내는 코드에 넣을 wav 읽기·로그 멜 (blocklearning/audio.py의 함수 그대로)."""
+    au = (data_info or {}).get("audio")
+    if not au:
+        return []
+    from blocklearning.audio import code_source
+    return ["", ""] + code_source(au["seconds"]).split("\n")
 
 
 # ---------------------------------------------------------------- PyTorch
@@ -413,8 +427,10 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
     if weights_file:
         doc[-1] = "데이터 준비: 아래 predict()에 학습 CSV와 같은 열 순서의 원래 값(정답 열 빼고)을 넣으면 BlockLearning과 같은 정규화를 해 줍니다."
         doc.append(f"학습한 가중치·정규화 값: {weights_file} (BlockLearning에서 학습한 값, load_trained()가 불러옴)")
-    lines = ['"""BlockLearning에서 만든 모델 (PyTorch).', ""] + doc + ['"""'] + (["import numpy as np"] if weights_file else []) + [
-        "import torch", "import torch.nn.functional as F", "from torch import nn"]
+    audio = (data_info or {}).get("audio")
+    lines = ['"""BlockLearning에서 만든 모델 (PyTorch).', ""] + doc + ['"""'] + (["import struct"] if audio else []) + (
+        ["import numpy as np"] if weights_file or audio else []) + ["import torch", "import torch.nn.functional as F", "from torch import nn"]
+    lines += _audio_code(data_info)
     if any(s.type == "se" for s in plan.steps):
         lines += _TORCH_SE.rstrip("\n").split("\n")
     used = _extra_classes(plan)
@@ -499,8 +515,8 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
             shape, n_feat = f"-1, {C_}, {H_}, {W_}", C_ * H_ * W_
         elif plan.kind == "rnn":
             shape, n_feat = f"-1, {plan.in_shape[1]}, 1", plan.in_shape[1]
-        else:
-            shape, n_feat = f"-1, 1, {plan.in_shape[1]}", plan.in_shape[1]
+        else:                                                  # 여러 채널 시계열·소리: (샘플 수, 채널, 길이)
+            shape, n_feat = f"-1, {plan.in_shape[0]}, {plan.in_shape[1]}", plan.in_shape[0] * plan.in_shape[1]
         answer = ("out[:, 0].tolist()                                   # 예측값 (원래 단위)" if task == "regression"
                   else "out.tolist()                                         # 다음 값들 (원래 단위)" if task == "forecast"
                   else "((out - x.reshape(len(x), -1)) ** 2).mean(1).tolist()  # 이상 점수 (클수록 이상)" if task == "anomaly"
@@ -537,6 +553,29 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
             "    print(predict(model, info, rows))",
             "",
         ]
+        if audio:                                              # 소리: wav 파일 경로들로 바로 추론
+            k = lines.index('if __name__ == "__main__":')
+            lines[k:] = [
+                "def predict_wav(model, info, paths):",
+                '    """wav 파일들 → 예측 (BlockLearning과 같은 길이 맞추기·로그 멜·정규화)."""',
+                "    return predict(model, info, np.stack([wav_features(p).reshape(-1) for p in paths]))",
+                "", "",
+                'if __name__ == "__main__":',
+                "    import sys",
+                "    model, info = load_trained()",
+                "    print(predict_wav(model, info, sys.argv[1:]))       # python 이파일.py 소리1.wav 소리2.wav …",
+                "",
+            ]
+        return "\n".join(lines)
+    if audio:                                                  # 소리: 폴더(클래스마다 하위 폴더에 wav)로 학습
+        lines += ['if __name__ == "__main__":', "    import sys",
+                  "    X, y, classes = load_wav_folder(sys.argv[1])       # python 이파일.py 소리폴더 (안에 클래스마다 하위 폴더)",
+                  "    mean, std = X.mean(0), X.std(0)",
+                  "    std[std == 0] = 1.0                                # 칸마다 평균·표준편차로 정규화 (BlockLearning과 같음)",
+                  "    model = train(StudioModel(), (X - mean) / std, y)",
+                  "    with torch.no_grad():",
+                  "        pred = model(torch.as_tensor((X - mean) / std, dtype=torch.float32)).argmax(1).numpy()",
+                  '    print("학습 데이터 정확도", float((pred == y).mean()), classes)', ""]
         return "\n".join(lines)
     lines += ['if __name__ == "__main__":', "    model = StudioModel().eval()",
               f"    x = torch.randn({ex_shape})", "    with torch.no_grad():",
@@ -1140,9 +1179,10 @@ def to_keras(graph: dict, length: int, n_out: int, image: tuple = None, data_inf
         loss, metric = "seg_loss", "[]"
     else:
         loss, metric = "keras.losses.SparseCategoricalCrossentropy(from_logits=True)", '["accuracy"]'
-    lines = ['"""BlockLearning에서 만든 모델 (TensorFlow Keras).', ""] + doc + ['"""', "import tensorflow as tf",
-                                                                       "from tensorflow import keras",
-                                                                       "from tensorflow.keras import layers"]
+    audio = (data_info or {}).get("audio")
+    lines = ['"""BlockLearning에서 만든 모델 (TensorFlow Keras).', ""] + doc + ['"""'] + (["import struct", "import numpy as np"] if audio else []) + [
+        "import tensorflow as tf", "from tensorflow import keras", "from tensorflow.keras import layers"]
+    lines += _audio_code(data_info)
     lines += helpers
     lines += ["", "", "def build_model():", f"    x = keras.Input(shape={_shape_text(in_shape) if len(in_shape) > 1 else f'({in_shape[0]},)'})"]
     lines += body
@@ -1155,6 +1195,13 @@ def to_keras(graph: dict, length: int, n_out: int, image: tuple = None, data_inf
               'if __name__ == "__main__":',
               "    model = build_model()",
               "    model.summary()", ""]
+    if audio:                                                  # 소리: 폴더로 학습 (채널이 마지막: (샘플 수, 시간 칸, 멜 칸))
+        lines[-1:] = ["    import sys",
+                      "    if len(sys.argv) > 1:",
+                      "        X, y, classes = load_wav_folder(sys.argv[1])   # 안에 클래스마다 하위 폴더",
+                      "        mean, std = X.mean(0), X.std(0)",
+                      "        std[std == 0] = 1.0",
+                      "        train(model, ((X - mean) / std).transpose(0, 2, 1), y)", ""]
     return "\n".join(lines)
 
 

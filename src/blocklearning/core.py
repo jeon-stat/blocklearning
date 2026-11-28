@@ -141,7 +141,14 @@ class Studio:
             kind = b["example"] if isinstance(b["example"], str) else "ecg"
             if kind not in EXAMPLE_KINDS and kind not in ALIASES:
                 raise UserError(f"예시 데이터 종류를 모름: {kind}", ", ".join(EXAMPLE_KINDS))
-            d = load_example(kind, **opts, **{k: b[k] for k in ("L", "H", "stride") if b.get(k)}, calendar=b.get("calendar", True))
+            d = load_example(kind, **opts, **{k: b[k] for k in ("L", "H", "stride") if b.get(k)}, calendar=b.get("calendar", True),
+                             seconds=b.get("audio_seconds"))
+        elif b.get("audio_folder"):                                # 소리 폴더: 클래스마다 하위 폴더에 wav (audio.py)
+            from blocklearning.audio import load_audio_folder
+            folder = _path(b["audio_folder"])
+            if not os.path.isdir(folder):
+                raise UserError(f"폴더를 찾을 수 없음: {folder}", "클래스마다 하위 폴더에 wav가 든 폴더의 전체 경로를 넣으세요")
+            d = load_audio_folder(folder, seconds=b.get("audio_seconds") or 1.0, **opts)
         elif b.get("series_folder"):
             lf = _path(b.get("label_file")) or None
             col = b.get("column", "")
@@ -468,11 +475,34 @@ class Studio:
             i = int(b["new_index"])
             if not 0 <= i < len(nd["names"]):
                 raise UserError(f"새 데이터 번호 {i}이(가) 없음", f"0–{len(nd['names']) - 1} 사이로 고르세요")
-            return {"x": nd["X"][i], "label": new_label(d, nd, i), "name": nd["names"][i], "index": i}
+            pcm = nd.get("pcm")
+            return {"x": nd["X"][i], "label": new_label(d, nd, i), "name": nd["names"][i], "index": i,
+                    **({"audio": audio_view(f"new/{i}", pcm[i])} if pcm is not None else {})}
         i = int(b.get("sample_index", 0))
         if not 0 <= i < len(d.y_test):
             raise UserError(f"시험 샘플 번호 {i}이(가) 없음", f"0–{len(d.y_test) - 1} 사이로 고르세요")
-        return {"x": d.X_test[i], "label": d.label_text("test", i), "name": f"시험 샘플 {i}", "index": i}
+        return {"x": d.X_test[i], "label": d.label_text("test", i), "name": f"시험 샘플 {i}", "index": i,
+                **({"audio": audio_view(f"test/{i}", d.audio["test"][i])} if d.audio else {})}
+
+    def api_audio(self, b: dict) -> dict:
+        """듣기: 키(preview/i · test/i · new/i) → 모델이 본 그 토막 {rate, pcm: base64 int16}. 없으면 pcm None."""
+        from blocklearning import audio as A
+        key, d = str(b.get("key") or ""), self.data
+        kind, _, idx = key.partition("/")
+        try:
+            i = int(idx)
+        except ValueError:
+            i = -1
+        pcm = None
+        if d is not None and d.audio and i >= 0:
+            if kind == "preview":
+                picks = d.audio_picks()
+                pcm = d.audio["train"][picks[i]] if i < len(picks) else None
+            elif kind == "test":
+                pcm = d.audio["test"][i] if i < len(d.audio["test"]) else None
+            elif kind == "new" and self.new_data is not None and self.new_data.get("pcm") is not None:
+                pcm = self.new_data["pcm"][i] if i < len(self.new_data["pcm"]) else None
+        return {"key": key, "rate": A.SR, "pcm": None if pcm is None else A.b64(pcm)}
 
     def api_activations(self, b: dict) -> dict:
         """샘플 하나가 블록마다 지난 값·어디를 봤나·어텐션. 시험 샘플·새 데이터·직접 넣은 값 (picked_sample)."""
@@ -512,7 +542,7 @@ class Studio:
             sal = saliency(m, x, d)
         except Exception:                                     # 기울기를 못 내는 블록이 있으면 보이지 않음
             sal = None
-        r = {"index": p["index"], "name": p["name"], "label": p["label"], "prediction": pred,
+        r = {"index": p["index"], "name": p["name"], "label": p["label"], "prediction": pred, **({"audio": p["audio"]} if p.get("audio") else {}),
              "input": np.round(d.raw(xn.astype(np.float64)), 5).tolist(),
              "values": activations(m, x), "attention": attention(m, x), "order": order, "saliency": sal}
         if probs is not None:
@@ -649,7 +679,8 @@ class Studio:
         show = idx[:MAX_SAMPLES]
         lab = lambda i: d.det["test"][i] if d.task == "detection" else d.label_text("test", i)
         from blocklearning.analysis import _thin
-        raw = lambda i: np.round(d.raw(d.X_test[i]), 4).tolist() if d.image else _thin(d.raw(d.X_test[i])[None])[0]
+        raw = lambda i: (np.round(d.raw(d.X_test[i]), 4 if d.image else 1).tolist() if d.image or d.audio   # 소리: 스펙트로그램 전부
+                         else _thin(d.raw(d.X_test[i])[None])[0])
         return {"indices": idx, "items": [{"index": i, "label": lab(i), "input": raw(i)} for i in show]}
 
     def api_preview(self, b: dict) -> dict:
@@ -713,7 +744,10 @@ class Studio:
                                            **{k: src.get(k) for k in ("column", "L", "H", "stride")}))["summary"]
         if src.get("example"):
             return self.api_data_load(dict(load, example=src["example"], calendar=src.get("calendar", True),
-                                           **{k: src[k] for k in ("L", "H", "stride") if src.get(k)}))["summary"]
+                                           **{k: src[k] for k in ("L", "H", "stride") if src.get(k)},
+                                           **({"audio_seconds": src["seconds"]} if src.get("seconds") else {})))["summary"]
+        if src.get("audio_folder"):
+            return self.api_data_load(dict(load, audio_folder=src["audio_folder"], audio_seconds=src.get("seconds") or 1.0))["summary"]
         if src.get("folder") and src.get("det_file"):
             return self.api_data_load(dict(load, folder=src["folder"], size=src.get("size", 64), det_file=src["det_file"]))["summary"]
         if src.get("folder"):
@@ -756,6 +790,8 @@ class Studio:
             info["heads"] = heads
         if has_text((d.source or {}).get("inputs")):
             info["inputs"] = d.source["inputs"]
+        if d.audio:                                          # 소리: 코드에 wav 읽기 + 같은 로그 멜 전처리
+            info["audio"] = {k: v for k, v in d.audio.items() if k not in ("train", "test")}
         if d.task == "generation" and (d.extra or {}).get("labels"):
             info["gen_labels"] = list(d.extra["labels"])
         settings = b.get("settings") or self.train_settings or {}
@@ -885,7 +921,7 @@ ROUTES = {
     "/api/project/export": "api_project_export", "/api/task/select": "api_task_select",
     "/api/data/scan_folder": "api_data_scan_folder", "/api/data/columns": "api_data_columns", "/api/code": "api_code", "/api/code/save": "api_code_save",
     "/api/runs/restore": "api_runs_restore", "/api/runs/delete": "api_runs_delete", "/api/predict": "api_predict", "/api/generate": "api_generate",
-    "/api/samples": "api_samples", "/api/preview": "api_preview",
+    "/api/samples": "api_samples", "/api/preview": "api_preview", "/api/audio": "api_audio",
 }
 MAX_RUNS = 20             # 학습 기록은 최근 이만큼 (가중치까지 프로젝트 파일에 들어감)
 DEEP_EPOCHS, DEEP_LR = 40, 0.003                 # 라벨링 딥러닝 제안: 적은 정답으로 빠르게
@@ -914,7 +950,13 @@ def _label_of(d, i: int):
 
 def _paths(b: dict) -> dict:
     """예측 요청의 경로들에서 따옴표·공백 빼기."""
-    return {k: (_path(v) if k in ("path", "folder", "series_folder") else v) for k, v in b.items()}
+    return {k: (_path(v) if k in ("path", "folder", "series_folder", "audio_folder") else v) for k, v in b.items()}
+
+
+def audio_view(key: str, pcm) -> dict:
+    """샘플 따라가기의 '소리' 칸: 듣기 키와 파형 봉우리 (audio.envelope)."""
+    from blocklearning.audio import envelope
+    return {"key": key, "env": envelope(pcm)}
 
 
 VIEW_KEYS = ("pos", "size", "brk", "shift")      # 화면용 값 (모델에는 영향 없음)

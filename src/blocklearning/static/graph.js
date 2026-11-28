@@ -1223,9 +1223,9 @@ function mount(els, opts) {
         continue;
       }
       const color = n.type === "input" ? "gray" : COLORS[T.cat] || "gray", narrow = bx.w < 190;
-      const inShape = summary && fmtShape(summary.image ? [1].concat(summary.image) : [1, summary.length]);
+      const inShape = summary && fmtShape(summary.image ? [1].concat(summary.image) : [summary.channels || 1, summary.length]);
       const subFull = n.type === "input"
-        ? (!summary ? "데이터를 먼저 불러오세요" : narrow ? inShape : `${inShape}  channels × ${summary.image ? "height × width" : "length"}`)
+        ? (!summary ? "데이터를 먼저 불러오세요" : narrow ? inShape : `${inShape}  ${summary.audio ? "mel × time" : `channels × ${summary.image ? "height × width" : "length"}`}`)
         : bad ? bad[0].message : fmtShape(shapes[bx.id]);
       const lines = labelLines(n, summary, bx.w), sub = narrow ? fitText(subFull, bx.w) : subFull;
       const warn = bad && !loose ? " ⚠" : "";
@@ -1406,7 +1406,7 @@ function mount(els, opts) {
       if (!out || !insOf(out).length) return hint("묶음은 선 위에 놓으세요");
       from = insOf(out)[0]; to = out.id;
     }
-    const sh = from === "input" ? (opts.getSummary() ? (opts.getSummary().image ? [1].concat(opts.getSummary().image) : [1, opts.getSummary().length]) : null) : shapes[from];
+    const sh = from === "input" ? summaryShape() : shapes[from];
     const pk = PACKS.find((p) => "pack:" + p.id === id), rank = sh ? sh.length : (input() === "image" ? 3 : 2);
     let pack;
     try { pack = makePack(pk.id, sh ? sh[0] : 16, rank, sh && sh.length === 2 ? sh[1] : 0); } catch (err) { return hint(String(err.message || err)); }
@@ -1457,7 +1457,7 @@ function mount(els, opts) {
   }
   function summaryShape() {
     const sm = opts.getSummary();
-    return sm ? (sm.image ? [1].concat(sm.image) : [1, sm.length]) : null;
+    return sm ? (sm.image ? [1].concat(sm.image) : [sm.channels || 1, sm.length]) : null;
   }
 
   // ---------------- 마우스로 끌기: 왼쪽 목록 → 판, 상자 옮기기, 선 잇기, 네모 고르기

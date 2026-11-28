@@ -88,7 +88,7 @@ def data_payload(studio: Studio) -> dict:
     return {"X_train": f32(d.X_train), "X_test": f32(d.X_test), "y_train": f32(d.y_train), "y_test": f32(d.y_test),
             "meta": json.dumps({"n_train": int(len(d.y_train)), "n_test": int(len(d.y_test)), "n_features": int(d.X_train.shape[1]),
                                 "task": d.task, "n_out": int(d.n_out), "length": int(d.length), "channels": getattr(d.length, "channels", 1),
-                                "image": list(d.image) if d.image else None,
+                                "image": list(d.image) if d.image else None, "audio": bool(d.audio),
                                 "classes": [str(c) for c in d.classes] if d.task in ("classification", "detection") else [],
                                 "det": None if d.task != "detection" else
                                 {"grid": d.n_out.grid, "per_cell": d.n_out.per_cell, "n_cls": d.n_out.n_cls,
@@ -224,8 +224,9 @@ def sample(studio: Studio, i: int) -> dict:
         raise UserError(f"시험 샘플 번호 {i}이(가) 없음", f"0–{len(d.y_test) - 1} 사이로 고르세요")
     label = d.label_text("test", i)
     order = check_graph(studio.model_graph, d.length, d.n_out, image=d.image).order
+    p = studio.picked_sample({"sample_index": i})
     return {"x": d.X_test[i].astype(float).tolist(), "input": np.round(d.raw(d.X_test[i]), 5).tolist(),
-            "label": label, "order": order, "classes": [str(c) for c in d.classes]}
+            "label": label, "order": order, "classes": [str(c) for c in d.classes], "audio": p.get("audio")}
 
 
 @_wrap
@@ -240,7 +241,7 @@ def sample_new(studio: Studio, i, rows_json: str = "null") -> dict:
     xn = np.asarray(p["x"], dtype=np.float32)
     order = check_graph(studio.model_graph, d.length, d.n_out, image=d.image).order
     return {"x": xn.astype(float).tolist(), "input": np.round(d.raw(xn.astype(np.float64)), 5).tolist(), "label": p["label"],
-            "order": order, "classes": [str(c) for c in d.classes], "name": p["name"], "index": p["index"]}
+            "order": order, "classes": [str(c) for c in d.classes], "name": p["name"], "index": p["index"], "audio": p.get("audio")}
 
 
 def _arrays(state) -> dict:
@@ -304,7 +305,7 @@ def open_project(studio: Studio, path: str) -> dict:
     src = dict(pr["data_source"])
     if src.get("example"):
         load = {k: src[k] for k in ("normalize", "test_ratio", "seed") if k in src}
-        studio.api_data_load(dict(load, example=src["example"]))
+        studio.api_data_load(dict(load, example=src["example"], **({"audio_seconds": src["seconds"]} if src.get("seconds") else {})))
     elif studio.data is None:
         raise UserError("이 프로젝트의 데이터를 먼저 불러오세요",
                         "웹 버전은 PC의 파일 위치를 기억하지 못합니다. ② 데이터에서 같은 데이터를 고른 뒤 다시 여세요")
