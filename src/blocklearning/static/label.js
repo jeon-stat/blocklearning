@@ -432,7 +432,8 @@ function setState(st) {
   const pct = (n) => (c.total ? (100 * n) / c.total : 0);
   $("lab-progress").innerHTML = `<div class="lab-bar"><span style="width:${pct(c.labeled - c.unconfirmed)}%" class="done"></span>` +
     `<span style="width:${pct(c.unconfirmed)}%" class="unconf"></span></div><div class="lab-bar-text">${esc(progressText(c))}</div>`;
-  $("lab-title").textContent = `${st.source.path.split(/[\\/]/).pop()}` + (st.source.kind === "series_folder" ? ` · 기준 열 ${st.source.column}` + ((st.source.columns || []).length > 1 ? ` (+${st.source.columns.length - 1}개 함께)` : "") : "") +
+  const base = st.source.path.split(/[\\/]/).pop();      // 설치형 소리 작업의 토막 폴더 '<작업 이름>_소리' → 작업 이름 (웹과 같게)
+  $("lab-title").textContent = (st.source.kind === "audio_folder" ? base.replace(/_소리$/, "") : base) + (st.source.kind === "series_folder" ? ` · 기준 열 ${st.source.column}` + ((st.source.columns || []).length > 1 ? ` (+${st.source.columns.length - 1}개 함께)` : "") : "") +
     (st.schema === "number" ? " · 숫자 정답" : "");
   $("lab-numbar").hidden = st.schema !== "number";
   $("lab-who-show").textContent = st.who ? `작업자: ${st.who}` : "작업자 이름 없음";
@@ -479,6 +480,8 @@ function setState(st) {
   $("lab-tool-cluster").hidden = $("lab-tool-team").hidden = au;
   if (au) for (const id of ["lab-tool-rule", "lab-suggest", "lab-deep", "lab-tool-import", "lab-normal-cand", "lab-export-normal", "lab-tool-column"]) $(id).hidden = true;
   for (const id of ["lab-rec-class-box", "lab-rec", "lab-add-audio", "lab-export-audio"]) $(id).hidden = !au;
+  $("lab-export-note").hidden = au;                      // 소리는 클래스 폴더 묶음이 본 내보내기 (studio 소리 폴더에는 정답 표 칸이 없음)
+  if (!WEB) $("lab-export-go").textContent = au ? "정답 표 CSV로 저장" : "내보내기";   // 설명 글을 숨기므로 단추 이름으로 (웹은 labels.js가 정함)
   if (!au) { $("lab-add").hidden = true; return; }
   $("lab-title").textContent += ` · ${st.source.seconds}초`;
   const rc = $("lab-rec-class"), had = rc.options.length, keepC = rc.value;
