@@ -44,6 +44,9 @@ def _err(message: str, hint: str = "") -> DataError:
     return DataError([Issue(None, None, message, hint)])
 
 
+ORIG_DIR = ".원본"              # 소리 작업: 자르기 전 원본 (점으로 시작해 토막 목록에는 안 잡힘, 데이터 사본에는 함께 들어감)
+
+
 def _has(it: dict) -> bool:
     """정답이 있는지 (숫자 정답 0.0도 정답, 구간 작업은 구간이 하나라도 있으면)."""
     lab = it.get("label")
@@ -376,6 +379,9 @@ class LabelProject:
                 clean[n]["who"] = it["who"].strip()[:40]
             if it.get("removed") is True:                  # 소리 작업에서 지운 토막 (되돌리기로 살아남)
                 clean[n]["removed"] = True
+            cut = it.get("cut")                            # 소리 작업: 자른 토막의 원본과 자리 (토막 옮기기)
+            if isinstance(cut, dict) and isinstance(cut.get("src"), str) and cut["src"].startswith(ORIG_DIR + "/")                     and ".." not in cut["src"] and isinstance(cut.get("start"), int):
+                clean[n]["cut"] = {"src": cut["src"], "start": cut["start"]}
             kind = meta["schema"]["kind"]
             names_ok = {c["name"] for c in meta["schema"]["classes"]}
             cf = it.get("conflict")
@@ -548,6 +554,12 @@ class LabelProject:
         out.pop("thumbs")
         if not s["error"]:
             out.update(self.source.detail(name, s))
+            cut = (self.meta["items"].get(name) or {}).get("cut")
+            if cut and self.source.kind == "audio_folder" and (Path(self.source.path) / cut["src"]).is_file():
+                from blocklearning import audio as A                # 크게 보기: 원본 위에 이 토막의 자리 (토막 옮기기)
+                o = A.read_clip(Path(self.source.path) / cut["src"])
+                out["cut"] = {"start": int(cut["start"]), "len": int(round(out.get("seconds", 0) * A.SR)), "total": int(len(o)),
+                              "rate": A.SR, "env": A.envelope(o)}
         return out
 
     def file_path(self, name: str) -> Path:
@@ -619,7 +631,7 @@ class LabelProject:
             it.update(label=label, by=by, confirmed=(by == "manual"))
             if p is not None:
                 it["p"] = round(float(p), 4)
-        if _has(it) or it.get("note"):
+        if _has(it) or it.get("note") or it.get("cut"):
             self.meta["items"][name] = it
         else:
             self.meta["items"].pop(name, None)
@@ -665,7 +677,7 @@ class LabelProject:
         def run():
             it = dict(self.meta["items"].get(name) or {"label": None, "by": None, "confirmed": False})
             it["note"] = str(text)
-            if _has(it) or it["note"]:
+            if _has(it) or it["note"] or it.get("cut"):
                 self.meta["items"][name] = it
             else:
                 self.meta["items"].pop(name, None)
@@ -1357,7 +1369,16 @@ class LabelProject:
         taken = {n.lower() for n in list(self.samples) + list(self._hidden)}
         if root.is_dir():
             taken |= {str(p.relative_to(root)).replace("\\", "/").lower() for p in root.rglob("*.wav")}
-        ready = []
+        ready, origs = [], {}                               # origs: 화면이 준 원본 id → (상대 경로, 8 kHz 파형)
+        otaken = {f.name.lower() for f in (root / ORIG_DIR).glob("*.wav")} if (root / ORIG_DIR).is_dir() else set()
+        for c in clips:                                     # 원본: 자른 토막의 첫 것에만 실려 옴 ('토막 옮기기'가 다시 자를 때 씀)
+            c = c if isinstance(c, dict) else {}
+            oid = c.get("orig")
+            if isinstance(oid, str) and oid and c.get("orig_pcm") and oid not in origs:
+                o = A.from_b64(c.get("orig_pcm")).astype(np.float64) / 32768.0
+                if len(o):
+                    rate = int(c.get("orig_rate") or A.SR)
+                    origs[oid] = (ORIG_DIR + "/" + self._clip_name(oid.replace("/", "_"), False, otaken), A.resample(o, rate, A.SR) if rate != A.SR else o)
         for c in clips:                                     # 모두 검사한 뒤에 씀 (하나라도 틀리면 아무것도 안 씀)
             c = c if isinstance(c, dict) else {}
             try:
@@ -1371,10 +1392,13 @@ class LabelProject:
                 raise _err(f"빈 소리: {c.get('name')}", "소리가 든 파일을 고르세요")
             x = A.prepare(x, rate, self.source.seconds) if c.get("fit") else A.resample(x, rate, A.SR)
             lab = c.get("label") if isinstance(c.get("label"), str) and c.get("label").strip() else None
+            cut = None
+            if c.get("orig") in origs and isinstance(c.get("start"), (int, float)) and not c.get("fit"):
+                cut = {"src": origs[c["orig"]][0], "start": int(c["start"])}
             ready.append((self._clip_name(c.get("name"), bool(c.get("number")), taken), x,
-                          lab.strip() if lab else None, "manual" if c.get("by") == "manual" else "import"))
+                          lab.strip() if lab else None, "manual" if c.get("by") == "manual" else "import", cut))
         try:
-            for n, x, _, _ in ready:
+            for n, x in list(origs.values()) + [(r[0], r[1]) for r in ready]:
                 f = root / n
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.write_bytes(A.write_wav(x, A.SR))
@@ -1385,15 +1409,48 @@ class LabelProject:
             if lab not in known and len(self.classes) < MAX_CLASSES:
                 self.classes.append({"name": lab, "color": COLORS[len(self.classes) % len(COLORS)]})
                 known.append(lab)
-        for n, _, lab, by in ready:
+        for n, _, lab, by, cut in ready:
             self.samples[n] = self.source.read(n, root / n)
             if lab in known:
                 it = {"label": lab, "by": by, "confirmed": by == "manual", "note": ""}
                 if self.who:
                     it["who"] = self.who
                 self.meta["items"][n] = it
+            if cut:
+                self.meta["items"][n] = dict(self.meta["items"].get(n) or {"label": None, "by": None, "confirmed": False, "note": ""}, cut=cut)
         self._save()
         return {"added": [r[0] for r in ready]}
+
+    def move_clip(self, name: str, start) -> dict:
+        """자른 토막을 원본 안에서 옮겨 다시 자름 (start = 원본에서의 시작, 8 kHz 표본). 길이는 그대로, 원본 밖은 0.
+        원본이 없는 토막(녹음·통째로·예전 작업)은 못 옮김. 되돌리기 기록에는 넣지 않음. → {start}."""
+        from blocklearning import audio as A
+        self._need_audio()
+        s = self._need(name)
+        it = dict(self.meta["items"].get(name) or {})
+        cut = it.get("cut")
+        root = Path(self.source.path)
+        if not cut or not (root / cut["src"]).is_file():
+            raise _err("원본이 없는 토막이라 옮길 수 없음", "녹음했거나 통째로 넣은 소리는 옮길 수 없습니다")
+        try:
+            start = int(round(float(start)))
+        except (TypeError, ValueError):
+            raise _err("옮길 자리가 숫자가 아님", "")
+        orig, n = A.read_clip(root / cut["src"]), len(A.read_clip(s["path"]))
+        start = max(min(0, len(orig) - n), min(max(0, len(orig) - n), start))
+        x = np.zeros(n)
+        a, b = max(0, start), min(len(orig), start + n)
+        if b > a:
+            x[a - start:b - start] = orig[a:b]
+        try:
+            Path(s["path"]).write_bytes(A.write_wav(x, A.SR))
+        except OSError as e:
+            raise _err(f"소리 토막을 쓸 수 없음: {name} ({type(e).__name__})", "")
+        self.samples[name] = self.source.read(name, Path(s["path"]))
+        it["cut"] = dict(cut, start=start)
+        self.meta["items"][name] = it
+        self._save()
+        return {"start": start}
 
     def remove_samples(self, names: list) -> int:
         """소리 토막 지우기: 작업에서만 빼고 (removed 표시, 파일은 둠) 되돌리기로 살릴 수 있음. 지운 수."""

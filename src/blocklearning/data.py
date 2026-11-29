@@ -170,6 +170,11 @@ class Dataset:
             s["dropped_rows"] = int(src["dropped_rows"])
         if src.get("filled_cells"):
             s["filled_cells"] = int(src["filled_cells"])
+            if src.get("inputs") and not self.image:          # 미리보기 행마다 채운 칸 (원래 열 번호): 화면이 그 칸을 따로 칠함
+                for p in s.get("preview") or []:
+                    f = filled_cols(p.get("values") or [], src["inputs"])
+                    if f:
+                        p["filled"] = f
         if has_text(src.get("inputs")) and not self.image:     # 글자 열이 있으면: 원래 열마다 (화면이 0/1 칸을 다시 묶어 보이고, ⑤ 직접 넣기는 고르기 칸)
             s["input_columns"] = [{"name": c["name"], "kind": c["kind"], **({"cats": c["cats"], "mode": c.get("mode", c["cats"][0])} if c["kind"] == "cat" else {"mean": c["fill"]})}
                                   for c in src["inputs"]]
@@ -395,6 +400,22 @@ def input_spec(rows: list, feats: list, names: list, allow_text: bool = True) ->
 def spec_names(spec: list) -> list:
     """입력 칸 이름 (글자 열은 '열=값'마다 한 칸)."""
     return [n for s in spec for n in ([s["name"]] if s["kind"] == "num" else [f"{s['name']}={c}" for c in s["cats"]])]
+
+
+def filled_cols(values: list, spec: list) -> list:
+    """미리보기 한 행(숫자 칸) → 빈 칸을 채운 원래 열 번호. 숫자 열은 값이 채움값(평균)과 같으면, 글자 열은 0/1 칸이 모두 0이면."""
+    out, k = [], 0
+    for j, sp in enumerate(spec):
+        if sp["kind"] == "num":
+            if k < len(values) and abs(float(values[k]) - float(sp["fill"])) <= 2e-5 * max(1.0, abs(float(sp["fill"]))):
+                out.append(j)
+            k += 1
+        else:
+            n = len(sp["cats"])
+            if k + n <= len(values) and not any(values[k:k + n]):
+                out.append(j)
+            k += n
+    return out
 
 
 def has_text(spec) -> bool:

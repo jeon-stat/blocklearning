@@ -397,7 +397,7 @@ function labelCall(op, body) {
     for (const [name, p] of r.files) download(name, W.py.FS.readFile(p));
     return r;
   } else r = pyCall("POST", "/api/label/" + op, body);
-  if (op === "add_audio") changed("label-data");        // 소리 토막을 더함: 데이터 사본도 바뀜
+  if (op === "add_audio" || op === "move_clip") changed("label-data");        // 소리 토막을 더함: 데이터 사본도 바뀜
   else if (!LABEL_READ.has(op)) changed("label");
   return r;
 }

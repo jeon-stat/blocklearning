@@ -282,3 +282,47 @@ def test_js_listen_detector():
     assert all(0.19 <= h <= 0.23 for h in got["heads"])             # 소리 시작 0.2초 앞부터
     assert got["quiet"] == 0 and got["zeros"] == 0                  # 배경 소음만으로는 잡지 않음
     assert got["jump"] == 2
+
+
+def test_move_clip_inside_original(tmp_path):
+    # 자른 토막은 원본(.원본/, 목록에는 안 잡힘)을 남기고, 크게 보기에서 그 안의 자리를 옮겨 다시 자름 (길이 그대로)
+    s = Studio()
+    _ok(s.call("POST", "/api/label/new", {"kind": "audio_folder", "schema": "class", "classes": ["박수"], "file": str(tmp_path / "j.dllabel"), "seconds": 1}))
+    orig = np.zeros(8000 * 4)
+    orig[8000 * 2:8000 * 2 + 400] = 0.5                         # 2초에 짧은 소리
+    clip = lambda a: A.b64(A.to_int16(orig[a:a + 8000]))
+    clips = [{"name": "박수/f_001.wav", "rate": 8000, "pcm": clip(12000), "orig": "박수/f", "start": 12000,
+              "orig_pcm": A.b64(A.to_int16(orig)), "orig_rate": 8000, "label": "박수"},
+             {"name": "박수/f_002.wav", "rate": 8000, "pcm": clip(0), "orig": "박수/f", "start": 0}]
+    st = _ok(s.call("POST", "/api/label/add_audio", {"clips": clips}))
+    folder = tmp_path / "j_소리"
+    assert st["counts"]["total"] == 2 and (folder / ".원본" / "박수_f.wav").is_file()
+    d = _ok(s.call("POST", "/api/label/item", {"name": "박수/f_001.wav"}))
+    assert d["cut"]["start"] == 12000 and d["cut"]["len"] == 8000 and d["cut"]["total"] == 32000 and len(d["cut"]["env"]) == A.ENV_POINTS
+    st = _ok(s.call("POST", "/api/label/move_clip", {"name": "박수/f_002.wav", "start": 15000}))
+    assert st["start"] == 15000
+    x, _ = A.read_wav(folder / "박수" / "f_002.wav")
+    assert len(x) == 8000 and abs(np.argmax(np.abs(x)) - (16000 - 15000)) < 5          # 2초 소리가 토막 안 1000번째로
+    assert _ok(s.call("POST", "/api/label/move_clip", {"name": "박수/f_002.wav", "start": 99999}))["start"] == 24000   # 원본 끝까지만
+    assert _ok(s.call("POST", "/api/label/item", {"name": "박수/f_002.wav"}))["cut"]["start"] == 24000
+    rec = {"name": "박수/rec.wav", "number": True, "fit": True, "rate": 8000, "pcm": clip(12000)}
+    name = _ok(s.call("POST", "/api/label/add_audio", {"clips": [rec]}))["added"][0]
+    assert "cut" not in _ok(s.call("POST", "/api/label/item", {"name": name}))       # 녹음은 원본 없음 → 못 옮김
+    assert s.call("POST", "/api/label/move_clip", {"name": name, "start": 0})[0] == 400
+
+
+def test_clip_cut_survives_reopen_and_label_clear(tmp_path):
+    # 원본 자리(cut)는 작업을 다시 열어도, 정답을 붙였다 지워도 남음
+    s = Studio()
+    work = tmp_path / "j.dllabel"
+    _ok(s.call("POST", "/api/label/new", {"kind": "audio_folder", "schema": "class", "classes": ["a"], "file": str(work), "seconds": 1}))
+    orig = A.b64(A.to_int16(_tone(400, 3.0)))
+    _ok(s.call("POST", "/api/label/add_audio", {"clips": [{"name": "x_001.wav", "rate": 8000, "pcm": A.b64(A.to_int16(_tone(400, 1.0))),
+                                                           "orig": "x", "start": 4000, "orig_pcm": orig, "orig_rate": 8000}]}))
+    _ok(s.call("POST", "/api/label/set", {"names": ["x_001.wav"], "label": "a"}))
+    _ok(s.call("POST", "/api/label/set", {"names": ["x_001.wav"], "label": None}))
+    assert _ok(s.call("POST", "/api/label/item", {"name": "x_001.wav"}))["cut"]["start"] == 4000
+    s2 = Studio()
+    _ok(s2.call("POST", "/api/label/open", {"file": str(work)}))
+    assert _ok(s2.call("POST", "/api/label/item", {"name": "x_001.wav"}))["cut"]["start"] == 4000
+    assert _ok(s2.call("POST", "/api/label/items", {"size": 10}))["total"] == 1                  # 원본은 목록에 안 잡힘

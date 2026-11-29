@@ -1860,9 +1860,11 @@ function mount(els, opts) {
     }
     if (opts.onZoom) opts.onZoom(zoom);
   }
-  function fitZoom() {                               // 모델 전체가 보이게 (100%보다 키우지는 않음)
+  const READ = 0.7;                                  // 처음 열 때 글자를 읽을 수 있는 가장 작은 배율 (긴 모델은 이 크기로 위부터, 아래는 스크롤)
+  function fitZoom(readable) {                       // 모델 전체가 보이게 (100%보다 키우지는 않음). readable: 높이로는 READ 아래로 줄이지 않음
     if (!L) return;
-    const z = Math.min(1, (els.canvas.clientWidth - 40) / (L.width + 40), (els.canvas.clientHeight - 40) / (L.height + 40));
+    const zw = (els.canvas.clientWidth - 40) / (L.width + 40), zh = (els.canvas.clientHeight - 40) / (L.height + 40);
+    const z = Math.min(1, zw, readable ? Math.max(zh, READ) : zh);
     zoom = Math.min(ZMAX, Math.max(ZMIN, Math.floor(z * 100) / 100));
     draw();
     els.canvas.scrollLeft = 0;
@@ -1912,7 +1914,7 @@ function mount(els, opts) {
   }
   window.addEventListener("resize", () => { if (els.canvas.offsetParent) draw(); });
   return { set, get, decorate, select, redraw: draw, redrawPalette: drawPalette, undo, redo, autoLayout, setEdgeStyle, setFlowDir, setWrap,
-    zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomReset: () => setZoom(1), zoomFit: fitZoom, getZoom: () => zoom };
+    zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomReset: () => setZoom(1), zoomFit: () => fitZoom(false), zoomOpen: () => fitZoom(true), getZoom: () => zoom };
 }
 
 const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,

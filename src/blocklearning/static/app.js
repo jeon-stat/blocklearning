@@ -552,6 +552,14 @@ async function renderLabelJobs() {                      // 웹: 데이터 준비
   try { items = await DLStore.labels.list(); } catch (e) { /* 보관함을 못 열면 빈 목록 */ }
   const kind = { series_folder: "시계열", image_folder: "이미지", table: "표", audio_folder: "소리" };
   const schema = { class: "클래스", number: "숫자", segments: "구간", boxes: "도형" };
+  const sub = st.sub && !st.autoTask ? st.sub : null;          // 과제를 골랐으면 그 과제에 맞는 작업만 (데이터 종류·정답 종류)
+  if (sub) {
+    const wantKind = { timeseries: "series_folder", tabular: "table", image: "image_folder", audio: "audio_folder" }[sub.input];
+    const wantSchema = { classification: "class", regression: "number", detection: "boxes", segmentation: "segments" }[sub.task];
+    const all = items.length;
+    items = items.filter((p) => (p.meta || {}).kind === wantKind && (p.meta || {}).schema === wantSchema);
+    if (all && !items.length) return void ($("label-jobs").innerHTML = `<p class="muted">${esc(sub.name)}에 맞는 작업이 없습니다</p>`);
+  }
   $("label-jobs").innerHTML = items.length ? items.map((p) => {
     const m = p.meta || {}, ok = m.schema === "class" || m.schema === "number" || (m.schema === "boxes" && m.kind === "image_folder");
     return `<div class="label-job"><div><b>${esc(p.name)}</b><span class="muted">${esc(`${kind[m.kind] || ""} · ${schema[m.schema] || ""} 정답 · ${m.labeled || 0}/${m.total || 0}개`)}</span></div>` +
@@ -725,7 +733,7 @@ function onData(s) {
   renderRoleBox(s);
   if (det) cards.push(["상자", `${s.detection.n_boxes}개`], ["격자", `${s.detection.grid}×${s.detection.grid}칸`]);
   if (s.dropped_rows) cards.push(["정답이 비어 뺀 행", s.dropped_rows]);
-  if (s.filled_cells) cards.push(["빈 칸을 채운 칸", s.filled_cells]);
+  if (s.filled_cells) cards.push(["빈 칸을 채운 칸", `<span class="fill">${s.filled_cells}</span>`]);   // 미리보기의 채운 칸과 같은 색
   if (fc && fc.calendar.length) cards.push(["함께 보는 값", fc.calendar.some((c) => c.startsWith("시각")) ? "요일 · 시각" : "요일"]);
   else if (s.channels > 1 && !s.audio) cards.push(["채널", (s.channel_names || []).length ? s.channel_names.map(esc).join(" · ") : `${s.channels}개`]);
   if (multi) for (const t of s.targets) cards.push([`정답 '${esc(t.name)}'`, t.kind === "class" ? `${t.classes.length}클래스`
@@ -748,7 +756,7 @@ function onData(s) {
     ? s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${svgImage(p.values, s.image[0], s.image[1], Math.max(3, Math.round(84 / s.image[1])))}</div>`).join("")
     : tab
     ? `<table class="tab"><tr>${colNames(s).map((f) => `<th>${esc(f)}</th>`).join("")}<th class="lab">정답</th></tr>` +
-      s.preview.map((p) => `<tr>${cells(p.values, s).map((v) => `<td>${typeof v === "number" ? fmt(v) : esc(v)}</td>`).join("")}<td class="lab">${esc(p.label)}</td></tr>`).join("") + `</table>`
+      s.preview.map((p) => `<tr>${cells(p.values, s).map((v, j) => `<td${(p.filled || []).includes(j) ? ' class="fill"' : ""}>${typeof v === "number" ? fmt(v) : esc(v)}</td>`).join("")}<td class="lab">${esc(p.label)}</td></tr>`).join("") + `</table>`
     : fc
     ? s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${svgSeries([{ v: p.values, color: FC_COLORS.hist },
       { v: p.future, x0: p.values.length, color: FC_COLORS.y, width: 1.8 }], 240, 60, p.values.length)}</div>`).join("") +
@@ -980,7 +988,7 @@ function setGraph(g) {
 function fitSoon() {
   st.fitPending = true;
   if (!st.ed || $("step-model").hidden || !$("canvas").clientWidth) return;
-  requestAnimationFrame(() => { if (st.fitPending && st.ed) { st.ed.zoomFit(); st.fitPending = false; } });
+  requestAnimationFrame(() => { if (st.fitPending && st.ed) { st.ed.zoomOpen(); st.fitPending = false; } });
 }
 function scheduleCheck() {
   st.checkSeq++;                                         // 바뀌기 전 그래프의 검사 결과가 늦게 와도 그리지 않음
@@ -1584,6 +1592,8 @@ function valuePic(v, b, w = 600) {                     // 층 하나의 값 그�
     return `<div class="chans">${v.slice(0, n).map((ch) => svgImage(ch, h, ww, cell)).join("")}</div>` +
       (v.length > n ? `<div class="shape">… 채널 ${v.length - n}개 더</div>` : "");
   }
+  if (Array.isArray(v[0]) && isAudio())                   // 소리: (채널, 시간)을 스펙트로그램처럼 색 지도로 (선 32개보다 읽기 쉬움)
+    return specPic(v.flat(), v.length, v[0].length, "100%", Math.min(160, Math.max(48, v.length * 4)));
   if (Array.isArray(v[0])) return svgStrips(v, w);
   if (b.type === "output" && (st.summary.task === "forecast" || st.summary.task === "anomaly") && v.length > 1) return svgLine(v, w, 60);
   if (b.type === "output" && st.summary.task === "classification") {
@@ -2172,7 +2182,7 @@ function flowHtml(a, opts = {}) {
       `<div class="fs" data-k="input"><div class="name">스펙트로그램</div>${specPic(a.input, au.n_mels, au.frames, "100%", 160, { key: a.audio && a.audio.key, axes: true })}</div>`
     : `<div class="fs" data-k="input"><div class="name">입력</div>${inputPic(a.input)}</div>`;
   if (au && a.saliency && a.saliency.length)                // 소리: 회색 스펙트로그램 위에 빨강 (칸마다)
-    html += `<div class="fs sal" data-k="sal"><div class="name">어디를 봤나</div>${specPic(a.input, au.n_mels, au.frames, "100%", 160, { tone: "gray", sal: a.saliency, axes: true })}</div>`;
+    html += `<div class="fs sal" data-k="sal"><div class="name">어디를 봤나 <span class="sal-key"><i></i>예측을 크게 바꾸는 곳</span></div>${specPic(a.input, au.n_mels, au.frames, "100%", 160, { tone: "gray", sal: a.saliency, axes: true })}</div>`;
   else if (a.saliency && a.saliency.length) {                  // 어디를 봤나: 입력의 어느 값이 예측을 크게 바꾸는가 (빨갈수록)
     const L = st.summary.length, C = st.summary.channels || 1;
     html += `<div class="fs sal" data-k="sal"><div class="name">어디를 봤나</div>${attnOverlay(a.saliency, im || C < 2 ? a.input : a.input.slice(0, L))}</div>`;

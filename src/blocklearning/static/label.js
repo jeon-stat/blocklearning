@@ -293,11 +293,14 @@ async function addAudio(src, mode, secs, onStep) {       // 파일마다 자르�
   };
   for (let i = 0; i < src.items.length; i++) {
     const it = src.items[i];
+    const orig = mode === "whole" ? null : (it.sub ? it.sub + "/" : "") + it.stem;     // 자른 토막: 원본도 함께 (크게 보기에서 자리 옮기기)
     DLAudio.ranges(it.pcm, RATE, mode, secs).forEach(([s, e], k) => {
       const pcm = DLAudio.b64(DLAudio.take(it.pcm, s, e - s));
-      batch.push({ name: (it.sub ? it.sub + "/" : "") + (mode === "whole" ? it.stem : `${it.stem}_${String(k + 1).padStart(3, "0")}`) + ".wav",
-        rate: RATE, pcm, label: src.labels ? it.sub : null });
-      size += pcm.length;
+      const c = { name: (it.sub ? it.sub + "/" : "") + (mode === "whole" ? it.stem : `${it.stem}_${String(k + 1).padStart(3, "0")}`) + ".wav",
+        rate: RATE, pcm, label: src.labels ? it.sub : null };
+      if (orig) Object.assign(c, { orig, start: s }, k ? {} : { orig_pcm: DLAudio.b64(it.pcm), orig_rate: RATE });
+      batch.push(c);
+      size += pcm.length + (orig && !k ? c.orig_pcm.length : 0);
     });
     if (size > 3e6) await flush();
     onStep(i + 1, src.items.length);
@@ -466,8 +469,7 @@ function setState(st) {
   $("lab-classes").hidden = st.schema === "number";
   $("lab-classes").innerHTML = st.classes.map((k, i) => `<button class="lab-chip" data-i="${i}" style="--c:${colorOf(k.name)}" title="단축키 ${i + 1}">` +
     `<span class="key">${i + 1}</span>${esc(k.name)} <span class="n">${k.count}</span></button>`).join("") +
-    (st.classes.length < 9 ? `<button id="lab-class-add" class="lab-chip add">+ 클래스</button>` : "") +
-    `<span class="muted lab-class-help">클래스를 두 번 누르면 이름 바꾸기</span>`;
+    (st.classes.length < 9 ? `<button id="lab-class-add" class="lab-chip add">+ 클래스</button>` : "");
   const keep = $("lab-f-label").value;
   $("lab-f-label").innerHTML = `<option value="all">전부</option><option value="none">정답 없음</option><option value="any">정답 있음</option>` +
     st.classes.map((k) => `<option value="cls:${esc(k.name)}">${esc(k.name)}</option>`).join("");
@@ -622,20 +624,13 @@ function boxOverlay() {                                  // 그림 위 도형 (0
   return s;
 }
 function brushColor() { const k = S.state.classes[S.brush == null ? 0 : S.brush]; return k ? colorOf(k.name) : "#1f5fd1"; }
-const TOOL_HELP = {
-  box: "끌어서 상자 그리기",
-  poly: "눌러 꼭짓점 찍기 → 첫 점을 누르거나 Enter·두 번 누르기로 닫기 · Backspace 마지막 점 지우기 · Esc 그리기 취소",
-  pt: "눌러서 점 찍기",
-  circle: "가운데를 누르고 바깥으로 끌어 원 그리기 · 고른 원은 테두리 ●를 끌어 반지름 바꾸기",
-};
 function shapeTools() {
   const t = S.tool || "box";
   return `<div class="shape-tools" role="toolbar" aria-label="도형 도구">` +
     [["box", "상자", "B", '<rect x="4" y="6" width="16" height="12" rx="1.5"/>'], ["poly", "다각형", "P", '<path d="M12 3l8 6-3 11H7L4 9z"/>'],
       ["circle", "원", "R", '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>'],
       ["pt", "점", "O", '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/>']]
-      .map(([id, name, key, d]) => `<button data-tool="${id}" class="tool${t === id ? " on" : ""}" title="${name} (${key})"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${d}</svg>${name}<kbd>${key}</kbd></button>`).join("") +
-    `<span class="tool-help">${esc(TOOL_HELP[t])}</span></div>`;
+      .map(([id, name, key, d]) => `<button data-tool="${id}" class="tool${t === id ? " on" : ""}" title="${name} (${key})"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${d}</svg>${name}<kbd>${key}</kbd></button>`).join("") + `</div>`;
 }
 const imgSrc = (name) => (WEB ? `data-lname="${esc(name)}"` : `src="/api/label/file?name=${encodeURIComponent(name)}"`);
 function fillImages() {                                  // 웹: 그림 원본을 브라우저 안에서 읽어 넣음
@@ -644,21 +639,38 @@ function fillImages() {                                  // 웹: 그림 원본�
     window.DLS_WEB.labelFileUrl(im.dataset.lname).then((u) => { im.src = u; }).catch(() => {});
   });
 }
+// 자른 토막: 원본 파형 위에 이 토막의 자리 (창). 원본을 누르면 그 자리를 가운데로, ◀ ▶는 0.1초씩 옮겨 다시 자름
+const secTxt = (n, r) => (n / r).toFixed(2) + "초";
+function cutView(d) {
+  const c = d.cut;
+  if (!c) return "";
+  const L = Math.max(1, c.total), left = (100 * Math.max(0, c.start)) / L, w = (100 * Math.min(c.len, L)) / L;
+  return `<div class="lab-cut"><div class="lab-cut-head"><span class="muted">원본 ${secTxt(c.total, c.rate)} 중 ${secTxt(c.start, c.rate)}부터</span>` +
+    `<button data-cut="-0.1">◀ 0.1초</button><button data-cut="0.1">0.1초 ▶</button></div>` +
+    `<div class="lab-cut-map" id="lab-cut-map"><img src="${DLAudio.waveURL(c.env, 36, "#6b6b66")}" alt=""><i style="left:${left.toFixed(2)}%;width:${w.toFixed(2)}%"></i></div></div>`;
+}
+async function moveCut(d, start) {
+  try {
+    await L("move_clip", { name: d.name, start: Math.round(start) });
+    DLAudio.clear(clipKey(d.name));
+    await loadItems();
+    await loadDetailKeepView(d.name);
+  } catch (err) { showError(err); }
+}
 function bigView() {                                     // 데이터 종류마다 크게 보기
   const d = S.detail;
   if (d.audio) {                                          // 소리: 파형(정답 색) + 스펙트로그램 (누른 곳부터 재생, 빨간 세로선이 함께 지나감)
     const key = clipKey(d.name);
-    return `<div class="lab-wave">${sndBtn(key)}${wavePic(d.env, 46, key, d.label ? colorOf(d.label) : "#334155")}</div>` + specAxes(d, 140, key);
+    return `<div class="lab-wave">${sndBtn(key)}${wavePic(d.env, 46, key, d.label ? colorOf(d.label) : "#334155")}</div>` + specAxes(d, 140, key) + cutView(d);
   }
   if (d.image && isBox()) return shapeTools() + `<div class="lab-boxwrap tool-${S.tool || "box"}"><img class="lab-boximg${(d.width || 0) < 256 ? " px" : ""}" ${imgSrc(d.name)} alt="${esc(d.name)}" draggable="false">` +
     `<svg id="lab-boxsvg" viewBox="0 0 1000 1000" preserveAspectRatio="none">${boxOverlay()}</svg></div>` +
-    `<div class="muted lab-help">도형을 누르면 고름 → 끌어 옮기기 · 상자는 오른쪽 아래 □로 크기 · 원은 테두리 ●로 반지름 · 다각형은 꼭짓점을 끌고, 변 가운데 ◦를 끌면 꼭짓점 추가, Alt+꼭짓점 누르면 지우기 · 숫자키 클래스 · Delete 지우기 · C 이전 그림 도형 복사 · ${d.width}×${d.height}</div>`;
+    `<div class="muted">${d.width}×${d.height} 픽셀</div>`;
   if (d.image) return `<img class="lab-bigimg${(d.width || 0) < 256 ? " px" : ""}" ${imgSrc(d.name)} alt="${esc(d.name)}">` +
     `<div class="muted">${d.width}×${d.height} 픽셀</div>`;
   if (d.row) return `<div class="kv lab-row">` + Object.entries(d.row).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join("") +
     `</div><div class="muted">원본 ${d.line}행</div>`;
-  return bigChart() + (isSeg() ? `<div class="muted lab-help">끌어서 구간 칠하기 (붓 = 숫자키 1–9, 0 = 지우개) · Shift+끌기 이동 · 휠 확대 · 두 번 눌러 원래 크기</div>`
-    : `<div class="muted lab-help">휠로 확대 · 끌어서 이동 · 두 번 눌러 원래 크기</div>`);
+  return bigChart();
 }
 const CH_COLORS = ["#1f5fd1", "#0ea5e9", "#f97316", "#10b981", "#e11d48", "#a855f7", "#64748b", "#ca8a04"];
 function bigChart() {                                     // 크게 보기: 열이 여럿이면 위아래로 (가로축·확대·칠하기는 함께)
@@ -729,6 +741,13 @@ function renderDetail() {
   if ($("lab-d-del")) $("lab-d-del").onclick = async () => {        // 작업에서만 뺌 (Ctrl+Z로 되살림, 확인 창 없음)
     try { await after(await L("remove", { names: [d.name] }), true); } catch (err) { showError(err); }
   };
+  if (d.cut) {
+    $("lab-detail").querySelectorAll("[data-cut]").forEach((b) => (b.onclick = () => moveCut(d, d.cut.start + Number(b.dataset.cut) * d.cut.rate)));
+    $("lab-cut-map").onclick = (e) => {
+      const r = $("lab-cut-map").getBoundingClientRect();
+      moveCut(d, ((e.clientX - r.left) / r.width) * d.cut.total - d.cut.len / 2);
+    };
+  }
   if ($("lab-res-mine")) $("lab-res-mine").onclick = () => resolveConflict(d.name, "mine");
   if ($("lab-res-theirs")) $("lab-res-theirs").onclick = () => resolveConflict(d.name, "theirs");
   $("lab-detail").querySelectorAll("[data-brush]").forEach((b) => (b.onclick = () => {

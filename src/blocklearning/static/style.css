@@ -293,10 +293,8 @@ table.cm td.diag { background: var(--ok-bg); color: var(--ok); font-weight: 600;
 .lab-chip .n { color: var(--muted); font-size: 12px; }
 .lab-chip.on { background: var(--c); color: #fff; } .lab-chip.on .key { color: #fff; }
 .lab-chip.add { border-style: dashed; border-left-width: 1px; color: var(--muted); }
-.lab-class-help { font-size: 12px; }
 .lab-layout { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 12px; align-items: start; }
 .lab-filters label { display: flex; align-items: center; gap: 4px; font-size: 13px; }
-.lab-help { font-size: 12px; margin: 4px 0 8px; }
 .lab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
 .lab-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--card); cursor: pointer; user-select: none; }
 .lab-card:hover { border-color: #b8bfca; }
@@ -672,7 +670,6 @@ body.lab .files button, body.lab .btn-link { white-space: nowrap; }
 .shape-tools .tool { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; font-size: 13.5px; }
 .shape-tools .tool.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-ink); box-shadow: none; }
 .shape-tools kbd { font: 600 10.5px/1 var(--font); color: var(--muted); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 4px; background: #fff; }
-.tool-help { font-size: 12px; color: var(--muted); flex: 1 1 220px; line-height: 1.4; }
 .lab-boxwrap #lab-boxsvg { cursor: crosshair; }
 #lab-boxsvg [data-i] { cursor: move; }
 #lab-boxsvg .shape-vertex { fill: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
@@ -973,7 +970,8 @@ a { color: var(--ink); text-decoration-color: var(--line-2); text-underline-offs
 .num, .card .v, .pvalue > b, table td, .pbar .pp, #zoom-reset, .proj-status, .pt { font-variant-numeric: tabular-nums; }
 .card .v, .pvalue > b, .pbar .pp, table.tab td, table.cm td { font-family: var(--mono); }
 .card .k, .ps-label, .nav-label, .pcat, table.tab th, table.cm th { font-family: var(--mono); letter-spacing: .02em; }
-.card .k, .ps-label, .nav-label { text-transform: uppercase; font-size: 11px; color: var(--muted); }
+.card .k { font-size: 11.5px; color: var(--muted); }
+.ps-label, .nav-label { text-transform: uppercase; font-size: 11px; color: var(--muted); }
 
 /* 단추·입력 */
 button { min-height: 34px; border: 1px solid var(--line-2); background: var(--card); color: var(--ink); box-shadow: none; font-weight: 500; transition: background .1s; }
@@ -1100,3 +1098,15 @@ body.lab > .top { background: var(--card); border-bottom: 1px solid var(--ink); 
 .next .back.primary, #predict-inputs button.primary { background: var(--card); border-color: var(--ink); font-weight: 600; }
 .next .back.primary:hover:not(:disabled), #predict-inputs button.primary:hover:not(:disabled) { background: #e6e6e2; }
 button.rec.on { background: var(--bad); border-color: var(--ink); color: #fff; }
+.fill, #data-preview td.fill { background: var(--warn-bg); color: var(--warn); font-style: italic; }   /* 평균으로 채운 빈 칸 */
+.card .v .fill { padding: 0 4px; }
+.sal-key { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.sal-key i { width: 28px; height: 8px; background: linear-gradient(90deg, #cbd5e1, rgb(239, 68, 68)); }   /* 범례: 회색(덜) → 빨강(크게) */
+/* 데이터 준비: 자른 토막의 자리 (원본 위의 창) */
+.lab-cut { margin: 8px 0; }
+.lab-cut-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.lab-cut-head .muted { flex: 1; font-size: 12.5px; }
+.lab-cut-head button { min-height: 28px; padding: 2px 10px; font-size: 12.5px; }
+.lab-cut-map { position: relative; height: 36px; border: 1px solid var(--line); cursor: pointer; background: #fff; }
+.lab-cut-map img { display: block; width: 100%; height: 100%; }
+.lab-cut-map i { position: absolute; top: -1px; bottom: -1px; border: 2px solid var(--sig); background: rgba(255, 90, 31, .12); pointer-events: none; }

@@ -298,6 +298,9 @@ class Studio:
         if op == "add_audio":                              # 소리 작업: 바꾼 토막·녹음 넣기
             r = p.add_clips(b.get("clips"))                # 먼저 넣고 상태를 (dict 인자 순서 주의)
             return dict(p.state(), **r)
+        if op == "move_clip":                              # 소리 작업: 자른 토막을 원본 안에서 옮김
+            r = p.move_clip(str(b.get("name", "")), b.get("start"))
+            return dict(p.state(), **r)
         if op == "remove":
             n = p.remove_samples(list(b.get("names") or []))
             return dict(p.state(), changed=n)

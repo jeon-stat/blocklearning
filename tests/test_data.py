@@ -72,6 +72,14 @@ def test_empty_cells_filled_and_empty_label_rows_dropped(tmp_path):
     assert abs(fill - np.mean([v for i, v in enumerate(col) if i not in (4, 7)])) < 1e-4   # 정답이 빈 행은 평균에서도 뺌
     raw = d.raw(np.concatenate([d.X_train, d.X_test]))
     assert np.isclose(raw[:, 1], fill, atol=1e-4).any()
+    # 미리보기·화면 표시용: 행마다 채운 원래 열 번호 (숫자 열 = 평균과 같음, 글자 열 = 0/1 칸이 모두 0)
+    from blocklearning.data import filled_cols
+    found = sum(len(filled_cols([round(float(v), 5) for v in r], d.source["inputs"])) for r in raw)
+    assert found == 3
+    spec = [{"kind": "num", "fill": 29.69912}, {"kind": "cat", "cats": ["a", "b"]}, {"kind": "num", "fill": 1.0}]
+    assert filled_cols([29.69912, 0, 0, 2.0], spec) == [0, 1] and filled_cols([29.7, 1, 0, 1.0], spec) == [2]
+    for p in s["preview"]:
+        assert p.get("filled", []) == filled_cols(p["values"], d.source["inputs"])
     rows = _rows()
     for r in rows:
         r[8] = ""
