@@ -2445,7 +2445,7 @@ window.DLS_LOADED = (async () => {
   if (!WEB) localSetup();
   drawCurve([], "accuracy");
   if (!st.catalog.length) {                                  // 첫 로딩: 빈 화면 대신 무엇을 기다리는지
-    $("families").innerHTML = `<p class="muted loading">과제 목록을 불러오는 중…${WEB ? " 처음엔 10~20초" : ""}</p>`;
+    $("families").innerHTML = `<p class="muted loading">준비 중…</p>`;
   }
   try {
     const s = await api("/api/state");

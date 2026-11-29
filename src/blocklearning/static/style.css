@@ -1187,3 +1187,5 @@ table.cm tr:first-child th:first-child { white-space: nowrap; }   /* 정답↓ �
   body.lab > main { padding: 8px; }
 }
 @media (max-width: 900px) { .lab-layout { grid-template-columns: 1fr; } }   /* 데이터 준비: 카드 격자 아래에 크게 보기 */
+body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자리표시에 이미 '준비 중…'이 있으면 겹쳐 띄우지 않음 */
+@media (max-width: 1000px) { .web-boot { top: auto; bottom: 16px; left: 50%; transform: translateX(-50%); } }   /* 좁은 화면: 위쪽 막대를 가리지 않게 아래에 */

@@ -22,7 +22,7 @@
     const w = document.createElement("section");
     w.id = "boot-wait";
     w.className = "panel";
-    w.innerHTML = '<p class="muted loading">BlockLearning을 여는 중… 처음 열 때는 계산 프로그램(Pyodide·TensorFlow.js)을 받느라 10~20초 걸립니다.</p>';
+    w.innerHTML = '<p class="muted loading">준비 중…</p>';
     document.querySelector("main").prepend(w);
   }
   const load = (src, integrity) => new Promise((ok, no) => {
