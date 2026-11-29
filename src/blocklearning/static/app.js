@@ -50,10 +50,10 @@ function svgImage(vals, H, W, cell = 6) {
 }
 
 // 객체 탐지 그림: 흑백 그림 위에 정답(점선)·모델이 찾은 상자(실선, 점수) — 상자는 [클래스 번호, (점수,) x, y, w, h] 0–1 비율
-const DET_COLORS = ["#e11d48", "#2563eb", "#16a34a", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d"];
+const DET_COLORS = ["#e11d48", "#2563eb", "#16a34a", "#d97706", "#2f5aa8", "#0891b2", "#db2777", "#65a30d"];
 const TASK_NAME = { generation: "생성", multi: "여러 정답", classification: "분류", regression: "회귀", detection: "객체 탐지", forecast: "시계열 예측", anomaly: "이상 탐지",
   segmentation: "구간 분할" };
-const SEG_COLORS = ["#94a3b8", "#4f46e5", "#14b8a6", "#f97316", "#e11d48", "#a855f7", "#22c55e", "#eab308", "#0ea5e9", "#78716c"];
+const SEG_COLORS = ["#94a3b8", "#2f5aa8", "#14b8a6", "#f97316", "#e11d48", "#a855f7", "#22c55e", "#eab308", "#0ea5e9", "#78716c"];
 function segStrip(states, w = 240, h = 9) {              // 시점마다 상태 → 색 띠 (같은 상태가 이어지면 한 칸)
   const L = states.length;
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="seg-strip">`;
@@ -88,7 +88,7 @@ function svgSeries(series, w = 300, h = 90, cut = null, bands = null, bandMax = 
   }
   return s + `</svg>`;
 }
-const FC_COLORS = { hist: "#64748b", y: "#0f172a", pred: "#4f46e5", naive: "#f97316" };
+const FC_COLORS = { hist: "#64748b", y: "#0f172a", pred: "#2f5aa8", naive: "#f97316" };
 function grayURL(vals, H, W) {                          // 펼친 값(흑백·컬러) → PNG 주소 (칸마다 rect보다 훨씬 가벼움)
   const px = pixelRGB(vals, H, W);
   const c = document.createElement("canvas");
@@ -265,10 +265,10 @@ function pathOf(vals, x0, y0, w, h) {
   if (hi - lo < 1e-12) { lo -= 1; hi += 1; }
   return vals.map((v, i) => `${(x0 + (i / Math.max(1, vals.length - 1)) * w).toFixed(1)},${(y0 + h - ((v - lo) / (hi - lo)) * h).toFixed(1)}`).join(" ");
 }
-function svgLine(vals, w = 240, h = 50, color = "#4f46e5") {
+function svgLine(vals, w = 240, h = 50, color = "#2f5aa8") {
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><polyline fill="none" stroke="${color}" stroke-width="1.3" points="${pathOf(vals, 2, 2, w - 4, h - 4)}"/></svg>`;
 }
-const CH_COLORS = ["#4f46e5", "#64748b", "#d97706", "#db2777", "#2563eb", "#65a30d"];
+const CH_COLORS = ["#2f5aa8", "#64748b", "#d97706", "#db2777", "#0d9488", "#65a30d"];
 function svgChannels(vals, C, w = 240, h = 50) {           // 여러 채널 (채널이 먼저 이어 붙은 값): 채널마다 한 줄씩 위아래로, 저마다 눈금
   if (!C || C < 2) return svgLine(vals, w, h);
   const L = vals.length / C, hh = Math.max(18, Math.round(h / C * 1.2));
@@ -304,7 +304,7 @@ function svgScatter(y, pred, w = 300, h = 260) {       // 회귀: 가로 = 실�
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="scatter">` +
     `<rect x="${L}" y="${T}" width="${w - L - R}" height="${h - B - T}" fill="#fbfbfc" stroke="#e3e6eb"/>` +
     `<line x1="${px(lo)}" y1="${py(lo)}" x2="${px(hi)}" y2="${py(hi)}" stroke="#9aa3af" stroke-dasharray="4 3"/>`;
-  y.forEach((v, i) => (s += `<circle cx="${px(v).toFixed(1)}" cy="${py(pred[i]).toFixed(1)}" r="2.6" fill="#4f46e5" fill-opacity=".55"/>`));
+  y.forEach((v, i) => (s += `<circle cx="${px(v).toFixed(1)}" cy="${py(pred[i]).toFixed(1)}" r="2.6" fill="#2f5aa8" fill-opacity=".55"/>`));
   s += `<text x="${L}" y="${h - 18}" font-size="11" fill="#6b7280">${f(lo)}</text><text x="${w - R}" y="${h - 18}" font-size="11" text-anchor="end" fill="#6b7280">${f(hi)}</text>` +
     `<text x="${(L + w) / 2}" y="${h - 4}" font-size="12" text-anchor="middle" fill="#1d2330">실제 값</text>` +
     `<text x="12" y="${(h - B) / 2}" font-size="12" text-anchor="middle" fill="#1d2330" transform="rotate(-90 12 ${(h - B) / 2})">예측 값</text>`;
@@ -1156,7 +1156,7 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
   let s = "";
   for (const f of [0, 0.5, 1]) {
     s += `<line x1="${L}" y1="${yv(f)}" x2="${L + pw}" y2="${yv(f)}" stroke="#e3e6eb"/>` +
-      `<text x="${L - 6}" y="${yv(f) + 4}" font-size="11" text-anchor="end" fill="#4f46e5">${acc ? f * 100 + "%" : recon ? Number((f * mmax).toPrecision(2)) : f}</text>`;
+      `<text x="${L - 6}" y="${yv(f) + 4}" font-size="11" text-anchor="end" fill="#2f5aa8">${acc ? f * 100 + "%" : recon ? Number((f * mmax).toPrecision(2)) : f}</text>`;
   }
   const lmax = Math.max(0, ...loss, ...(hasVal ? vloss.filter((v) => v !== undefined && v !== null) : [])) || 1;
   s += `<text x="${L + pw + 6}" y="${yv(1) + 4}" font-size="11" fill="#f97316">${Number(lmax.toPrecision(2))}</text>` +
@@ -1172,14 +1172,14 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
       if (bi >= 0) s += `<line x1="${xs(bi)}" y1="${T}" x2="${xs(bi)}" y2="${T + ph}" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="3 3"/>`;
     }
     s += `<polyline fill="none" stroke="#f97316" stroke-width="2" points="${lp.join(" ")}"/>` +
-      `<polyline fill="none" stroke="#4f46e5" stroke-width="2" points="${mp.join(" ")}"/>`;
+      `<polyline fill="none" stroke="#2f5aa8" stroke-width="2" points="${mp.join(" ")}"/>`;
     if (n < 3) s += lp.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3.5" fill="#f97316"/>`).join("") +   // 점이 적으면 선이 안 보임
-      mp.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3.5" fill="#4f46e5"/>`).join("");
+      mp.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3.5" fill="#2f5aa8"/>`).join("");
     s += n === 1 ? `<text x="${L + pw / 2}" y="${H - 8}" font-size="11" text-anchor="middle" fill="#6b7280">epoch 1</text>`
       : `<text x="${L}" y="${H - 8}" font-size="11" fill="#6b7280">epoch 1</text>` +
         `<text x="${L + pw}" y="${H - 8}" font-size="11" text-anchor="end" fill="#6b7280">${n}</text>`;
   }
-  const legend = [[`시험 ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : metricName === "mean" ? "평균" : "R²"}`, "#4f46e5", ""],
+  const legend = [[`시험 ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : metricName === "mean" ? "평균" : "R²"}`, "#2f5aa8", ""],
     ["loss", "#f97316", ""]];
   if (hasVal) legend.push(["검증 loss", "#f97316", "4 3"], ["가장 좋았던 epoch", "#16a34a", "v"]);
   let lx = L;
@@ -1486,10 +1486,10 @@ function renderAeResult(r) {
         : tab
         ? `<table class="attn-cols">${p.err.map((e, j) => `<tr><td>${esc(feats[j] || "열 " + (j + 1))}</td><td>${m(p.x[j])} → ${m(p.recon[j])}</td>` +
           `<td><span style="width:${Math.max(1, Math.round(Math.min(1, e / emax) * 120))}px;background:#ef4444"></span></td></tr>`).join("")}</table>`
-        : svgSeries([{ v: p.x, color: "#0f172a" }, { v: p.recon, color: "#4f46e5", dash: "4 2" }], 300, 90, null, p.err, emax);
+        : svgSeries([{ v: p.x, color: "#0f172a" }, { v: p.recon, color: "#2f5aa8", dash: "4 2" }], 300, 90, null, p.err, emax);
       return `<div class="fc-card ${p.label === 1 ? "ab" : ""}">${pic}<div class="muted">${esc(tag)}</div></div>`;
     }).join("")}</div>` +
-    (dist ? "" : `<p class="muted fc-legend">${im ? "왼쪽: 입력 · 오른쪽: 되살린 그림" : tab ? "열마다: 입력 → 되살린 값, 빨간 막대 = 그 열의 차이 (이상한 열)" : `<span style="color:#0f172a">━</span> 입력 · <span style="color:#4f46e5">┅</span> 되살린 값 · 빨간 배경 = 차이가 큰 곳`}</p>`);
+    (dist ? "" : `<p class="muted fc-legend">${im ? "왼쪽: 입력 · 오른쪽: 되살린 그림" : tab ? "열마다: 입력 → 되살린 값, 빨간 막대 = 그 열의 차이 (이상한 열)" : `<span style="color:#0f172a">━</span> 입력 · <span style="color:#2f5aa8">┅</span> 되살린 값 · 빨간 배경 = 차이가 큰 곳`}</p>`);
   const draw = () => {
     const th = st.aeTh, c = aeCounts(r, th);
     $("ae-th-v").textContent = m(th);
@@ -1588,7 +1588,7 @@ function valuePic(v, b, w = 600) {                     // 층 하나의 값 그�
   if (b.type === "output" && (st.summary.task === "forecast" || st.summary.task === "anomaly") && v.length > 1) return svgLine(v, w, 60);
   if (b.type === "output" && st.summary.task === "classification") {
     const m = Math.max(...v), ex = v.map((x) => Math.exp(x - m)), sum = ex.reduce((x, y) => x + y, 0);
-    return svgBars(ex.map((x) => x / sum), Math.max(120, v.length * 60), 60, st.summary.classes, "#4f46e5");
+    return svgBars(ex.map((x) => x / sum), Math.max(120, v.length * 60), 60, st.summary.classes, "#2f5aa8");
   }
   return svgBars(v, Math.min(w, v.length * 14 + 10));
 }

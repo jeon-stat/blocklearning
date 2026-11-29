@@ -231,86 +231,10 @@ async function exportFile() {
 // ------------------------------------------------------------ 첫 화면 "내 프로젝트"
 const svgI = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
-  blocks: svgI('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="8.5" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v2h11v-2M12 12v2"/>'),
-  chip: svgI('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),
-  chart: svgI('<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>'),
-  code: svgI('<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>'),
   folder: svgI('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   pen: svgI('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   trash: svgI('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
 };
-// 첫 화면 그림: 데이터 → 이어 붙인 블록(모델) → 결과. 점이 흘러감 (움직임을 줄이는 설정이면 멈춤)
-const HERO_ART = `<svg viewBox="0 0 360 260" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="ha-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef2ff"/><stop offset="1" stop-color="#f5f3ff"/></linearGradient>
-    <linearGradient id="ha-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
-    <pattern id="ha-dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="#c7d2fe" opacity=".55"/></pattern>
-    <filter id="ha-sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#312e81" flood-opacity=".10"/></filter>
-    <path id="ha-flow" d="M98 130 C118 130 118 58 140 58 L180 58 L180 202 L220 202 C236 202 236 130 252 130"/>
-  </defs>
-  <rect width="360" height="260" rx="18" fill="url(#ha-bg)"/>
-  <rect width="360" height="260" rx="18" fill="url(#ha-dots)"/>
-
-  <!-- 이어 주는 선 -->
-  <path d="M98 130 C118 130 118 58 140 58" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-dasharray="4 5"/>
-  <path d="M220 202 C236 202 236 130 252 130" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-dasharray="4 5"/>
-
-  <!-- 데이터: 그림 조각 + 신호 -->
-  <g filter="url(#ha-sh)">
-    <rect x="18" y="66" width="80" height="128" rx="14" fill="#fff"/>
-  </g>
-  <g transform="translate(31 80)">
-    <rect width="11" height="11" rx="2" fill="#c7d2fe"/><rect x="13" width="11" height="11" rx="2" fill="#818cf8"/><rect x="26" width="11" height="11" rx="2" fill="#e0e7ff"/><rect x="39" width="11" height="11" rx="2" fill="#a5b4fc"/>
-    <rect y="13" width="11" height="11" rx="2" fill="#818cf8"/><rect x="13" y="13" width="11" height="11" rx="2" fill="#4f46e5"/><rect x="26" y="13" width="11" height="11" rx="2" fill="#a5b4fc"/><rect x="39" y="13" width="11" height="11" rx="2" fill="#e0e7ff"/>
-    <rect y="26" width="11" height="11" rx="2" fill="#e0e7ff"/><rect x="13" y="26" width="11" height="11" rx="2" fill="#a5b4fc"/><rect x="26" y="26" width="11" height="11" rx="2" fill="#6366f1"/><rect x="39" y="26" width="11" height="11" rx="2" fill="#c7d2fe"/>
-  </g>
-  <path d="M30 152 q6 -14 12 0 t12 0 t12 0 t12 -2" fill="none" stroke="#14b8a6" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M30 174 q6 -9 12 0 t12 0 t12 0 t12 0" fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
-
-  <!-- 흐르는 데이터 (블록 뒤로 지나감) -->
-  <g fill="#4f46e5">
-    <circle r="3.5" opacity=".9"><animateMotion dur="3.6s" repeatCount="indefinite" calcMode="linear"><mpath href="#ha-flow"/></animateMotion></circle>
-    <circle r="3" fill="#14b8a6" opacity=".9"><animateMotion dur="3.6s" begin="-1.2s" repeatCount="indefinite" calcMode="linear"><mpath href="#ha-flow"/></animateMotion></circle>
-    <circle r="3" fill="#f97316" opacity=".9"><animateMotion dur="3.6s" begin="-2.4s" repeatCount="indefinite" calcMode="linear"><mpath href="#ha-flow"/></animateMotion></circle>
-  </g>
-
-  <!-- 모델: 이어 붙인 블록 -->
-  <g filter="url(#ha-sh)">
-    <rect x="140" y="40" width="80" height="36" rx="10" fill="#fff"/>
-    <rect x="140" y="88" width="80" height="36" rx="10" fill="#fff"/>
-    <rect x="140" y="136" width="80" height="36" rx="10" fill="#fff"/>
-    <rect x="140" y="184" width="80" height="36" rx="10" fill="#fff"/>
-  </g>
-  <g>
-    <rect x="140" y="40" width="80" height="36" rx="10" fill="#ccfbf1" stroke="#14b8a6" stroke-width="1.5"/>
-    <rect x="140" y="88" width="80" height="36" rx="10" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/>
-    <rect x="140" y="136" width="80" height="36" rx="10" fill="#ede9fe" stroke="#8b5cf6" stroke-width="1.5"/>
-    <rect x="140" y="184" width="80" height="36" rx="10" fill="#ffedd5" stroke="#f97316" stroke-width="1.5"/>
-    <g fill="#fff" opacity=".9">
-      <rect x="152" y="52" width="40" height="5" rx="2.5"/><rect x="152" y="61" width="26" height="5" rx="2.5"/>
-      <rect x="152" y="100" width="34" height="5" rx="2.5"/><rect x="152" y="109" width="44" height="5" rx="2.5"/>
-      <rect x="152" y="148" width="44" height="5" rx="2.5"/><rect x="152" y="157" width="22" height="5" rx="2.5"/>
-      <rect x="152" y="196" width="30" height="5" rx="2.5"/><rect x="152" y="205" width="40" height="5" rx="2.5"/>
-    </g>
-    <g stroke-width="2" fill="#fff">
-      <circle cx="180" cy="82" r="4" stroke="#3b82f6"/><circle cx="180" cy="130" r="4" stroke="#8b5cf6"/><circle cx="180" cy="178" r="4" stroke="#f97316"/>
-    </g>
-  </g>
-
-  <!-- 결과: 다 됨 + 오르는 곡선 -->
-  <g filter="url(#ha-sh)">
-    <rect x="252" y="66" width="90" height="128" rx="14" fill="#fff"/>
-  </g>
-  <circle cx="297" cy="112" r="26" fill="none" stroke="#eef2ff" stroke-width="7"/>
-  <circle cx="297" cy="112" r="26" fill="none" stroke="url(#ha-ring)" stroke-width="7" stroke-linecap="round"
-          stroke-dasharray="163.4" stroke-dashoffset="18" transform="rotate(-90 297 112)">
-    <animate attributeName="stroke-dashoffset" values="163.4;18;18" keyTimes="0;.45;1" dur="5s" repeatCount="indefinite"/>
-  </circle>
-  <path d="M286 112 l7 7 l13 -14" fill="none" stroke="#4f46e5" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M266 178 C278 176 284 166 294 162 S314 152 328 150" fill="none" stroke="#4f46e5" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M266 178 C278 176 284 166 294 162 S314 152 328 150 L328 182 L266 182 Z" fill="#4f46e5" opacity=".08"/>
-
-</svg>`;
 function ensureHome() {
   if ($("step-home")) return;
   const sec = document.createElement("section");
@@ -319,25 +243,20 @@ function ensureHome() {
   sec.hidden = true;
   sec.innerHTML = `
     <div class="hero">
-      <div class="hero-text">
-        <div class="eyebrow">${PC() ? "내 컴퓨터에서 · PyTorch로 · 무료" : "설치 없이 · 브라우저 안에서 · 무료"}</div>
-        <h1>블록을 이어 붙여<br>딥러닝 모델을 만드세요</h1>
-        <p>데이터를 넣고, 블록으로 모델을 짜고, 바로 학습해 결과를 봅니다. 코드를 몰라도 되고, 데이터는 이 PC 밖으로 나가지 않습니다.</p>
-        <div class="hero-cta">
-          <button class="primary lg" id="home-new">＋ 새 프로젝트</button>
-          <button class="lg" id="home-video">▶ 사용 영상</button>
-          <button class="lg" id="home-guide">사용 설명서 ↗</button>
-        </div>
+      <h1>블록을 이어 붙여 딥러닝 모델을 만드세요</h1>
+      <p>데이터를 넣고, 블록으로 모델을 짜고, 바로 학습해 결과를 봅니다. 코드를 몰라도 되고, 데이터는 이 PC 밖으로 나가지 않습니다.</p>
+      <div class="hero-cta">
+        <button class="primary lg" id="home-new">＋ 새 프로젝트</button>
+        <button class="lg" id="home-video">▶ 사용 영상</button>
+        <button class="lg" id="home-guide">사용 설명서 ↗</button>
       </div>
-      <div class="hero-art" aria-hidden="true">${HERO_ART}</div>
     </div>
-    <div class="features">
-      <div class="feature"><span class="fi">${ICON.blocks}</span><b>블록으로 모델</b><span>CNN·RNN·ResNet을 끌어다 놓고 선으로 이어 만듭니다</span></div>
-      <div class="feature"><span class="fi">${ICON.chip}</span>${PC() ? "<b>내 GPU로 학습</b><span>PyTorch로 이 컴퓨터의 GPU(없으면 CPU)에서 학습합니다</span>"
-        : "<b>브라우저에서 학습</b><span>설치·서버 없이 이 브라우저 안에서 바로 학습합니다</span>"}</div>
-      <div class="feature"><span class="fi">${ICON.chart}</span><b>결과를 쉬운 말로</b><span>정확도·틀린 샘플·학습 기록을 보고 다음 할 일을 알려 줍니다</span></div>
-      <div class="feature"><span class="fi">${ICON.code}</span><b>PyTorch 코드로</b><span>만든 모델을 PyTorch·TensorFlow 코드와 가중치로 받습니다</span></div>
-    </div>
+    <ul class="features">
+      <li><b>블록으로 모델</b>CNN·RNN·ResNet을 끌어다 놓고 선으로 이어 만듭니다</li>
+      <li>${PC() ? "<b>내 GPU로 학습</b>PyTorch로 이 컴퓨터의 GPU(없으면 CPU)에서 학습합니다" : "<b>브라우저에서 학습</b>설치·서버 없이 이 브라우저 안에서 바로 학습합니다"}</li>
+      <li><b>결과를 쉬운 말로</b>정확도·틀린 샘플·학습 기록을 보고 다음 할 일을 알려 줍니다</li>
+      <li><b>PyTorch 코드로</b>만든 모델을 PyTorch·TensorFlow 코드와 가중치로 받습니다</li>
+    </ul>
     <div class="home-projects">
       <div class="sec-head">
         <h2>내 프로젝트</h2>
@@ -351,12 +270,6 @@ function ensureHome() {
     </div>
     <p class="muted use-note">교육·실험용 도구입니다. 학습 결과를 의료 진단이나 제조 판정 같은 실제 결정에 그대로 쓰지 마세요.${PC() ? "" : ' <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>'}</p>`;
   document.querySelector("main").prepend(sec);
-  try {                                                    // 움직임을 줄이는 설정이면 그림을 멈춤
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      sec.querySelectorAll(".hero-art animate").forEach((a) => a.remove());
-      sec.querySelectorAll(".hero-art animateMotion").forEach((a) => a.parentNode.remove());   // 흐르는 점은 뺌
-    }
-  } catch (e) { /* 없음 */ }
   sec.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { tab = b.dataset.kind; render(); }));
   $("home-new").onclick = () => startFresh("task");
   $("home-video").onclick = openVideo;
@@ -444,8 +357,7 @@ async function render() {
     list.innerHTML = items.length ? items.map((p) => {
       const recent = last && last.id === p.id;
       return `<div class="proj-card${selId === p.id ? " sel" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-meta="${esc(p.meta || "")}" data-steps="${esc(p.steps || "")}">
-        <div class="pc-top"><span class="pc-icon">${esc((p.name || "?").trim().charAt(0))}</span>
-          ${recent ? '<span class="badge">최근</span>' : ""}</div>
+        ${recent ? '<div class="pc-top"><span class="badge">최근</span></div>' : ""}
         <div class="pn">${esc(p.name)}</div>
         <div class="pm">${esc(p.meta || "아직 학습 안 함")}</div>
         <div class="pc-foot"><span class="pt">${esc(when(p.updated))} 저장</span>

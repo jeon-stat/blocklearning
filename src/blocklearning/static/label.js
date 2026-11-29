@@ -612,7 +612,7 @@ function boxOverlay() {                                  // 그림 위 도형 (0
     s += `<ellipse cx="${V(x)}" cy="${V(y)}" rx="${V(r)}" ry="${V(r * aspect())}" fill="${c}" fill-opacity=".08" stroke="${c}" stroke-dasharray="6 4" stroke-width="2" vector-effect="non-scaling-stroke" style="pointer-events:none"/>` +
       `<ellipse cx="${V(x)}" cy="${V(y)}" rx="${hx}" ry="${hy}" fill="${c}" style="pointer-events:none"/>`;
   }
-  if (S.boxDraft) s += `<rect x="${V(S.boxDraft[0])}" y="${V(S.boxDraft[1])}" width="${V(S.boxDraft[2])}" height="${V(S.boxDraft[3])}" fill="none" stroke="#4f46e5" stroke-dasharray="6 4" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  if (S.boxDraft) s += `<rect x="${V(S.boxDraft[0])}" y="${V(S.boxDraft[1])}" width="${V(S.boxDraft[2])}" height="${V(S.boxDraft[3])}" fill="none" stroke="#2f5aa8" stroke-dasharray="6 4" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
   if (S.polyDraft && S.polyDraft.length) {                  // 그리는 중인 다각형: 찍은 점 + 마우스까지 고무줄 + 첫 점 (누르면 닫힘)
     const c = brushColor(), pts = S.polyDraft.concat(S.polyHover ? [S.polyHover] : []);
     s += `<polyline points="${pts.map(([x, y]) => `${V(x)},${V(y)}`).join(" ")}" fill="${c}" fill-opacity=".08" stroke="${c}" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" style="pointer-events:none"/>` +
@@ -621,7 +621,7 @@ function boxOverlay() {                                  // 그림 위 도형 (0
   }
   return s;
 }
-function brushColor() { const k = S.state.classes[S.brush == null ? 0 : S.brush]; return k ? colorOf(k.name) : "#4f46e5"; }
+function brushColor() { const k = S.state.classes[S.brush == null ? 0 : S.brush]; return k ? colorOf(k.name) : "#2f5aa8"; }
 const TOOL_HELP = {
   box: "끌어서 상자 그리기",
   poly: "눌러 꼭짓점 찍기 → 첫 점을 누르거나 Enter·두 번 누르기로 닫기 · Backspace 마지막 점 지우기 · Esc 그리기 취소",
@@ -660,7 +660,7 @@ function bigView() {                                     // 데이터 종류마�
   return bigChart() + (isSeg() ? `<div class="muted lab-help">끌어서 구간 칠하기 (붓 = 숫자키 1–9, 0 = 지우개) · Shift+끌기 이동 · 휠 확대 · 두 번 눌러 원래 크기</div>`
     : `<div class="muted lab-help">휠로 확대 · 끌어서 이동 · 두 번 눌러 원래 크기</div>`);
 }
-const CH_COLORS = ["#4f46e5", "#0ea5e9", "#f97316", "#10b981", "#e11d48", "#a855f7", "#64748b", "#ca8a04"];
+const CH_COLORS = ["#2f5aa8", "#0ea5e9", "#f97316", "#10b981", "#e11d48", "#a855f7", "#64748b", "#ca8a04"];
 function bigChart() {                                     // 크게 보기: 열이 여럿이면 위아래로 (가로축·확대·칠하기는 함께)
   const d = S.detail, v = d.values, W = 400, P = 30;
   if (!v.length) return `<p class="err">${esc(d.error || "값이 없음")}</p>`;
