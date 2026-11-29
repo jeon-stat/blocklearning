@@ -106,6 +106,20 @@
   kbd { font: 600 13px ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 1px 6px; background: var(--card); }
   .ui { font-weight: 600; color: var(--accent); }
   footer { max-width: 1120px; margin: 0 auto; padding: 0 16px 48px; color: var(--muted); font-size: 14px; }
+  /* 앱과 같은 '기계 패널' 모양: 직각 · 선 · 흑백 + 주황 신호색 */
+  :root { --bg: #ebebe8; --card: #fafaf8; --text: #111; --muted: #6b6b66; --line: #cfcfca; --accent: #111; --accent-2: #111; --accent-soft: #e4e4df; --shadow: none; --sig: #ff5a1f;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Pretendard Variable", Pretendard, monospace; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121212; --card: #1b1b1b; --text: #ececec; --muted: #a0a09a; --line: #3a3a37; --accent: #ececec; --accent-2: #ececec; --accent-soft: #2a2a28; } }
+  *, *::before, *::after { border-radius: 0 !important; }
+  .hero { border-bottom: 1px solid var(--text); }
+  .hero .eyebrow, nav.toc b, h2 .num { font-family: var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+  .btn.white { background: var(--sig); color: #111; border: 1px solid #111; }
+  .btn.ghost { border-color: var(--text); }
+  section { border-color: var(--text); box-shadow: none; }
+  h2 .num { background: transparent; border: 1px solid var(--text); color: var(--text); }
+  .steps > li::before { background: var(--text); color: var(--card); font-family: var(--mono); }
+  nav.toc a.on { color: var(--text); border-left-color: var(--sig); background: var(--accent-soft); }
+  img { border: 1px solid var(--line); }
 </style>
 </head>
 <body>

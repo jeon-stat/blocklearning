@@ -964,3 +964,134 @@ button.rec.on::after { content: ""; position: absolute; left: 0; bottom: 0; heig
 .lab-spec { margin: 6px 0; }
 .lab-del { color: var(--bad); }
 button.rec kbd { font: inherit; font-size: 11px; opacity: .7; }
+
+/* ============================================================ 기계 패널 (2026-11-29): 직각 · 선으로 칸 나눔 · 흑백 + 신호색 주황 하나
+   숫자·이름표는 고정폭 글꼴, 그래프는 파랑(정확도)·빨강(loss). 그림자·둥근 모서리·알약 모양은 쓰지 않음 */
+:root {
+  --bg: #ebebe8; --card: #fafaf8; --text: #111; --text-2: #2b2b2b; --muted: #6b6b66; --muted-2: #9a9a94; --line: #cfcfca; --line-2: #8f8f8a;
+  --ink: #111; --sig: #ff5a1f; --accent: #111; --accent-2: #111; --accent-ink: #111; --accent-bg: #e4e4df; --accent-hover: #000;
+  --ok: #157a3c; --ok-bg: #e6f0e8; --bad: #c4321f; --bad-bg: #f6e6e2; --warn: #8a5a00; --warn-bg: #f4ecd9;
+  --r-sm: 0; --r-md: 0; --r-lg: 0;
+  --shadow-xs: none; --shadow-sm: none; --shadow-md: none; --shadow-lg: none; --ring: 0 0 0 2px var(--ink);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Pretendard Variable", Pretendard, monospace;
+}
+*, *::before, *::after { border-radius: 0 !important; }
+body { background: var(--bg); color: var(--text); }
+a { color: var(--ink); text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.num, .card .v, .pvalue > b, table td, .pbar .pp, #zoom-reset, .proj-status, .pt { font-variant-numeric: tabular-nums; }
+.card .v, .pvalue > b, .pbar .pp, table.tab td, table.cm td { font-family: var(--mono); }
+.card .k, .ps-label, .nav-label, .pcat, table.tab th, table.cm th { font-family: var(--mono); letter-spacing: .02em; }
+.card .k, .ps-label, .nav-label { text-transform: uppercase; font-size: 11px; color: var(--muted); }
+
+/* 단추·입력 */
+button { min-height: 34px; border: 1px solid var(--line-2); background: var(--card); color: var(--ink); box-shadow: none; font-weight: 500; transition: background .1s; }
+button:hover:not(:disabled) { background: #e6e6e2; border-color: var(--ink); color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: none; }
+button.primary { background: var(--sig); border-color: var(--ink); color: var(--ink); font-weight: 650; }
+button.primary:hover:not(:disabled) { background: #ff7a45; border-color: var(--ink); color: var(--ink); }
+button.lg { min-height: 42px; font-size: 15px; }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+button.ghost:hover:not(:disabled) { background: #e6e6e2; border-color: transparent; }
+button.ghost.danger:hover:not(:disabled) { color: var(--bad); background: var(--bad-bg); }
+input, select, textarea { min-height: 34px; border: 1px solid var(--line-2); background: #fff; box-shadow: none; }
+input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--ink); }
+.tag { background: transparent; border: 1px solid var(--line-2); color: var(--text-2); font-family: var(--mono); font-weight: 500; }
+.badge, .badge.rec { background: var(--ink); color: #fff; font-family: var(--mono); font-weight: 500; font-size: 11px; padding: 1px 6px; }
+h2 { font-weight: 700; letter-spacing: -0.02em; }
+
+/* 앱 틀: 왼쪽 단계 줄 */
+body.app > .top { background: var(--card); border-right: 1px solid var(--ink); padding: 0; gap: 0; }
+body.app .brand { padding: 0 14px; height: 52px; border-bottom: 1px solid var(--ink); margin: 0; flex: none; }
+.brand svg { display: none; }
+.brand .bt { font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.brand .sub { font-family: "Pretendard Variable", Pretendard, sans-serif; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.proj-switch { margin: 0; padding: 10px 14px; border: none; border-bottom: 1px solid var(--ink); background: transparent; }
+.nav-label { padding: 12px 14px 6px; }
+.steps { gap: 0; border-top: 1px solid var(--line); }
+.step { min-height: 46px; padding: 0 14px 0 0; gap: 12px; border: none; border-bottom: 1px solid var(--line); background: transparent; color: var(--text-2); }
+.step:hover:not(:disabled) { background: #e6e6e2; border: none; border-bottom: 1px solid var(--line); }
+.step .n { width: 40px; height: 46px; background: transparent !important; color: var(--muted) !important; font-family: var(--mono); font-size: 12.5px; font-weight: 500;
+  border-right: 1px solid var(--line); }
+.step.done .n { font-size: 0; } .step.done .n::after { content: "✓"; font-size: 13px; color: var(--ok); }
+.step.stale .n { color: var(--warn) !important; }
+.step.active, .step.active:hover:not(:disabled) { background: var(--ink); color: #fff; border-bottom-color: var(--ink); }
+.step.active .n { color: var(--sig) !important; border-right-color: #333; }
+.step.active .sl small { color: #b8b8b2; }
+.step.home-step .n { width: 40px; }
+.files { padding: 12px 14px; border-top: 1px solid var(--ink); gap: 6px; }
+
+/* 단계 화면: 선으로 둘러싼 판 */
+body.app > main { padding: 20px 24px 36px; }
+main > .panel { background: var(--card); border: 1px solid var(--ink); padding: 0 24px 24px; }
+main > .panel > h2 { margin: 0 -24px 18px; padding: 14px 24px; border-bottom: 1px solid var(--ink); font-size: 20px; }
+main > #step-model { padding: 0 16px 16px; }
+main > #step-model > h2 { margin: 0 -16px 14px; padding: 12px 16px; font-size: 20px; }
+.lead { font-size: 14.5px; color: var(--muted); }
+.box, .src-card, .ex-card, .tcard, .label-job, .fc-card, .gen-cell, #infer-detail, .infer-list, .infer-result {
+  background: #fff; border: 1px solid var(--line); box-shadow: none; }
+.card { background: transparent; border: none; border-left: 1px solid var(--line); padding: 4px 14px; }
+.card .v { font-size: 24px; font-weight: 600; letter-spacing: -0.03em; }
+.tcard:hover:not(:disabled), .ex-card:hover:not(:disabled) { border-color: var(--ink); background: #fff; }
+.tcard.sel, .ex-card.sel { border: 1px solid var(--ink); background: #fff; box-shadow: inset 0 0 0 1px var(--ink); padding: 16px; }
+.ex-card.sel { padding: 12px 14px; }
+.tcard.sel .fi.ti { color: var(--ink); }
+.ex-check { background: var(--ink); color: #fff; box-shadow: none; font-family: var(--mono); font-weight: 500; }
+.dropzone, .empty, .empty-step { border: 1px dashed var(--line-2); background: transparent; }
+.es-icon { background: transparent; color: var(--muted); border: 1px solid var(--line-2); }
+.guard { background: var(--warn-bg); border: 1px solid var(--warn); }
+.verdict { border: 1px solid var(--line-2); }
+table.tab th, table.tab td, table.cm th, table.cm td { border-color: var(--line); }
+table.tab th, table.cm th { background: #f0f0ec; color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.tab { border-color: var(--line-2); }
+.tab.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+.canvas { background-color: #f4f4f1; background-image: radial-gradient(#cfcfca 1px, transparent 1px); }
+.pitem, .pcat-btn { box-shadow: none; background: #fff; }
+.pcat-btn.on { background: #e6e6e2; color: var(--ink); border-color: var(--line-2); }
+.pcat-btn em { background: transparent; font-family: var(--mono); }
+.pitems { border-left-color: var(--line); }
+.viewopt-box, .ctx-menu, .dialog-box { border: 1px solid var(--ink); box-shadow: none; }
+
+/* 진행·확률 막대 */
+.train-bar, .job-bar, .pbar .pt, .infer-item .conf, .rec-meter { background: var(--line); }
+.train-bar > i, .job-bar span, .pbar.best .pt i, .infer-item .conf i { background: var(--ink); }
+.pbar.best .pp { color: var(--ink); }
+.infer-item.sel, .infer-item.sel:hover:not(:disabled), .infer-list.audio .infer-row.sel { background: #e6e6e2; box-shadow: inset 3px 0 0 var(--sig); }
+.infer-steps .chip { background: transparent; border-color: var(--line-2); font-family: var(--mono); font-size: 11.5px; }
+.infer-detail.playing .chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.snd { color: var(--ink); border-color: var(--line-2); }
+.snd:hover:not(:disabled) { background: #e6e6e2; border-color: var(--ink); }
+.snd.on, .snd.on:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: #fff; }
+.role-box .role.r-target, .csv-pick .role.r-target, .loss-term, .head-tabs button[aria-selected="true"], .tab.cmp tr.diff td { background: #e6e6e2; border-color: var(--ink); }
+.csv-pick { background: #fff; border-color: var(--ink); }
+.shape-tools .tool.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.shape-item.sel { box-shadow: inset 0 0 0 1px var(--c); }
+
+/* 알림 */
+body.app > .message, body.lab > .message { border: 1px solid var(--ink); border-left: 6px solid var(--bad); box-shadow: none; animation: none; }
+body.app > .message.ok, body.lab > .message.ok { border-left-color: var(--ok); }
+.web-boot { border: 1px solid var(--ink); color: var(--ink); box-shadow: none; }
+
+/* 첫 화면: 소개 판 + 아래 네 칸 + 프로젝트 격자 */
+main > #step-home { padding: 0 0 24px; }
+.hero { background: var(--card); border: 1px solid var(--ink); padding: 26px 28px; }
+.hero h1 { font-size: 30px; letter-spacing: -0.03em; }
+.features { margin: 0 0 26px; border: 1px solid var(--ink); border-top: none; background: var(--card); gap: 0; }
+.features li { padding: 14px 16px; border-left: 1px solid var(--line); }
+.features li:first-child { border-left: none; }
+.features b { font-size: 13.5px; margin-bottom: 4px; }
+.sec-head h2 { font-size: 18px; }
+.proj-cards { gap: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.proj-card { border: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--card); padding: 14px 16px; box-shadow: none; }
+.proj-card:hover { border-color: var(--line); background: #fff; }
+.proj-card.sel, .proj-card.cur { border-color: var(--line); box-shadow: inset 0 0 0 2px var(--ink); background: #fff; }
+.pc-foot { border-top-color: var(--line); }
+.proj-card .pt { font-family: var(--mono); font-size: 11.5px; }
+.proj-cards > .empty { border: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+/* 데이터 준비 페이지 */
+body.lab > .top { background: var(--card); border-bottom: 1px solid var(--ink); }
+.lab-card.cur { box-shadow: inset 0 0 0 2px var(--ink); }
+.next .back.primary, #predict-inputs button.primary { background: var(--card); border-color: var(--ink); font-weight: 600; }
+.next .back.primary:hover:not(:disabled), #predict-inputs button.primary:hover:not(:disabled) { background: #e6e6e2; }
+button.rec.on { background: var(--bad); border-color: var(--ink); color: #fff; }
