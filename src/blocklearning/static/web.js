@@ -28,7 +28,7 @@ function bootMessage(text) {
 }
 
 async function boot() {
-  bootMessage("BlockLearning을 준비하는 중… (처음 열 때는 10초쯤 걸립니다. 계산은 모두 이 브라우저 안에서 합니다)");
+  bootMessage("준비 중…");
   const py = await loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/v${PY_VERSION}/full/` });
   await py.loadPackage(["numpy", "pillow"]);
   py.FS.mkdirTree("/app/blocklearning/data");

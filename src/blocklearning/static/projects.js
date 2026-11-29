@@ -384,6 +384,7 @@ function showSteps() {
   if (st.step !== "home") markSteps();                    // 홈에서 고른 카드의 진행으로 칠한 것은 단계로 가면 지금 상태로 되돌림
   const show = st.step !== "home" || !!selId;
   document.querySelectorAll("#steps .nav-label, #steps .step:not(.home-step)").forEach((el) => (el.style.display = show ? "" : "none"));
+  $("steps").classList.toggle("only-home", !show);              // 폰: 집 단추만 남으면 단계 줄을 통째로 숨김 (위 프로젝트 이름이 같은 일)
 }
 // 고른 프로젝트가 지금 연 것과 다르면, 만들기 단계를 누를 때 그 프로젝트를 먼저 열고 그 단계로
 document.addEventListener("click", async (e) => {

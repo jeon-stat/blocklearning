@@ -1110,3 +1110,80 @@ button.rec.on { background: var(--bad); border-color: var(--ink); color: #fff; }
 .lab-cut-map { position: relative; height: 36px; border: 1px solid var(--line); cursor: pointer; background: #fff; }
 .lab-cut-map img { display: block; width: 100%; height: 100%; }
 .lab-cut-map i { position: absolute; top: -1px; bottom: -1px; border: 2px solid var(--sig); background: rgba(255, 90, 31, .12); pointer-events: none; }
+
+/* ============================================================ 좁은 화면 (태블릿·휴대폰, 2026-11-29부터 지원): 왼쪽 단계 줄 → 위쪽 막대 */
+@media (max-width: 1000px) {
+  body.app > .top { flex-direction: row; flex-wrap: wrap; align-items: stretch; gap: 0; padding: 0; border-right: none; border-bottom: 1px solid var(--ink); }
+  body.app .brand { order: 1; height: 44px; border-bottom: 1px solid var(--line); padding: 0 12px; }
+  .brand .sub { display: none; }
+  .proj-switch { order: 2; flex: 1 1 0; min-width: 0; flex-direction: row; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); }
+  .ps-label { display: none; }
+  .files { order: 3; flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 0 10px; border-top: none; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); }
+  .files button { width: auto; min-height: 30px; padding: 2px 10px; font-size: 13px; }
+  .steps { order: 4; flex: 1 1 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-top: none; }
+  .steps::-webkit-scrollbar { display: none; }
+  .nav-label { display: none; }
+  .step { flex: none; width: auto; min-height: 42px; padding: 0 12px 0 0; gap: 8px; border-bottom: none; border-right: 1px solid var(--line); }
+  .step:hover:not(:disabled) { border-bottom: none; }
+  .step .n { width: 32px; height: 42px; }
+  .step .sl small { display: none; }
+  body.app > main { padding: 12px; }
+  main > .panel { padding: 0 14px 18px; }
+  main > .panel > h2 { margin: 0 -14px 14px; padding: 11px 14px; font-size: 18px; }
+  main > #step-model { padding: 0 10px 12px; }
+  main > #step-model > h2 { margin: 0 -10px 10px; padding: 10px; }
+  #home-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  body.app .brand { flex: 1 1 auto; }
+  .proj-switch { order: 3; flex: 1 1 100%; border-left: none; padding: 6px 12px; min-height: 34px; }
+  .proj-switch .proj-status { display: none; }
+  .files { order: 2; }
+  .files #btn-label { padding: 2px 8px; }
+  .step.home-step .sl { display: none; }
+  .steps.only-home { display: none; }
+  .step.home-step { padding-right: 0; }
+  body.app > main { padding: 8px; }
+  main > .panel { padding: 0 12px 16px; }
+  main > .panel > h2 { margin: 0 -12px 12px; padding: 10px 12px; font-size: 17px; }
+  .lead { font-size: 13.5px; margin-bottom: 14px; }
+  .home-top { padding: 26px 0 22px; }
+  .wordmark { font-size: clamp(26px, 10.5vw, 68px); margin-bottom: 20px; }
+  .wordmark span { padding: 5px 9px 8px; border-width: 2px; }
+  .wordmark i { width: 14px; }
+  .hero-cta button.lg { min-height: 40px; padding: 6px 14px; font-size: 14px; }
+  #home-list { grid-template-columns: 1fr; }
+  #step-home .sec-head { gap: 8px; }
+  #step-home .sec-head h2 { font-size: 17px; }
+  input.path { min-width: 0; }
+}
+
+@media (max-width: 900px) {                               /* ③ 모델: 화면 높이에 맞추지 않고 위에서 아래로 (그림 칸이 가장 크게) */
+  body.app #step-model:not([hidden]) { height: auto; display: block; }
+  body.app #step-model .model-layout > * { height: auto; }
+  body.app #step-model .model-layout .canvas { height: 62vh; min-height: 320px; max-height: none; }
+  body.app #step-model .model-layout .palette { max-height: 210px; }
+  body.app #step-model .model-layout .side { max-height: none; }
+  #step-model .row.toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  #step-model .row.toolbar > * { flex: none; }
+  #step-model .row.toolbar .grow { flex: 1 0 8px; }
+}
+@media (max-width: 900px) {                               /* ④ 학습·⑤ 추론: 넓은 표(혼동 행렬·기록)만 가로로 밀어 보기, 나머지는 화면 폭 */
+  .train-layout > *, .infer-split > * { min-width: 0; }
+  #train-confusion, #train-scatter, .table-wrap, #predict-table-wrap, #sample-flow { overflow-x: auto; max-width: 100%; }
+  #curve svg, #train-scatter svg { max-width: 100%; height: auto; }
+  .infer-split { grid-template-columns: 1fr; }
+  .infer-list { max-height: 300px; }
+}
+
+table.cm tr:first-child th:first-child { white-space: nowrap; }   /* 정답↓ 예측→ 칸이 세로로 쪼개지지 않게 */
+@media (max-width: 640px) {                               /* 데이터 준비 페이지 (폰) */
+  body.lab > .top { padding: 6px 10px; gap: 6px; }
+  body.lab .brand .sub { display: none; }
+  body.lab > .top { position: static; }
+  body.lab .files { gap: 4px; flex-wrap: wrap; margin-left: 0; }
+  body.lab .lab-progress { min-width: 0; flex-basis: 100%; }
+  body.lab .files button, body.lab .btn-link { min-height: 30px; padding: 2px 8px; font-size: 12.5px; }
+  body.lab > main { padding: 8px; }
+}
+@media (max-width: 900px) { .lab-layout { grid-template-columns: 1fr; } }   /* 데이터 준비: 카드 격자 아래에 크게 보기 */

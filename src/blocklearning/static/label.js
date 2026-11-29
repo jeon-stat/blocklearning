@@ -548,7 +548,9 @@ $("lab-grid").onclick = (e) => {
   else { S.sel = new Set([n]); S.anchor = n; }
   S.cur = n;
   renderGrid();
-  loadDetail(n);
+  loadDetail(n).then(() => {                               // 좁은 화면: 크게 보기가 격자 아래에 있으니 그리로
+    if (innerWidth <= 900 && !e.ctrlKey && !e.metaKey && !e.shiftKey) $("lab-detail").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 };
 for (const id of ["lab-f-label", "lab-f-by", "lab-f-unconfirmed", "lab-f-error", "lab-sort", "lab-desc", "lab-f-who", "lab-f-conflict"]) $(id).onchange = () => { S.page = 0; loadItems(); };
 $("lab-prev-page").onclick = () => { if (S.page > 0) { S.page--; loadItems(); } };
