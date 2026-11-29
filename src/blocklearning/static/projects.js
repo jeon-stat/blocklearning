@@ -21,7 +21,6 @@ function remember() { try { if (cur) localStorage.setItem(KEY, JSON.stringify(cu
 function forget() { try { localStorage.removeItem(KEY); } catch (e) { /* 없음 */ } }
 function recall() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; } }
 const store = (kind) => (kind === "drive" ? S().drive : S().local);
-const when = (t) => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
 const defaultName = () => "제목 없는 프로젝트 " + new Date().toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 function autoName() {                                    // 데이터와 과제로 이름 짓기 (예: "심전도 정상·이상 · 시계열 분류 (11. 24.)")
   try {
@@ -69,6 +68,19 @@ function paintSteps(p) {                                // 고른 (열지 않은
   set("model", p.model, false, !p.data);
   set("train", p.train === true, p.train === "stale", !p.data);
   set("predict", false, false, !p.data || !p.train);
+}
+const day = (t) => { const d = new Date(t); return isNaN(d) ? "" : `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, "0")}`; };
+function metaParts(meta) {                              // 한 줄 요약 "과제 · 학습 n번 · 최고 …" → 첫 화면 칸의 과제와 성적 (76.0% · R² 0.804 · 0.123)
+  const parts = String(meta || "").split(" · "), last = parts[parts.length - 1] || "";
+  const task = parts.length > 1 && !/^학습 \d+번$|최고|최저|학습함|아직/.test(parts[0]) ? parts[0] : "";
+  const m = last.match(/(R²|AUC|평균)?\s*(-?[\d.]+%?)$/);
+  return { task, score: m ? (m[1] ? `${m[1]} ${m[2]}` : m[2]) : "" };
+}
+function shortName(name, task) {                       // 칸 안에서는 자동 이름의 " · 과제 (11. 27.)" 꼬리를 뺌 (위 작은 줄에 이미 있음). 실제 이름은 그대로
+  const s = String(name), key = ` · ${task} (`, i = task ? s.indexOf(key) : -1;
+  if (i < 0) return s;
+  const m = s.slice(i + key.length).match(/^\d+\. \d+\.\)/);
+  return m ? (s.slice(0, i) + s.slice(i + key.length + m[0].length)).replace(/\s+/g, " ").trim() || s : s;
 }
 function metaText() {                                   // 첫 화면 카드의 한 줄 요약: 과제 · 학습 횟수 · 최고 시험 성적
   try {
@@ -242,21 +254,14 @@ function ensureHome() {
   sec.className = "panel";
   sec.hidden = true;
   sec.innerHTML = `
-    <div class="hero">
-      <h1>블록을 이어 붙여 딥러닝 모델을 만드세요</h1>
-      <p>데이터를 넣고, 블록으로 모델을 짜고, 바로 학습해 결과를 봅니다. 코드를 몰라도 되고, 데이터는 이 PC 밖으로 나가지 않습니다.</p>
+    <div class="home-top">
+      <h1 class="wordmark" aria-label="BlockLearning"><span class="wb">Block</span><i></i><span class="wl">Learning</span></h1>
       <div class="hero-cta">
         <button class="primary lg" id="home-new">＋ 새 프로젝트</button>
         <button class="lg" id="home-video">▶ 사용 영상</button>
         <button class="lg" id="home-guide">사용 설명서 ↗</button>
       </div>
     </div>
-    <ul class="features">
-      <li><b>블록으로 모델</b>CNN·RNN·ResNet을 끌어다 놓고 선으로 이어 만듭니다</li>
-      <li>${PC() ? "<b>내 GPU로 학습</b>PyTorch로 이 컴퓨터의 GPU(없으면 CPU)에서 학습합니다" : "<b>브라우저에서 학습</b>설치·서버 없이 이 브라우저 안에서 바로 학습합니다"}</li>
-      <li><b>결과를 쉬운 말로</b>정확도·틀린 샘플·학습 기록을 보고 다음 할 일을 알려 줍니다</li>
-      <li><b>PyTorch 코드로</b>만든 모델을 PyTorch·TensorFlow 코드와 가중치로 받습니다</li>
-    </ul>
     <div class="home-projects">
       <div class="sec-head">
         <h2>내 프로젝트</h2>
@@ -347,21 +352,18 @@ async function render() {
     }
     where.innerHTML = `<p class="muted">구글 드라이브에 연결됨 (내 드라이브/BlockLearning/). 1시간이 지나면 다시 로그인을 묻습니다. <button id="proj-logout">로그아웃</button></p>`;
     $("proj-logout").onclick = () => { dv.signOut(); render(); };
-  } else if (!PC()) {
-    where.innerHTML = `<p class="muted">이 브라우저에 저장됩니다. 사이트 데이터를 지우면 사라지니 [내려받기]나 구글 드라이브로 보관하세요.</p>`;
-  }
+  } else where.innerHTML = "";
   list.innerHTML = `<p class="muted">불러오는 중…</p>`;
   try {
     const items = await store(tab).list();
     if (PC()) where.innerHTML = `<p class="muted">저장 폴더: <code>${esc(WEBB().dir())}</code></p>`;
     list.innerHTML = items.length ? items.map((p) => {
       const recent = last && last.id === p.id;
+      const m = metaParts(p.meta);
       return `<div class="proj-card${selId === p.id ? " sel" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-meta="${esc(p.meta || "")}" data-steps="${esc(p.steps || "")}">
-        ${recent ? '<div class="pc-top"><span class="badge">최근</span></div>' : ""}
-        <div class="pn">${esc(p.name)}</div>
-        <div class="pm">${esc(p.meta || "아직 학습 안 함")}</div>
-        <div class="pc-foot"><span class="pt">${esc(when(p.updated))} 저장</span>
-          <span class="pa"><button data-a="rename" class="ghost icon" title="이름 바꾸기" aria-label="이름 바꾸기">${ICON.pen}</button><button data-a="remove" class="ghost danger icon" title="지우기" aria-label="지우기">${ICON.trash}</button></span></div></div>`;
+        <div class="pc-top"><span class="pk">${esc([m.task, day(p.updated)].filter(Boolean).join(" · "))}</span>${recent ? '<span class="badge">최근</span>' : ""}
+          <span class="pa"><button data-a="rename" class="ghost icon" title="이름 바꾸기" aria-label="이름 바꾸기">${ICON.pen}</button><button data-a="remove" class="ghost danger icon" title="지우기" aria-label="지우기">${ICON.trash}</button></span></div>
+        <div class="pc-main"><span class="pn" title="${esc(p.name)}">${esc(shortName(p.name, m.task))}</span><span class="pv${m.score ? "" : " none"}">${esc(m.score || "—")}</span></div></div>`;
     }).join("") : `<div class="empty"><span class="fi">${ICON.folder}</span><b>아직 프로젝트가 없습니다</b>
       <span>데이터를 넣으면 자동으로 저장됩니다.</span></div>`;
   } catch (e) { list.innerHTML = `<p class="bad">${esc(e.message || e)}</p>`; }
