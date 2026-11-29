@@ -94,15 +94,15 @@ try {
     send("Page.screencastFrameAck", { sessionId }).catch(() => {});
   });
   await send("Page.navigate", { url: URL_ });
-  await waitFor(`!!document.getElementById("home-new") && !!document.querySelector("#families .tcard")`);   // 과제 목록까지 (Pyodide 준비)
-  await evaluate(`document.querySelectorAll(".hero-video").forEach((e) => e.remove())`);   // 영상 안에 영상이 보이지 않게
+  await waitFor(`!!document.getElementById("home-new") && !!document.querySelector("#families .tcard") && !(document.getElementById("web-boot") || {}).textContent`);   // 과제 목록·Pyodide 준비까지 ('준비 중…'이 영상에 남지 않게)
   await sleep(800);
   await send("Page.startScreencast", { format: "jpeg", quality: 85, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
   await sleep(1500);
 
   caption("새 프로젝트");
   await click(`document.getElementById("home-new")`);
-  await sleep(1200);
+  await waitFor(`!!document.querySelector('[data-f="classification"]') && !!document.querySelector('[data-f="classification"]').offsetParent`);   // 새로 열림 (과제 목록까지)
+  await sleep(900);
   caption("① 과제 고르기 — 분류 · 시계열");
   await click(`document.querySelector('[data-f="classification"]')`);
   await sleep(700);
@@ -140,7 +140,7 @@ try {
   await scrollTo(`document.querySelector("#step-train .train-layout")`);
   await sleep(3000);
 
-  caption("⑤ 예측 — 새 데이터로");
+  caption("⑤ 추론 — 새 데이터로");
   await click(`document.querySelector('#step-train .go[data-go="predict"]')`);
   await sleep(900);
   await click(`document.getElementById("btn-predict-example")`);

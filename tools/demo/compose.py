@@ -76,14 +76,14 @@ def main(folder: str, fps: int = 15, fast: float = 6.0) -> None:
             a = t - c["t"]
             if 0 <= a < 0.45:
                 rr = 10 + 26 * (a / 0.45)
-                dr.ellipse([c["x"] - rr, c["y"] - rr, c["x"] + rr, c["y"] + rr], outline=(79, 70, 229, int(220 * (1 - a / 0.45))), width=4)
+                dr.ellipse([c["x"] - rr, c["y"] - rr, c["x"] + rr, c["y"] + rr], outline=(255, 90, 31, int(230 * (1 - a / 0.45))), width=4)
         cap = next((c for c in reversed(caps) if c["t"] <= t), None)
         if cap:
             text = cap["text"] + ("   ▶▶ 빨리 감기" if speed(t) > 1 else "")
             tw = dr.textlength(text, font=font)
             x0, y0 = (W - tw) / 2 - 22, 18
             alpha = min(1.0, (t - cap["t"]) / 0.3)
-            dr.rounded_rectangle([x0, y0, x0 + tw + 44, y0 + 46], radius=23, fill=(15, 23, 42, int(215 * alpha)))
+            dr.rectangle([x0, y0, x0 + tw + 44, y0 + 46], fill=(17, 17, 17, int(230 * alpha)))
             dr.text((x0 + 22, y0 + 9), text, font=font, fill=(255, 255, 255, int(255 * alpha)))
         cx, cy = cursor_at(t)
         draw_cursor(dr, cx, cy)
