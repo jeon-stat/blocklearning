@@ -33,9 +33,13 @@ function fit(pcm, rate, seconds) {                        // audio.fit: 짧으�
   const n = Math.round(rate * seconds);
   return take(pcm, fitStart(pcm, n), n);
 }
-// 데이터 준비 '조용한 곳에서 나누기': 10 ms 칸마다 소리 크기(dB)를 재서 그 파일의 95번째 백분위 − 30 dB보다 큰 칸이 '소리'.
-// 0.15초보다 짧은 조용함은 이어 붙이고, 0.1초보다 짧은 소리는 버림. 거의 조용한 파일(95번째 백분위 < −60 dBFS)은 소리 없음
-const QUIET = { frame: 0.01, db: 30, gap: 0.15, min: 0.1, floor: -60 };
+// 데이터 준비 '조용한 곳에서 나누기': 10 ms 칸마다 소리 크기(dB)를 재서 기준보다 큰 칸이 '소리'.
+// 기준 = max(95번째 백분위 − 30 dB, min(10번째 백분위(배경) + 10 dB, 99번째 백분위 − 20 dB)) — 조용히 녹음한 파일에서 배경 잡음까지 소리로 보지 않게.
+// 0.15초보다 짧은 조용함은 이어 붙이고, 0.08초보다 짧은 소리는 버림. 거의 조용한 파일(95번째 백분위 < −60 dBFS)은 소리 없음
+const QUIET = { frame: 0.01, db: 30, noise: 10, head: 20, gap: 0.15, min: 0.08, floor: -60 };
+function quietThr(sorted) {                               // 정렬한 칸별 dB → 소리 기준 (Python audio.quiet_thr와 같음)
+  return Math.max(percentile(sorted, 95) - QUIET.db, Math.min(percentile(sorted, 10) + QUIET.noise, percentile(sorted, 99) - QUIET.head));
+}
 function percentile(sorted, q) {                          // numpy percentile (선형)
   const p = (sorted.length - 1) * q / 100, i = Math.floor(p), f = p - i;
   return i + 1 < sorted.length ? sorted[i] + (sorted[i + 1] - sorted[i]) * f : sorted[i];
@@ -49,9 +53,9 @@ function sounds(pcm, rate) {                              // → 소리 구간 [
     for (let i = j * f; i < (j + 1) * f; i++) s += pcm[i] * pcm[i];
     db[j] = 10 * Math.log10(s / f + 1e-12);
   }
-  const p95 = percentile(Float64Array.from(db).sort(), 95);
-  if (p95 < QUIET.floor) return [];
-  const thr = p95 - QUIET.db, gap = Math.round(QUIET.gap / QUIET.frame), min = Math.round(QUIET.min / QUIET.frame), runs = [];
+  const sorted = Float64Array.from(db).sort();
+  if (percentile(sorted, 95) < QUIET.floor) return [];
+  const thr = quietThr(sorted), gap = Math.round(QUIET.gap / QUIET.frame), min = Math.round(QUIET.min / QUIET.frame), runs = [];
   let a = -1;
   for (let j = 0; j <= m; j++) {
     const on = j < m && db[j] > thr;
@@ -89,6 +93,44 @@ function ranges(pcm, rate, mode, seconds) {
   return [[0, L]];
 }
 function split(pcm, rate, mode, seconds) { return ranges(pcm, rate, mode, seconds).map(([s, e]) => take(pcm, s, e - s)); }
+// ⑤ 계속 듣기: 10 ms 칸마다 소리 크기(dB)를 재서, 배경(조용할 때 천천히 따라감)보다 15 dB 넘게 크고 −55 dBFS보다 큰 칸이 오면 소리 시작.
+// 시작 0.2초 앞부터 (길이 + 0.4초)를 한 토막으로 내보내고, 배경 + 8 dB 아래로 0.15초 조용해지면 다음 소리를 기다림. 처음 0.3초는 배경만 잼 (완전한 0은 빼고)
+const LISTEN = { pre: 0.2, tail: 0.4, rise: 15, min: -55, fall: 8, hold: 0.15, warm: 0.3, follow: 0.005, dead: -100 };
+function detector(rate, seconds) {                        // push(소리 조각) → 이번에 끝난 토막들 [Float32Array]. progress(): 지금 토막을 얼마나 모았나 (0–1)
+  const f = Math.max(1, Math.round(rate * QUIET.frame)), pre = Math.round(rate * LISTEN.pre), len = Math.round(rate * (seconds + LISTEN.tail));
+  const warm = Math.round(LISTEN.warm / QUIET.frame), hold = Math.round(LISTEN.hold / QUIET.frame);
+  let buf = new Float32Array(0), base = 0, total = 0, acc = 0, k = 0, frames = 0;
+  let noise = null, state = 0, start = 0, quiet = 0;      // state 0 기다림 · 1 모으는 중 · 2 조용해지기를 기다림
+  function push(chunk) {
+    const nb = new Float32Array(buf.length + chunk.length);
+    nb.set(buf); nb.set(chunk, buf.length); buf = nb;
+    const out = [];
+    for (let i = 0; i < chunk.length; i++) {
+      acc += chunk[i] * chunk[i]; total++;
+      if (++k < f) continue;
+      const db = 10 * Math.log10(acc / f + 1e-12);
+      acc = 0; k = 0;
+      if (db < LISTEN.dead) continue;                     // 완전한 0 (마이크가 막 열릴 때 등)은 배경으로 치지 않음
+      if (++frames <= warm) { noise = noise === null ? db : noise + (db - noise) / frames; continue; }   // 처음엔 평균으로 배경을 잼
+      if (state === 0) {
+        if (db > noise + LISTEN.rise && db > LISTEN.min) { state = 1; start = Math.max(base, total - f - pre); }
+        else noise = db < noise ? db : noise + (db - noise) * LISTEN.follow;
+      } else if (state === 2) {                           // 배경이 커졌어도 천천히 따라가 언젠가는 다시 기다림
+        quiet = db < noise + LISTEN.fall ? quiet + 1 : 0;
+        noise = db < noise ? db : noise + (db - noise) * LISTEN.follow;
+        if (quiet >= hold) state = 0;
+      }
+      if (state === 1 && total >= start + len) {
+        out.push(buf.slice(start - base, start - base + len));
+        state = 2; quiet = 0;
+      }
+    }
+    const cut = state === 1 ? start : total - pre - 2 * f;  // 앞쪽은 버림 (모으는 중이면 시작부터 남김)
+    if (cut > base) { buf = buf.slice(cut - base); base = cut; }
+    return out;
+  }
+  return { push, progress: () => (state === 1 ? Math.min(1, (total - start) / len) : 0) };
+}
 function toInt16(pcm) {
   const out = new Int16Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(pcm[i] * 32768)));
@@ -123,7 +165,7 @@ function peakDb(pcm) {                                    // 가장 큰 |값|의
 }
 
 if (typeof window === "undefined") {                      // node 시험
-  module.exports = { fit, take, ranges, split, sounds, b64, fromB64, wav, peakDb, toInt16 };
+  module.exports = { fit, take, ranges, split, sounds, detector, b64, fromB64, wav, peakDb, toInt16 };
   return;
 }
 
@@ -244,11 +286,14 @@ document.addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------ 녹음 (seconds초, 끝나면 마이크를 바로 닫음)
+async function openMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error("마이크 없음"), { name: "NoMediaDevices" });
+  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+}
 function record(seconds, opts = {}) {
   let finish = null, done = false, early = null;
   const p = (async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error("마이크 없음"), { name: "NoMediaDevices" });
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const stream = await openMic();
     if (early !== null) { stream.getTracks().forEach((t) => t.stop()); return null; }   // 마이크를 여는 동안 멈춤·떠남
     const c = ac();
     if (c.state === "suspended") await c.resume();
@@ -288,5 +333,38 @@ function record(seconds, opts = {}) {
   return p;
 }
 
-window.DLAudio = { ICON, play, stop, clear, record, fit, take, ranges, split, decode, specURL, waveURL, b64, fromB64, wav, peakDb, loader: null };
+// ⑤ 계속 듣기: 멈출 때까지 마이크를 열어 두고, 소리가 날 때마다 opts.onClip({rate, pcm}) (detector). 멈추면 마이크를 바로 닫음
+function listen(seconds, opts = {}) {
+  let finish = null, early = false;
+  const p = (async () => {
+    const stream = await openMic();
+    if (early) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const c = ac();
+    if (c.state === "suspended") await c.resume();
+    const node = c.createMediaStreamSource(stream), proc = c.createScriptProcessor(4096, 1, 1), det = detector(c.sampleRate, seconds);
+    return new Promise((ok) => {
+      finish = () => {
+        proc.onaudioprocess = null;
+        try { node.disconnect(); proc.disconnect(); } catch (e) { /* 이미 끊김 */ }
+        stream.getTracks().forEach((t) => t.stop());
+        ok();
+      };
+      proc.onaudioprocess = (ev) => {
+        const d = ev.inputBuffer.getChannelData(0);
+        let m = 0;
+        for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+        if (opts.onLevel) opts.onLevel(m);
+        for (const pcm of det.push(d)) if (opts.onClip) opts.onClip({ rate: c.sampleRate, pcm });
+        if (opts.onProgress) opts.onProgress(det.progress());
+      };
+      node.connect(proc);
+      proc.connect(c.destination);
+      if (opts.onStart) opts.onStart();
+    });
+  })();
+  p.stop = p.cancel = () => (finish ? finish() : (early = true));
+  return p;
+}
+
+window.DLAudio = { ICON, play, stop, clear, record, listen, fit, take, ranges, split, decode, specURL, waveURL, b64, fromB64, wav, peakDb, loader: null };
 })();

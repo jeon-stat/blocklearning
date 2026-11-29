@@ -659,6 +659,10 @@ async function loadData(body) {                       // 성공하면 true
     if (st.autoTask) { st.summary = r.summary; await autoPick(r.summary); }
     onData(r.summary);
     showMessage(`데이터를 불러왔음: 샘플 ${r.summary.n_train + r.summary.n_test}개`, "", "", true);
+    setTimeout(() => {                                      // 결과가 화면 아래쪽이나 밖에 생기면 그리로 (역할을 바꿔 다시 불러올 때처럼 이미 보고 있으면 그대로)
+      const el = $("data-summary");
+      if (st.step === "data" && !el.hidden && el.getBoundingClientRect().top > window.innerHeight * 0.5) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
     return true;
   } catch (e) {
     showError(e);
@@ -2046,7 +2050,9 @@ function renderPredict(r) {
 }
 $("btn-predict-example").onclick = () => { st.recs = []; runPredict({ example_new: true }); };
 $("btn-predict-audio").onclick = () => (pathVal("predict-audio") ? (st.recs = [], runPredict({ audio_folder: pathVal("predict-audio") })) : showMessage("소리 폴더 경로를 넣으세요"));
-// ⑤ 녹음하고 추론: 길이 + 0.5초를 녹음 → 가장 큰 구간으로 맞춤 → 지금까지의 녹음(새것이 위, 최대 20개)을 한꺼번에 추론. 녹음은 저장하지 않음
+// ⑤ 듣고 추론: 누르면 멈출 때까지 마이크를 열어 두고, 소리가 날 때마다 그 토막(길이 + 0.4초)을 가장 큰 구간으로 맞춰
+// 지금까지의 녹음·파일(새것이 위, 최대 MAX_CLIPS개)과 함께 추론. 녹음은 저장하지 않음
+const MAX_CLIPS = 50;
 const MIC_ERR = { NotAllowedError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
   SecurityError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
   NotFoundError: ["마이크를 찾지 못했습니다", "마이크를 꽂고 다시 누르세요"],
@@ -2054,34 +2060,32 @@ const MIC_ERR = { NotAllowedError: ["마이크 권한이 막혀 있습니다", "
 function recIdle() {
   const b = $("btn-predict-rec");
   b.disabled = false; b.classList.remove("on"); b.style.removeProperty("--p");
-  b.textContent = "● 녹음하고 추론";
+  b.textContent = "● 듣고 추론";
   $("rec-meter").classList.remove("on");
   $("rec-meter").firstElementChild.style.width = "0";
 }
-async function predictClip(rec) {                          // 녹음 하나 → 목록에 쌓고 추론 (조용하면 추론하지 않음)
-  $("predict-issues").innerHTML = "";
-  if (!(DLAudio.peakDb(rec.pcm) >= -40)) {
-    $("predict-issues").innerHTML = `<li>소리가 거의 녹음되지 않았습니다<span class="hint">→ 마이크 음량과 장치를 확인하세요</span></li>`;
-    return;
-  }
-  const secs = st.summary.audio.seconds;
+function clipOf(name, rate, pcm) { return { name, rate, pcm: DLAudio.b64(DLAudio.fit(pcm, rate, st.summary.audio.seconds)) }; }
+async function predictClip(rec) {                          // 들은 토막 하나 → 목록에 쌓고 추론 (너무 조용하면 건너뜀)
+  if (!(DLAudio.peakDb(rec.pcm) >= -40)) return;
   st.recN = (st.recN || 0) + 1;
-  st.recs = [{ name: `녹음 ${st.recN}`, rate: rec.rate, pcm: DLAudio.b64(DLAudio.fit(rec.pcm, rec.rate, secs)) }].concat(st.recs || []).slice(0, 20);
+  st.recs = [clipOf(`녹음 ${st.recN}`, rec.rate, rec.pcm)].concat(st.recs || []).slice(0, MAX_CLIPS);
+  $("predict-issues").innerHTML = "";
   await runPredict({ clips: st.recs });
 }
 $("btn-predict-rec").onclick = async () => {
   const b = $("btn-predict-rec");
-  if (st.recJob) return st.recJob.stop();                    // ■ 멈추기
+  if (st.recJob) return st.recJob.stop();                    // ■ 그만 듣기
   if (!isAudio()) return;
   b.disabled = true;                                         // 마이크를 여는 동안은 글자를 그대로 (단추 폭이 바뀌지 않게)
-  let rec = null;
+  let queue = Promise.resolve();                             // 추론은 하나씩 차례로
   try {
-    st.recJob = DLAudio.record(st.summary.audio.seconds + 0.5, {
-      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 멈추기"; $("rec-meter").classList.add("on"); },
+    st.recJob = DLAudio.listen(st.summary.audio.seconds, {
+      onStart: () => { b.disabled = false; b.classList.add("on"); b.textContent = "■ 그만 듣기"; $("rec-meter").classList.add("on"); },
       onLevel: (m) => ($("rec-meter").firstElementChild.style.width = `${Math.min(100, Math.round(Math.sqrt(m) * 100))}%`),
       onProgress: (f) => b.style.setProperty("--p", `${(f * 100).toFixed(1)}%`),
+      onClip: (rec) => { queue = queue.then(() => predictClip(rec)).catch(showError); },
     });
-    rec = await st.recJob;
+    await st.recJob;
   } catch (e) {
     const m = MIC_ERR[e && e.name];
     st.recJob = null;
@@ -2090,9 +2094,28 @@ $("btn-predict-rec").onclick = async () => {
   }
   st.recJob = null;
   recIdle();
-  if (!rec) return;
-  b.disabled = true;
-  try { await predictClip(rec); } finally { b.disabled = false; }
+};
+// ⑤ 소리 파일로 추론: 브라우저가 읽는 형식(wav·mp3·m4a·ogg)을 하나 이상 골라 8 kHz로 읽고 가장 큰 구간으로 맞춤 (파일은 PC 밖으로 나가지 않음)
+$("btn-predict-files").onclick = () => {
+  if (!isAudio()) return;
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.multiple = true; inp.accept = "audio/*,.wav,.mp3,.m4a,.ogg";
+  inp.onchange = async () => {
+    const files = Array.from(inp.files || []).slice(0, MAX_CLIPS), b = $("btn-predict-files"), label = b.textContent, bad = [], clips = [];
+    if (!files.length) return;
+    b.disabled = true;
+    try {
+      for (const [i, f] of files.entries()) {
+        if (files.length > 1) b.textContent = `읽는 중 ${i + 1}/${files.length}`;
+        try { const a = await DLAudio.decode(f); clips.push(clipOf(f.name, a.rate, a.pcm)); } catch (e) { bad.push(f.name); }
+      }
+    } finally { b.disabled = false; b.textContent = label; }
+    if (!clips.length) return showMessage("소리 파일을 읽지 못했습니다", "wav·mp3·m4a·ogg 파일을 고르세요");
+    st.recs = clips.concat(st.recs || []).slice(0, MAX_CLIPS);
+    await runPredict({ clips: st.recs });
+    if (bad.length) $("predict-issues").innerHTML = `<li>읽지 못한 파일 ${bad.length}개: ${esc(bad.slice(0, 3).join(", "))}${bad.length > 3 ? " …" : ""}</li>`;
+  };
+  inp.click();
 };
 $("btn-predict-csv").onclick = () => (pathVal("predict-path") ? runPredict({ path: pathVal("predict-path") }) : showMessage("CSV 파일 경로를 넣으세요", "예: C:\\data\\new.csv"));
 $("btn-predict-folder").onclick = () => (pathVal("predict-folder") ? runPredict({ folder: pathVal("predict-folder") }) : showMessage("그림 폴더 경로를 넣으세요"));

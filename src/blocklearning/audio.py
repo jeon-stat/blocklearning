@@ -284,9 +284,15 @@ def meta(seconds: float, fitted: int = 0, skipped: Optional[list] = None, non_wa
 
 
 # ------------------------------------------------------------------ 데이터 준비 (소리 작업의 카드·크게 보기)
-QUIET_DB = 30.0           # 조용한 칸: 그 소리의 10 ms 칸 크기 95번째 백분위에서 이만큼 아래 (audio.js의 '조용한 곳에서 나누기'와 같은 기준)
+QUIET_DB, QUIET_NOISE, QUIET_HEAD = 30.0, 10.0, 20.0   # 조용한 칸의 기준 (audio.js의 '조용한 곳에서 나누기'와 같음, quiet_thr)
 THUMB_MELS, THUMB_FRAMES = 16, 32     # 카드 썸네일 스펙트로그램 (멜 32칸을 둘씩 평균 × 시간 32칸)
 VIEW_MAX_FRAMES = 320     # 크게 보기 스펙트로그램의 시간 칸 상한 (10초)
+
+
+def quiet_thr(e) -> float:
+    """10 ms 칸 dB들 → 소리 기준: max(95번째 백분위 − 30, min(10번째 백분위 + 10, 99번째 백분위 − 20)) (audio.js quietThr)."""
+    p10, p95, p99 = np.percentile(e, [10, 95, 99])
+    return float(max(p95 - QUIET_DB, min(p10 + QUIET_NOISE, p99 - QUIET_HEAD)))
 
 
 def clip_stats(x) -> dict:
@@ -298,7 +304,7 @@ def clip_stats(x) -> dict:
     quiet = 0.0
     if m:
         e = 10 * np.log10(np.mean(x[:m * f].reshape(m, f) ** 2, 1) + 1e-12)
-        quiet = float(np.mean(e <= np.percentile(e, 95) - QUIET_DB))
+        quiet = float(np.mean(e <= quiet_thr(e)))
     return {"seconds": round(len(x) / SR, 3), "peak_db": db(float(np.abs(x).max()) if len(x) else 0.0),
             "rms_db": db(float(np.sqrt(np.mean(x * x))) if len(x) else 0.0), "quiet": round(quiet, 3)}
 
@@ -428,7 +434,7 @@ def example_clips(X, sr: int, seconds: float) -> np.ndarray:
 def read_clips(clips: list, seconds: float) -> tuple:
     """화면에서 녹음한 토막 [{name, rate, pcm(base64 int16)}] → (이름, 특징, PCM int16)."""
     if not isinstance(clips, list) or not clips:
-        raise _err("녹음한 소리가 없음", "● 녹음하고 추론을 다시 누르세요")
+        raise _err("녹음한 소리가 없음", "● 듣고 추론을 누르고 말하세요")
     names, out = [], []
     for i, c in enumerate(clips):
         c = c if isinstance(c, dict) else {}

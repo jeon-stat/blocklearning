@@ -244,3 +244,41 @@ def test_js_split_rules():
     assert got["quiet"] == []                                       # 조용하기만 한 파일
     # fit과 같은 창: 짧은 파일은 가운데 두고 앞뒤를 0으로
     assert _js("return A.ranges(new Float32Array(3000).fill(0.2), 8000, 'quiet', 1);") == [[-2500, 5500]]
+    # 조용히 녹음한 짧은 박수 4번 (배경 약 −63 dB, 박수 봉우리 약 −26 dB) → 4토막, 세기가 오르내리는 이어진 소리 → 하나
+    code = """
+      let s = 7; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
+      const r = 8000, clap = new Float32Array(r * 6), cont = new Float32Array(r * 6);
+      for (let i = 0; i < clap.length; i++) { clap[i] = 0.0012 * R(); cont[i] = clap[i] + 0.1 * Math.sin(i * 0.4) * (0.6 + 0.4 * Math.sin(i / 4000)); }
+      for (const a of [0.8, 2.1, 3.4, 4.7]) for (let i = 0; i < r * 0.25; i++) clap[Math.round(a * r) + i] += 0.05 * R() * Math.exp(-i / (r * 0.03));
+      return { clap: A.sounds(clap, r).map(([a, b]) => [a / r, b / r]), cont: A.sounds(cont, r).length };"""
+    got = _js(code)
+    assert [round(a, 1) for a, _ in got["clap"]] == [0.8, 2.1, 3.4, 4.7] and all(b - a < 0.2 for a, b in got["clap"])
+    assert got["cont"] == 1
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node 없음")
+def test_js_listen_detector():
+    # ⑤ 계속 듣기 (48 kHz, 4096씩 들어옴): 1초·2초·5초에 0.4초 소리, 2.6초 소리는 앞 토막(1.8–3.2초) 안이라 따로 잡지 않음
+    code = """
+      let s = 7; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
+      const r = 48000, x = new Float32Array(r * 8);
+      for (let i = 0; i < x.length; i++) x[i] = 0.002 * R();
+      for (const a of [1.0, 2.0, 2.6, 5.0]) for (let i = 0; i < r * 0.4; i++) x[Math.round(a * r) + i] += 0.3 * Math.sin(i * 0.05) * Math.sin(Math.PI * i / (r * 0.4));
+      const d = A.detector(r, 1), got = [];
+      for (let o = 0; o < x.length; o += 4096) for (const c of d.push(x.subarray(o, o + 4096))) got.push(c);
+      const quiet = A.detector(r, 1);
+      let n = 0;
+      for (let o = 0; o < r * 3; o += 4096) n += quiet.push(x.subarray(0, 4096).map((v) => v * 0.5)).length;
+      const run = (y) => { const e = A.detector(r, 1); let m = 0; for (let o = 0; o < y.length; o += 4096) m += e.push(y.subarray(o, o + 4096)).length; return m; };
+      const zeros = new Float32Array(r * 4);                      // 마이크가 막 열릴 때의 0.5초 0 → 배경
+      for (let i = r / 2; i < zeros.length; i++) zeros[i] = 0.01 * R();
+      const jump = new Float32Array(r * 12);                      // 배경이 2초에 20 dB 커짐 (헛토막 하나는 어쩔 수 없음) → 9초 단어도 잡음
+      for (let i = 0; i < jump.length; i++) jump[i] = (i < r * 2 ? 0.002 : 0.02) * R();
+      for (let i = 0; i < r * 0.4; i++) jump[r * 9 + i] += 0.5 * Math.sin(i * 0.05) * Math.sin(Math.PI * i / (r * 0.4));
+      return { lens: got.map((c) => c.length), heads: got.map((c) => { let k = 0; while (Math.abs(c[k]) < 0.02) k++; return k / r; }), quiet: n,
+               zeros: run(zeros), jump: run(jump) };"""
+    got = _js(code)
+    assert got["lens"] == [67200] * 3                                # (1초 + 0.4초) × 48000
+    assert all(0.19 <= h <= 0.23 for h in got["heads"])             # 소리 시작 0.2초 앞부터
+    assert got["quiet"] == 0 and got["zeros"] == 0                  # 배경 소음만으로는 잡지 않음
+    assert got["jump"] == 2

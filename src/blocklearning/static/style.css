@@ -640,6 +640,8 @@ main > #step-home { background: transparent; border: none; box-shadow: none; pad
 }
 .proj-card .pt { white-space: nowrap; }
 .proj-card .pa { display: flex; flex-wrap: nowrap; }
+#lab-jobs .pc-foot { flex-wrap: wrap; gap: 6px; }
+#lab-jobs .pc-foot .pa { margin-left: auto; }
 button.icon { min-height: 30px; width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 button.icon svg { width: 16px; height: 16px; }
 body.app #step-model.is-empty:not([hidden]) { height: auto; display: block; }
