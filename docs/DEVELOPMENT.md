@@ -1,6 +1,6 @@
 # BlockLearning 개발·구조 문서
 
-사용법은 [사용 설명서](https://jeon-stat.github.io/blocklearning/guide.html)를 보세요. 이 문서는 구조, 세부 기능, 개발·배포 방법을 적습니다.
+사용법은 [사용 설명서](https://blocklearning.co.kr/guide.html)를 보세요. 이 문서는 구조, 세부 기능, 개발·배포 방법을 적습니다.
 
 ## 웹 버전 (GitHub Pages)
 

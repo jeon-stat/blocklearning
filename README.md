@@ -3,7 +3,7 @@
 파이썬·딥러닝 코드를 몰라도 브라우저 화면에서 **블록(층)을 선으로 이어** 딥러닝 모델을 만들고, 학습하고, 결과를 보는 도구입니다.
 센서·설비·심전도 같은 시계열, 표 데이터, 이미지(흑백·컬러)를 다룹니다.
 
-### 👉 [사용 설명서 (설치부터 학습까지)](https://jeon-stat.github.io/blocklearning/guide.html)
+### 👉 [사용 설명서 (설치부터 학습까지)](https://blocklearning.co.kr/guide.html)
 
 설치, GPU 설정, GPU 서버에서 쓰기, 단계별 사용법, 문제 해결을 화면과 함께 정리했습니다.
 
@@ -13,7 +13,7 @@
 
 ## 바로 써 보기
 
-설치 없이 브라우저에서: **https://jeon-stat.github.io/blocklearning/**
+설치 없이 브라우저에서: **https://blocklearning.co.kr/**
 
 계산은 모두 그 브라우저 안에서 하고, 고른 데이터는 PC 밖으로 나가지 않습니다. 처음 열 때 10~20초 걸립니다.
 
@@ -27,9 +27,9 @@ python -m blocklearning        # 실행: 브라우저가 열립니다 (끝내려
 ```
 
 - **NVIDIA GPU로 학습하려면** 먼저 GPU용 PyTorch를 까세요. 그냥 설치하면 Windows에서는 CPU용이 깔립니다.
-  `pip install torch --index-url https://download.pytorch.org/whl/cu126` ([자세히](https://jeon-stat.github.io/blocklearning/guide.html#gpu))
+  `pip install torch --index-url https://download.pytorch.org/whl/cu126` ([자세히](https://blocklearning.co.kr/guide.html#gpu))
 - **새 버전으로:** `pip install -U blocklearning`
-- **GPU 서버에서:** 서버에 SSH로 들어가 위처럼 실행하면, 내 PC 브라우저로 여는 방법이 명령창에 나옵니다 ([자세히](https://jeon-stat.github.io/blocklearning/guide.html#server))
+- **GPU 서버에서:** 서버에 SSH로 들어가 위처럼 실행하면, 내 PC 브라우저로 여는 방법이 명령창에 나옵니다 ([자세히](https://blocklearning.co.kr/guide.html#server))
 
 ## 쓰는 순서
 
@@ -44,7 +44,7 @@ python -m blocklearning        # 실행: 브라우저가 열립니다 (끝내려
 
 학습한 모델은 PyTorch·TensorFlow 코드나 TorchScript(`.pt`) 파일로 내보낼 수 있습니다.
 
-큰 작업용으로 AdamW·SGD, 학습률 스케줄(cosine·warmup), gradient clipping, 혼합 정밀도(AMP), 이어서 학습, 컬러·224×224 그림, torchvision 사전학습 CNN(ResNet·EfficientNet·ConvNeXt·ViT, 설치형)을 씁니다 ([자세히](https://jeon-stat.github.io/blocklearning/guide.html#heavy)).
+큰 작업용으로 AdamW·SGD, 학습률 스케줄(cosine·warmup), gradient clipping, 혼합 정밀도(AMP), 이어서 학습, 컬러·224×224 그림, torchvision 사전학습 CNN(ResNet·EfficientNet·ConvNeXt·ViT, 설치형)을 씁니다 ([자세히](https://blocklearning.co.kr/guide.html#heavy)).
 
 ## 할 수 있는 과제와 예시 데이터
 
@@ -66,7 +66,7 @@ python -m blocklearning        # 실행: 브라우저가 열립니다 (끝내려
 
 ## 더 보기
 
-- [사용 설명서](https://jeon-stat.github.io/blocklearning/guide.html): 설치부터 사용, 문제 해결까지
+- [사용 설명서](https://blocklearning.co.kr/guide.html): 설치부터 사용, 문제 해결까지
 - [개발·구조 문서](docs/DEVELOPMENT.md): 웹 버전 구조, 세부 기능, 개발·시험·배포
 - [보안](SECURITY.md) · [개인정보처리방침](privacy.html) · [PyPI](https://pypi.org/project/blocklearning/)
 

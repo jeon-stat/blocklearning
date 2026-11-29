@@ -24,7 +24,7 @@ dependencies = ["numpy>=1.24", "torch>=2.0", "pillow>=9"]
 image = []                          # 예전 설치 명령 호환 (pillow는 이제 기본으로 들어감)
 
 [project.urls]
-Homepage = "https://jeon-stat.github.io/blocklearning/"
+Homepage = "https://blocklearning.co.kr/"
 Source = "https://github.com/jeon-stat/blocklearning"
 Issues = "https://github.com/jeon-stat/blocklearning/issues"
 

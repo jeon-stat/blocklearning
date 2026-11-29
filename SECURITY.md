@@ -13,7 +13,7 @@ not in public issues.
 
 ## 대상
 
-- 웹 버전 (https://jeon-stat.github.io/blocklearning/)
+- 웹 버전 (https://blocklearning.co.kr/)
 - 설치형 (`pip install blocklearning`): 최신 버전만 고칩니다.
 
 ## 설계상 지키는 것
