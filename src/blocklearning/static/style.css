@@ -1198,3 +1198,9 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 .loss-term .lopt { white-space: nowrap; }
 #lab-jobs .pa button.icon { min-height: 34px; width: 34px; padding: 0; }   /* 데이터 준비 작업 카드: 홈 카드와 같은 크기 */
 #lab-jobs .pa button.icon svg { width: 20px; height: 20px; }
+#predict-inputs .row > .path + button { flex: none; min-width: 172px; }   /* ⑤ 파일·폴더 줄: 단추 폭을 맞춰 입력 칸 끝이 나란히 */
+@media (max-width: 640px) {                               /* ⑤ 폰: 입력 칸을 한 줄 다 쓰고 단추는 아래로 (안내 글이 잘리지 않게) */
+  #predict-inputs .row { flex-wrap: wrap; }
+  #predict-inputs .row > .path { flex: 1 1 100%; }
+}
+.flow .fs > table.tab { display: block; max-width: 100%; overflow-x: auto; }   /* 샘플 따라가 보기: 열이 많은 표 입력은 그 칸 안에서만 가로로 밀어 보기 (화면 전체가 밀리지 않게) */

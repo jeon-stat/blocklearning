@@ -1369,7 +1369,7 @@ function mount(els, opts) {
   }
   function drawPalette() {
     if (!els.palette.querySelector(".psearch")) {
-      els.palette.innerHTML = `<input class="psearch" type="search" placeholder="블록 찾기 (예: attention, LSTM, norm)" aria-label="블록 찾기"><div class="plist"></div>`;
+      els.palette.innerHTML = `<input class="psearch" type="search" placeholder="블록 찾기 (예: LSTM)" aria-label="블록 찾기"><div class="plist"></div>`;
       const box = els.palette.querySelector(".psearch");
       box.addEventListener("input", () => { search = box.value.trim().toLowerCase(); drawPalette(); });
       box.addEventListener("mousedown", (e) => e.stopPropagation());

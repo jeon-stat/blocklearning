@@ -1171,7 +1171,7 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
   const lmax = Math.max(0, ...loss, ...(hasVal ? vloss.filter((v) => v !== undefined && v !== null) : [])) || 1;
   s += `<text x="${L + pw + 6}" y="${yv(1) + 4}" font-size="11" fill="#d63a2f">${Number(lmax.toPrecision(2))}</text>` +
     `<text x="${L + pw + 6}" y="${yv(0) + 4}" font-size="11" fill="#d63a2f">0</text>`;
-  if (!n) s += `<text x="${L + pw / 2}" y="${T + ph / 2}" font-size="13" text-anchor="middle" fill="#94a3b8">[학습 시작]을 누르면 epoch마다 곡선이 그려집니다</text>`;
+  if (!n && !st.training) s += `<text x="${L + pw / 2}" y="${T + ph / 2}" font-size="13" text-anchor="middle" fill="#94a3b8">[학습 시작]을 누르면 epoch마다 곡선이 그려집니다</text>`;
   if (n) {
     const xs = (i) => L + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
     const lp = loss.map((v, i) => `${xs(i).toFixed(1)},${yv(v / lmax).toFixed(1)}`);
@@ -1391,6 +1391,20 @@ $("gen-csv").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 // ---------------- 시계열 예측 결과: MAE (원래 단위)·단순 예측과 비교·몇 칸 뒤까지 맞히는지·시험 창 예시
+function horizonChart(model, naive, w = 300, h = 130) {   // 몇 칸 뒤 MAE: 세로축은 0부터 (작은 차이가 크게 출렁여 보이지 않게), 눈금·칸 표시
+  const L = 40, R = 8, T = 6, B = 20, pw = w - L - R, ph = h - T - B, n = model.length;
+  const mx = Math.max(1e-12, ...model, ...naive);
+  const X = (i) => L + (n === 1 ? pw / 2 : (i / (n - 1)) * pw), Y = (v) => T + (1 - v / mx) * ph;
+  const pts = (v) => v.map((y, i) => `${X(i).toFixed(1)},${Y(y).toFixed(1)}`).join(" ");
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="series">`;
+  for (const f of [0, 0.5, 1]) s += `<line x1="${L}" x2="${L + pw}" y1="${Y(f * mx)}" y2="${Y(f * mx)}" stroke="#e3e6eb"/>` +
+    `<text x="${L - 4}" y="${Y(f * mx) + 4}" font-size="10" text-anchor="end" fill="#6b7280">${Number((f * mx).toPrecision(2))}</text>`;
+  if (naive.length) s += `<polyline fill="none" stroke="${FC_COLORS.naive}" stroke-width="1.4" stroke-dasharray="4 3" points="${pts(naive)}"/>`;
+  s += `<polyline fill="none" stroke="${FC_COLORS.pred}" stroke-width="2" points="${pts(model)}"/>` +
+    `<text x="${L}" y="${h - 5}" font-size="10" fill="#6b7280">1칸 뒤</text>` +
+    `<text x="${L + pw}" y="${h - 5}" font-size="10" text-anchor="end" fill="#6b7280">${n}칸 뒤</text>`;
+  return s + `</svg>`;
+}
 function fcVerdict(r) {
   const better = r.naive_mae > 0 ? 1 - r.mae / r.naive_mae : 0, tr = r.train_metric, t = r.test_metric;
   if (better <= 0) return ["bad", `시험 구간의 평균 오차(MAE ${Number(r.mae.toPrecision(4))})가 단순 예측(${r.naive_name}, ${Number(r.naive_mae.toPrecision(4))})보다 크거나 같습니다.`,
@@ -1415,8 +1429,8 @@ function renderFcResult(r) {
   renderWarnings("train-warnings", r.warnings);
   renderConfusion("train-confusion", null);
   const H = r.mae_by_step.length;
-  $("train-scatter").innerHTML = `<h3>몇 칸 뒤까지 맞히나 (시험 구간)</h3>` +
-    svgSeries([{ v: r.naive_by_step, color: FC_COLORS.naive, dash: "4 3" }, { v: r.mae_by_step, color: FC_COLORS.pred, width: 2 }], 300, 120) +
+  $("train-scatter").innerHTML = `<h3>몇 칸 뒤까지 맞히나 (시험 구간 MAE)</h3>` +
+    horizonChart(r.mae_by_step, r.naive_by_step || []) +
     `<p class="muted"><span style="color:${FC_COLORS.pred}">━</span> 모델 · <span style="color:${FC_COLORS.naive}">┅</span> 단순 예측</p>`;
   $("det-box").hidden = false;
   $("det-box").innerHTML = `<div class="row det-head"><h3>시험 구간에서 예측한 모습</h3></div>` +
@@ -1452,7 +1466,11 @@ function aeVerdict(r) {
 function aeHist(r, th) {                                   // 점수 분포: 정상(초록)·이상(빨강) 막대, 기준값 세로선
   const all = r.scores.concat(r.train_scores), sorted = all.slice().sort((a, b) => a - b);
   const hi = Math.max(sorted[Math.floor(sorted.length * 0.99)] || 1, th * 1.2), nb = 30, W = 560, Hh = 150, B = 22;
-  const bins = (arr) => { const c = new Array(nb).fill(0); arr.forEach((s) => c[Math.min(nb - 1, Math.floor((s / hi) * nb))]++); return c; };
+  const lo0 = Math.min(sorted[Math.floor(sorted.length * 0.01)] || 0, th);
+  const logx = lo0 > 0 && hi / lo0 > 20;                   // 점수가 여러 자릿수에 걸치면 로그 눈금 (정상이 맨 왼쪽 한 칸에 몰리지 않게)
+  const lo = logx ? Math.max(lo0, hi * 1e-4) : 0;
+  const pos = (s) => Math.max(0, Math.min(1, logx ? Math.log(Math.max(s, lo) / lo) / Math.log(hi / lo) : s / hi));
+  const bins = (arr) => { const c = new Array(nb).fill(0); arr.forEach((s) => c[Math.min(nb - 1, Math.floor(pos(s) * nb))]++); return c; };
   const nor = bins(r.scores.filter((_, i) => r.labels[i] === 0)), ab = bins(r.scores.filter((_, i) => r.labels[i] === 1));
   const mx = Math.max(1, ...nor, ...ab), bw = (W - 8) / nb;
   let s = `<svg viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" class="ae-hist">`;
@@ -1461,10 +1479,10 @@ function aeHist(r, th) {                                   // 점수 분포: 정
     s += `<rect x="${x}" y="${Hh - B - hn}" width="${bw / 2 - 1}" height="${hn}" fill="#16a34a" opacity=".75"/>` +
       `<rect x="${x + bw / 2}" y="${Hh - B - ha}" width="${bw / 2 - 1}" height="${ha}" fill="#e11d48" opacity=".75"/>`;
   }
-  const tx = 4 + Math.min(1, th / hi) * (W - 8);
+  const tx = 4 + pos(th) * (W - 8);
   s += `<line x1="${tx}" y1="0" x2="${tx}" y2="${Hh - B}" stroke="#0f172a" stroke-width="2" stroke-dasharray="4 3"/>` +
     `<text x="${tx + 4}" y="12" font-size="11" fill="#0f172a">기준값</text>` +
-    `<text x="4" y="${Hh - 6}" font-size="11" fill="#6b7280">0</text><text x="${W - 4}" y="${Hh - 6}" font-size="11" text-anchor="end" fill="#6b7280">${Number(hi.toPrecision(2))}+</text>`;
+    `<text x="4" y="${Hh - 6}" font-size="11" fill="#6b7280">${logx ? Number(lo.toPrecision(2)) : 0}</text><text x="${W - 4}" y="${Hh - 6}" font-size="11" text-anchor="end" fill="#6b7280">${Number(hi.toPrecision(2))}+</text>`;
   return s + `</svg>`;
 }
 function renderAeResult(r) {
