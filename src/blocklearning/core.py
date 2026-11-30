@@ -549,8 +549,8 @@ class Studio:
                     **({"audio": audio_view(f"new/{i}", pcm[i])} if pcm is not None else {})}
         i = int(b.get("sample_index", 0))
         if not 0 <= i < len(d.y_test):
-            raise UserError(f"시험 샘플 번호 {i}이(가) 없음", f"0–{len(d.y_test) - 1} 사이로 고르세요")
-        return {"x": d.X_test[i], "label": d.label_text("test", i), "name": f"시험 샘플 {i}", "index": i,
+            raise UserError(f"test 샘플 번호 {i}이(가) 없음", f"0–{len(d.y_test) - 1} 사이로 고르세요")
+        return {"x": d.X_test[i], "label": d.label_text("test", i), "name": f"test 샘플 {i}", "index": i,
                 **({"audio": audio_view(f"test/{i}", d.audio["test"][i])} if d.audio else {})}
 
     def api_audio(self, b: dict) -> dict:
@@ -658,12 +658,31 @@ class Studio:
         frozen = self.frozen_names(graph)
         return {k: v for k, v in weights.items() if k not in frozen} if frozen else weights
 
+    def run_macs(self, graph) -> Optional[int]:
+        """지금 데이터에서 그 모델의 곱셈·덧셈 수 (정확도–연산량 그래프). 그래프마다 한 번만 셈."""
+        import json
+        from blocklearning.analysis import model_cost
+        d = self.data
+        k = json.dumps([graph, self.data_key()], sort_keys=True)
+        cache = self.__dict__.setdefault("_macs_cache", {})
+        if k not in cache:
+            try:
+                cache[k] = model_cost(graph, d.length, d.n_out, d.image)["macs"]
+            except Exception:                                   # 세지 못하는 그래프: 그래프에서만 빠짐
+                cache[k] = None
+        return cache[k]
+
     def runs_view(self) -> list:
         key = self.data_key()
         keep = ("metric_name", "test_metric", "train_metric", "epochs_done", "mae", "curve")   # curve: 기록 둘 비교에서 곡선 겹쳐 보기
-        return [{"n": r["n"], "time": r["time"], "graph": r["graph"], "settings": r["settings"],
-                 "results": {k: r["results"].get(k) for k in keep}, "data_ok": r.get("data_key") == key,
-                 "weights": r["n"] in self.run_weights, "current": r["n"] == self.current_run} for r in self.runs]
+        out = []
+        for r in self.runs:
+            ok = r.get("data_key") == key
+            out.append({"n": r["n"], "time": r["time"], "graph": r["graph"], "settings": r["settings"],
+                        "results": {k: r["results"].get(k) for k in keep}, "data_ok": ok,
+                        "macs": self.run_macs(r["graph"]) if ok and self.data is not None else None,
+                        "weights": r["n"] in self.run_weights, "current": r["n"] == self.current_run})
+        return out
 
     def api_runs(self, b: Optional[dict] = None) -> dict:
         return {"runs": self.runs_view()}

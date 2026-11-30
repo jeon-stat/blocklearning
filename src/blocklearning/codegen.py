@@ -173,7 +173,7 @@ def _io_doc(plan: Plan, data_info: Optional[dict], channels_last: bool) -> list:
     info = data_info or {}
     cats = [c["name"] for c in info.get("inputs") or [] if c.get("kind") == "cat"]
     if cats:
-        lines.append(f"글자 열 ({', '.join(cats)})은 값마다 0/1 칸 하나로 바꿔 넣음 (원-핫). 빈 숫자 칸은 학습 데이터의 평균.")
+        lines.append(f"글자 열 ({', '.join(cats)})은 값마다 0/1 칸 하나로 바꿔 넣음 (원-핫). 빈 숫자 칸은 train 데이터의 평균.")
     head = next((s.cfg for s in plan.steps if s.type == "output" and s.cfg.get("head") == "grid"), None)
     if head:
         G, A = head["grid"], head["per_cell"]
@@ -212,7 +212,7 @@ def _io_doc(plan: Plan, data_info: Optional[dict], channels_last: bool) -> list:
         lines.append(f"소리: wav → {au['rate']} Hz 모노 → 길이 {au['seconds']:g}초로 맞춤 (짧으면 가운데 두고 0 채움, 길면 소리가 가장 큰 구간) "
                      f"→ 로그 멜 {au['n_mels']}칸 × 시간 {au['frames']}칸 (dB, 클립 최대 0 · 바닥 -{au['top_db']:g}). "
                      "멜 칸이 채널 (채널 0 = 가장 낮은 소리). 아래 wav_features()·load_wav_folder()")
-    lines.append("데이터 준비: BlockLearning처럼 학습 데이터의 열마다 평균·표준편차로 정규화한 뒤 위 모양으로 바꿔 넣으세요.")
+    lines.append("데이터 준비: BlockLearning처럼 train 데이터의 열마다 평균·표준편차로 정규화한 뒤 위 모양으로 바꿔 넣으세요.")
     return lines
 
 
@@ -575,7 +575,7 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
                   "    model = train(StudioModel(), (X - mean) / std, y)",
                   "    with torch.no_grad():",
                   "        pred = model(torch.as_tensor((X - mean) / std, dtype=torch.float32)).argmax(1).numpy()",
-                  '    print("학습 데이터 정확도", float((pred == y).mean()), classes)', ""]
+                  '    print("train 데이터 정확도", float((pred == y).mean()), classes)', ""]
         return "\n".join(lines)
     lines += ['if __name__ == "__main__":', "    model = StudioModel().eval()",
               f"    x = torch.randn({ex_shape})", "    with torch.no_grad():",

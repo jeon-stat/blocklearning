@@ -725,9 +725,9 @@ function onData(s) {
   const task = multi ? `여러 정답 (${s.targets.length}개)` : s.task === "classification" ? `분류 (${s.classes.length}클래스)` : det ? `객체 탐지 (${s.classes.length}클래스)`
     : fc ? "시계열 예측" : ae ? "이상 탐지" : seg ? `구간 분할 (${s.classes.length}상태)` : s.task === "generation" ? "생성" : "회귀";
   const tab = inputKind() === "tabular" && !s.image;
-  const cards = fc ? [["학습 창", s.n_train], ["시험 창 (뒤쪽 구간)", s.n_test], ["입력 길이", `지난 ${s.length}개`], ["예측 길이", `다음 ${fc.horizon}개`],
+  const cards = fc ? [["train 창", s.n_train], ["test 창 (뒤쪽 구간)", s.n_test], ["입력 길이", `지난 ${s.length}개`], ["예측 길이", `다음 ${fc.horizon}개`],
     ["맞힐 값 열", esc(fc.column)], ["점 수", fc.n_points]]
-    : [[det ? "학습 그림" : ae ? "학습 샘플 (정상만)" : "학습 샘플", s.n_train], [det ? "시험 그림" : "시험 샘플", s.n_test],
+    : [[det ? "train 그림" : ae ? "train 샘플 (정상만)" : "train 샘플", s.n_train], [det ? "test 그림" : "test 샘플", s.n_test],
       ...(s.audio ? [["길이", `${s.audio.seconds}초`], ["스펙트로그램", `${s.audio.n_mels}×${s.audio.frames}`]]
         : [s.image ? ["크기 (픽셀)", `${s.image[0]}×${s.image[1]}`] : [tab ? "측정 항목 (열)" : "길이 (시점)", s.input_columns ? s.input_columns.length : s.length]]), ["과제", task]];
   if (s.audio && s.audio.fitted && !(s.predict_kinds || []).includes("example")) cards.push(["길이를 맞춘 파일", s.audio.fitted]);
@@ -1088,7 +1088,7 @@ $("train-confusion").onclick = async (e) => {            // 혼동 행렬 칸 �
     const im = st.summary.image, tab = inputKind() === "tabular" && !im;
     const au = st.summary.audio;
     const pic = (v) => (au ? specPic(v, au.n_mels, au.frames, 96, 40) : im ? svgImage(v, im[0], im[1], Math.max(2, Math.round(40 / im[1]))) : tab ? "" : svgLine(v, 120, 34));
-    const item = (it) => `<button data-idx="${it.index}" title="시험 샘플 ${it.index} 따라가 보기">${pic(it.input)}<span>#${it.index}</span></button>`;
+    const item = (it) => `<button data-idx="${it.index}" title="test 샘플 ${it.index} 따라가 보기">${pic(it.input)}<span>#${it.index}</span></button>`;
     $("cm-pick").hidden = false;
     $("cm-pick").innerHTML = `<div class="cm-pick-head"><b>정답 '${esc(names[i])}' → 예측 '${esc(names[j])}'</b> ${i === j ? "(맞힌 샘플)" : "(틀린 샘플)"} ${r.indices.length}개` +
       (r.indices.length > r.items.length ? ` · 처음 ${r.items.length}개` : "") + ` <button class="x" data-close="1" aria-label="닫기">×</button></div>` +
@@ -1226,7 +1226,7 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
       : `<text x="${L}" y="${H - 8}" font-size="11" fill="#6b7280">epoch 1</text>` +
         `<text x="${L + pw}" y="${H - 8}" font-size="11" text-anchor="end" fill="#6b7280">${n}</text>`;
   }
-  const legend = [[`시험 ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : metricName === "mean" ? "평균" : "R²"}`, "#1f5fd1", ""],
+  const legend = [[`test ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : metricName === "mean" ? "평균" : "R²"}`, "#1f5fd1", ""],
     ["loss", "#d63a2f", ""]];
   if (hasVal) legend.push(["검증 loss", "#d63a2f", "4 3"], ["가장 좋았던 epoch", "#16a34a", "v"]);
   let lx = L;
@@ -1263,7 +1263,7 @@ async function runTrain(resume) {                           // resume: 지금 �
       renderLossParts(j.progress);
       const last = j.progress[j.progress.length - 1];
       const left = last && last.epoch < epochs ? ` · 약 ${fmtLeft(((performance.now() - t0) / 1000 / last.epoch) * (epochs - last.epoch))} 남음` : "";
-      if (last) $("train-status").textContent = `epoch ${last.epoch} · loss ${last.loss.toFixed(4)} · 시험 ${metricText(metric, last.test_metric)}${left}`;
+      if (last) $("train-status").textContent = `epoch ${last.epoch} · loss ${last.loss.toFixed(4)} · test ${metricText(metric, last.test_metric)}${left}`;
       trainBusy(true, last ? last.epoch / epochs : null);
     });
     if (j.state === "done") {
@@ -1277,7 +1277,7 @@ async function runTrain(resume) {                           // resume: 지금 �
       const r = j.result;
       $("train-status").textContent = r.stopped ? `멈춤 (${r.epochs_done} epoch)` : "끝남";
       loadRuns();
-      showMessage(`${r.stopped ? `학습 멈춤 (${r.epochs_done} epoch)` : "학습 끝남"}: 시험 ${metricText(r.metric_name, r.test_metric)}`,
+      showMessage(`${r.stopped ? `학습 멈춤 (${r.epochs_done} epoch)` : "학습 끝남"}: test ${metricText(r.metric_name, r.test_metric)}`,
         "", "", true);
     } else if (j.state === "cancelled") $("train-status").textContent = "멈춤";
     else { $("train-status").textContent = "실패"; showMessage("학습 실패", "학습률을 낮추거나 블록을 바꿔 보세요", j.error); }
@@ -1299,16 +1299,16 @@ function trainBusy(on, frac = null) {                         // 학습 중: 도
 $("btn-train-stop").onclick = () => st.trainJob && api(`/api/jobs/${st.trainJob}/cancel`, {}).catch(showError);
 function renderSegResult(r) {                             // 구간 분할: 시점 정확도·혼동 행렬, 시험 창의 정답·예측 띠
   const names = st.summary.classes, a = r.test_metric;
-  const v = a >= 0.9 ? ["good", `시험 시점의 ${pct(a)}를 맞혔습니다.`, ""]
-    : a >= 0.7 ? ["warn", `시험 시점의 ${pct(a)}를 맞혔습니다. 짧은 상태를 놓치는 곳이 있습니다.`, "Epochs를 늘리거나 다른 대표 모델(U-Net식)을 써 보세요."]
-    : ["bad", `시험 시점의 ${pct(a)}만 맞혔습니다.`, "Epochs를 늘리거나, 필터를 더 넓게 보는 모델(TCN)을 써 보세요."];
-  $("train-result").innerHTML = kv([["Epochs", epochsText(r)], ["시험 시점 정확도", `<b>${pct(a)}</b>`], ["학습 시점 정확도", pct(r.train_metric)]]) +
+  const v = a >= 0.9 ? ["good", `test 시점의 ${pct(a)}를 맞혔습니다.`, ""]
+    : a >= 0.7 ? ["warn", `test 시점의 ${pct(a)}를 맞혔습니다. 짧은 상태를 놓치는 곳이 있습니다.`, "Epochs를 늘리거나 다른 대표 모델(U-Net식)을 써 보세요."]
+    : ["bad", `test 시점의 ${pct(a)}만 맞혔습니다.`, "Epochs를 늘리거나, 필터를 더 넓게 보는 모델(TCN)을 써 보세요."];
+  $("train-result").innerHTML = kv([["Epochs", epochsText(r)], ["test 시점 정확도", `<b>${pct(a)}</b>`], ["train 시점 정확도", pct(r.train_metric)]]) +
     `<div class="verdict ${v[0]}"><b>${esc(v[1])}</b>${v[2] ? `<div>다음: ${esc(v[2])}</div>` : ""}</div>`;
   renderWarnings("train-warnings", r.warnings);
   renderConfusion("train-confusion", r.confusion, r.recall, "시점마다 센 혼동 행렬");
   $("train-scatter").innerHTML = "";
   $("det-box").hidden = false;
-  $("det-box").innerHTML = `<h3>시험 창 (상태가 많이 바뀌는 것)</h3><div class="seg-gallery">` + r.seg_samples.map((p) =>
+  $("det-box").innerHTML = `<h3>test 창 (상태가 많이 바뀌는 것)</h3><div class="seg-gallery">` + r.seg_samples.map((p) =>
     `<div class="fc-card">${svgLine(p.x, 300, 60)}${segStrip(p.truth, 300)}${segStrip(p.pred, 300)}<div class="muted">맞힌 시점 ${pct(p.acc)}</div></div>`).join("") +
     `</div><p class="muted fc-legend">띠: 위 = 정답, 아래 = 예측</p>` + segLegend(names);
 }
@@ -1318,20 +1318,20 @@ function renderMultiResult(r, pick = 0) {                  // 정답 여러 개:
   pick = Math.max(0, Math.min(pick, r.heads.length - 1));
   const one = (h, v) => (v === null || v === undefined ? "-" : h.kind === "class" ? pct(v) : `R² ${v.toFixed(3)}`);
   const h = r.heads[pick];
-  const rows = [["Epochs", epochsText(r)], ["시험 평균", `<b>${r.test_metric.toFixed(3)}</b>`], ["학습 평균", r.train_metric === null || r.train_metric === undefined ? "-" : r.train_metric.toFixed(3)]];
+  const rows = [["Epochs", epochsText(r)], ["test 평균", `<b>${r.test_metric.toFixed(3)}</b>`], ["train 평균", r.train_metric === null || r.train_metric === undefined ? "-" : r.train_metric.toFixed(3)]];
   const val = (v) => (v === null || v === undefined ? "-" : h.kind === "class" ? pct(v) : v.toFixed(3));   // 이름 칸에 정확도·R²가 있으니 값만
-  const detail = [[`시험 ${h.kind === "class" ? "정확도" : "R²"}`, `<b>${val(h.metric)}</b>`], [`학습 ${h.kind === "class" ? "정확도" : "R²"}`, val(h.train_metric)]];
-  if (h.kind === "value") detail.push(["시험 평균 오차 MAE", Number(h.mae.toPrecision(4))]);
+  const detail = [[`test ${h.kind === "class" ? "정확도" : "R²"}`, `<b>${val(h.metric)}</b>`], [`train ${h.kind === "class" ? "정확도" : "R²"}`, val(h.train_metric)]];
+  if (h.kind === "value") detail.push(["test 평균 오차 MAE", Number(h.mae.toPrecision(4))]);
   $("train-result").innerHTML = kv(rows) +
     `<div class="head-tabs" role="tablist">${r.heads.map((x, i) => `<button type="button" role="tab" data-head="${i}" aria-selected="${i === pick}">${esc(x.name)} <b>${one(x, x.metric)}</b></button>`).join("")}</div>` +
     kv(detail);
   renderWarnings("train-warnings", r.warnings);
   if (h.kind === "class") {
-    renderConfusion("train-confusion", h.confusion, h.recall, `시험 데이터 · ${h.name}`, false, h.classes);
+    renderConfusion("train-confusion", h.confusion, h.recall, `test 데이터 · ${h.name}`, false, h.classes);
     $("train-scatter").innerHTML = "";
   } else {
     renderConfusion("train-confusion", null);
-    renderScatter("train-scatter", h.scatter, h.mae, `시험 데이터 · ${h.name}`);
+    renderScatter("train-scatter", h.scatter, h.mae, `test 데이터 · ${h.name}`);
   }
 }
 $("train-result").addEventListener("click", (e) => {
@@ -1352,15 +1352,15 @@ function renderTrainResult(r) {
   const m = (v) => (v === null || v === undefined ? "-" : Number(v.toPrecision(4)));
   const has = (v) => v !== null && v !== undefined;
   const base = isAcc ? baselineOf(r) : null;
-  const rows = [["Epochs", epochsText(r)], [`시험 ${isAcc ? "정확도" : "R²"}`, `<b>${f(r.test_metric)}</b>`]];
-  if (has(r.train_metric)) rows.push([`학습 ${isAcc ? "정확도" : "R²"}`, f(r.train_metric)]);
+  const rows = [["Epochs", epochsText(r)], [`test ${isAcc ? "정확도" : "R²"}`, `<b>${f(r.test_metric)}</b>`]];
+  if (has(r.train_metric)) rows.push([`train ${isAcc ? "정확도" : "R²"}`, f(r.train_metric)]);
   if (has(base)) rows.push(["찍기 기준", pct(base)]);
-  if (!isAcc) rows.push(["시험 평균 오차 MAE", m(r.mae)], ["찍기 기준", `R² 0 <span class="muted">(늘 평균값만 답할 때)</span>`]);
+  if (!isAcc) rows.push(["test 평균 오차 MAE", m(r.mae)], ["찍기 기준", `R² 0 <span class="muted">(늘 평균값만 답할 때)</span>`]);
   const v = verdict(r, base);
   $("train-result").innerHTML = kv(rows) + (v ? `<div class="verdict ${v[0]}"><b>${esc(v[1])}</b>${v[2] ? `<div>다음: ${esc(v[2])}</div>` : ""}</div>` : "");
   renderWarnings("train-warnings", r.warnings);
-  renderConfusion("train-confusion", r.confusion, r.recall, "시험 데이터", Array.isArray(r.pred));
-  renderScatter("train-scatter", r.scatter, r.mae, "시험 데이터");
+  renderConfusion("train-confusion", r.confusion, r.recall, "test 데이터", Array.isArray(r.pred));
+  renderScatter("train-scatter", r.scatter, r.mae, "test 데이터");
 }
 // ---------------- 생성 결과: 복원 오차, 시험 샘플과 되살린 것, 새 샘플 만들기 (정규분포에서 뽑아 디코더로)
 function genPic(v, w = 150) {                              // 샘플 하나 → 그림·신호·표 한 줄
@@ -1372,11 +1372,11 @@ function genPic(v, w = 150) {                              // 샘플 하나 → 
 function renderGenResult(r) {
   const wide = st.summary.image ? "" : " wide";               // 신호·표는 칸을 넓게
   const m = (v) => (v === null || v === undefined ? "-" : Number(v.toPrecision(4)));
-  $("train-result").innerHTML = kv([["Epochs", epochsText(r)], ["시험 복원 오차", `<b>${m(r.test_metric)}</b>`], ["학습 복원 오차", m(r.train_metric)]]);
+  $("train-result").innerHTML = kv([["Epochs", epochsText(r)], ["test 복원 오차", `<b>${m(r.test_metric)}</b>`], ["train 복원 오차", m(r.train_metric)]]);
   renderWarnings("train-warnings", r.warnings);
   $("train-confusion").innerHTML = $("train-scatter").innerHTML = "";
   $("det-box").hidden = false;
-  $("det-box").innerHTML = `<h3>시험 샘플 → 되살린 것</h3><div class="gen-grid pair${wide}">` +
+  $("det-box").innerHTML = `<h3>test 샘플 → 되살린 것</h3><div class="gen-grid pair${wide}">` +
     r.recon.map((p) => `<div class="gen-cell">${genPic(p.input, 110)}${genPic(p.output, 110)}</div>`).join("") + `</div>`;
   $("gen-out").innerHTML = "";                                // 모델이 바뀌었으니 ⑤의 샘플은 새로
   $("gen-judge").hidden = true;
@@ -1403,7 +1403,7 @@ async function makeGen() {
     }).join("");
     $("gen-judge").hidden = !j;
     $("gen-judge").innerHTML = j ? [["분류기 채점 (고른 클래스로 봄)", `${pct(j.acc)} <span class="muted">${j.hit}/${j.n}</span>`],
-      ["진짜 시험 데이터", pct(j.real_acc)]]
+      ["진짜 test 데이터", pct(j.real_acc)]]
       .map(([k, v]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`).join("") : "";
   } catch (e) { showError(e); }
   finally { $("gen-make").disabled = false; }
@@ -1444,9 +1444,9 @@ function horizonChart(model, naive, w = 300, h = 130) {   // 몇 칸 뒤 MAE: �
 }
 function fcVerdict(r) {
   const better = r.naive_mae > 0 ? 1 - r.mae / r.naive_mae : 0, tr = r.train_metric, t = r.test_metric;
-  if (better <= 0) return ["bad", `시험 구간의 평균 오차(MAE ${Number(r.mae.toPrecision(4))})가 단순 예측(${r.naive_name}, ${Number(r.naive_mae.toPrecision(4))})보다 크거나 같습니다.`,
+  if (better <= 0) return ["bad", `test 구간의 평균 오차(MAE ${Number(r.mae.toPrecision(4))})가 단순 예측(${r.naive_name}, ${Number(r.naive_mae.toPrecision(4))})보다 크거나 같습니다.`,
     "Epochs를 늘리거나(50–100), 다른 대표 모델(MLP·Transformer)을 써 보거나, ② 데이터에서 입력 길이를 늘려 보세요."];
-  if (tr !== null && tr !== undefined && tr - t > 0.2) return ["warn", `학습 구간은 R² ${tr.toFixed(2)}인데 시험 구간은 ${t.toFixed(2)}입니다. 학습 구간을 외운 것일 수 있습니다 (과적합).`,
+  if (tr !== null && tr !== undefined && tr - t > 0.2) return ["warn", `train 구간은 R² ${tr.toFixed(2)}인데 test 구간은 ${t.toFixed(2)}입니다. train 구간을 외운 것일 수 있습니다 (과적합).`,
     "층·채널을 줄이거나 Dropout을 넣거나, 데이터(기간)를 더 모아 보세요."];
   if (better >= 0.3) return ["good", `단순 예측(${r.naive_name})보다 오차가 ${Math.round(better * 100)}% 작습니다.`,
     ""];
@@ -1456,26 +1456,26 @@ function fcVerdict(r) {
 function renderFcResult(r) {
   const m = (v) => (v === null || v === undefined ? "-" : Number(v.toPrecision(4)));
   const better = r.naive_mae > 0 ? 1 - r.mae / r.naive_mae : 0;
-  const rows = [["Epochs", epochsText(r)], ["시험 평균 오차 MAE", `<b>${m(r.mae)}</b>`], ["시험 RMSE", m(r.rmse)],
+  const rows = [["Epochs", epochsText(r)], ["test 평균 오차 MAE", `<b>${m(r.mae)}</b>`], ["test RMSE", m(r.rmse)],
     ["단순 예측 MAE", `${m(r.naive_mae)} <span class="muted">${esc(r.naive_name)}</span>`],
     ["단순 예측보다", better >= 0 ? `오차 ${Math.round(better * 100)}% 작음` : `오차 ${Math.round(-better * 100)}% 큼`],
-    ["시험 R²", r.test_metric.toFixed(3)]];
-  if (r.train_metric !== null && r.train_metric !== undefined) rows.push(["학습 R²", r.train_metric.toFixed(3)]);
+    ["test R²", r.test_metric.toFixed(3)]];
+  if (r.train_metric !== null && r.train_metric !== undefined) rows.push(["train R²", r.train_metric.toFixed(3)]);
   const v = fcVerdict(r);
   $("train-result").innerHTML = kv(rows) + `<div class="verdict ${v[0]}"><b>${esc(v[1])}</b>${v[2] ? `<div>다음: ${esc(v[2])}</div>` : ""}</div>`;
   renderWarnings("train-warnings", r.warnings);
   renderConfusion("train-confusion", null);
   const H = r.mae_by_step.length;
-  $("train-scatter").innerHTML = `<h3>몇 칸 뒤까지 맞히나 (시험 구간 MAE)</h3>` +
+  $("train-scatter").innerHTML = `<h3>몇 칸 뒤까지 맞히나 (test 구간 MAE)</h3>` +
     horizonChart(r.mae_by_step, r.naive_by_step || []) +
     `<p class="muted"><span style="color:${FC_COLORS.pred}">━</span> 모델 · <span style="color:${FC_COLORS.naive}">┅</span> 단순 예측</p>`;
   $("det-box").hidden = false;
-  $("det-box").innerHTML = `<div class="row det-head"><h3>시험 구간에서 예측한 모습</h3></div>` +
+  $("det-box").innerHTML = `<div class="row det-head"><h3>test 구간에서 예측한 모습</h3></div>` +
     `<p class="muted fc-legend"><span style="color:${FC_COLORS.hist}">━</span> 모델이 본 지난 값 · <span style="color:${FC_COLORS.y}">━</span> 실제 · <span style="color:${FC_COLORS.pred}">━</span> 예측</p>` +
     `<div class="fc-gallery">${r.fc_samples.map((p) => {
       const hist = p.history.slice(-Math.max(H * 3, 24));
       return `<div class="fc-card">${svgSeries([{ v: hist, color: FC_COLORS.hist }, { v: p.y, x0: hist.length, color: FC_COLORS.y, width: 1.8 },
-        { v: p.pred, x0: hist.length, color: FC_COLORS.pred, width: 1.8 }], 280, 100, hist.length)}<div class="muted">시험 창 ${p.index + 1}</div></div>`;
+        { v: p.pred, x0: hist.length, color: FC_COLORS.pred, width: 1.8 }], 280, 100, hist.length)}<div class="muted">test 창 ${p.index + 1}</div></div>`;
     }).join("")}</div>`;
 }
 // ---------------- 이상 탐지 결과: AUC·기준값·이상 점수 분포(기준값 바꿔 보기)·점수 높은 샘플의 입력과 되살린 값
@@ -1486,11 +1486,11 @@ function aeCounts(r, th) {
 }
 function aeVerdict(r) {
   const dist = r.mode === "distance";
-  if (r.metric_name === "recon" && dist) return ["warn", "시험 데이터에 이상 샘플이 없어 얼마나 잘 찾는지는 잴 수 없습니다.",
+  if (r.metric_name === "recon" && dist) return ["warn", "test 데이터에 이상 샘플이 없어 얼마나 잘 찾는지는 잴 수 없습니다.",
     "이상 샘플(결함 등)이 조금이라도 있으면 함께 넣어 보세요. 정답 열에 정상이 아닌 이름이 있으면 이상으로 봅니다."];
   if (dist && r.auc < 0.9) return [r.auc < 0.6 ? "bad" : "warn", `AUC ${r.auc.toFixed(2)} — 이상과 정상의 점수가 ${r.auc < 0.6 ? "거의 " : ""}섞여 있습니다.`,
     "사전학습 블록의 입력 크기를 바꿔 보거나(예: 224), 정상 그림을 더 모아 보세요. 아래 분포에서 기준값도 조정해 보세요."];
-  if (r.metric_name === "recon") return ["warn", "시험 데이터에 이상 샘플이 없어 얼마나 잘 찾는지는 잴 수 없습니다. 정상을 얼마나 잘 되살리는지만 봅니다.",
+  if (r.metric_name === "recon") return ["warn", "test 데이터에 이상 샘플이 없어 얼마나 잘 찾는지는 잴 수 없습니다. 정상을 얼마나 잘 되살리는지만 봅니다.",
     "이상 샘플(결함 등)이 조금이라도 있으면 함께 넣어 보세요. 정답 열에 정상이 아닌 이름이 있으면 이상으로 봅니다."];
   const a = r.auc;
   if (a < 0.6) return ["bad", `AUC ${a.toFixed(2)} — 이상과 정상의 점수가 거의 섞여 있습니다.`,
@@ -1526,9 +1526,9 @@ function renderAeResult(r) {
   const m = (v) => (v === null || v === undefined ? "-" : Number(v.toPrecision(3)));
   const both = r.metric_name === "auc";
   const rows = [["Epochs", epochsText(r)]];
-  if (both) rows.push(["시험 AUC", `<b>${r.auc.toFixed(3)}</b>`]);
-  else rows.push(["시험 정상의 평균 이상 점수", `<b>${m(r.test_metric)}</b>`]);
-  rows.push(["기준값 (처음)", `${m(r.threshold)} <span class="muted">(학습 정상의 95%가 이 아래)</span>`]);
+  if (both) rows.push(["test AUC", `<b>${r.auc.toFixed(3)}</b>`]);
+  else rows.push(["test 정상의 평균 이상 점수", `<b>${m(r.test_metric)}</b>`]);
+  rows.push(["기준값 (처음)", `${m(r.threshold)} <span class="muted">(train 정상의 95%가 이 아래)</span>`]);
   const v = aeVerdict(r);
   $("train-result").innerHTML = kv(rows) + `<div class="verdict ${v[0]}"><b>${esc(v[1])}</b>${v[2] ? `<div>다음: ${esc(v[2])}</div>` : ""}</div>`;
   renderWarnings("train-warnings", r.warnings);
@@ -1540,12 +1540,12 @@ function renderAeResult(r) {
   const emax = Math.max(1e-12, ...r.ae_samples.flatMap((p) => p.err || []));    // 차이 막대·배경은 모든 샘플에 같은 눈금
   const dist = r.mode === "distance", im = st.summary.image;                       // 정상과의 거리: 되살린 값이 없음
   $("det-box").hidden = false;
-  $("det-box").innerHTML = `<div class="row det-head"><h3>이상 점수 분포 (시험)</h3>` +
+  $("det-box").innerHTML = `<div class="row det-head"><h3>이상 점수 분포 (test)</h3>` +
     `<label class="muted det-th">기준값 <input id="ae-th" type="range" min="0" max="1000" step="1" value="${Math.round(Math.sqrt(r.threshold / smax) * 1000)}"> <b id="ae-th-v"></b></label>` +
     `<button id="btn-ae-th">이 기준값을 예측에 쓰기</button></div>` +
     `<div id="ae-hist"></div><div id="ae-at" class="kv ae-at"></div>` +
     `<p class="muted"><span style="color:#16a34a">■</span> 정상 · <span style="color:#e11d48">■</span> 이상</p>` +
-    `<h3>점수가 높은 시험 샘플</h3><div class="ae-gallery">${r.ae_samples.map((p) => {
+    `<h3>점수가 높은 test 샘플</h3><div class="ae-gallery">${r.ae_samples.map((p) => {
       const tag = `${p.label === 1 ? "정답 이상" : "정답 정상"} · 점수 ${m(p.score)}`;
       const pic = im
         ? [p.x].concat(p.recon ? [p.recon] : []).map((v) => `<img src="${grayURL(v, im[0], im[1])}" width="96" height="${Math.round((96 * im[0]) / im[1])}" class="ae-img" alt="">`).join("")
@@ -1562,7 +1562,7 @@ function renderAeResult(r) {
     $("ae-hist").innerHTML = aeHist(r, th);
     $("ae-at").innerHTML = both ? kv([["이상을 이상으로 (찾음)", `${c.tp} / ${c.tp + c.fn} <span class="muted">(재현율 ${pct(c.tp + c.fn ? c.tp / (c.tp + c.fn) : null)})</span>`],
       ["정상을 이상으로 (잘못 잡음)", `${c.fp} / ${c.fp + c.tn}`], ["이상이라고 한 것 중 진짜 이상", pct(c.tp + c.fp ? c.tp / (c.tp + c.fp) : null)]])
-      : kv([["이상으로 판정되는 시험 정상", `${c.fp} / ${c.fp + c.tn}`]]);
+      : kv([["이상으로 판정되는 test 정상", `${c.fp} / ${c.fp + c.tn}`]]);
   };
   $("ae-th").oninput = (e) => { st.aeTh = (Number(e.target.value) / 1000) ** 2 * smax; draw(); };
   $("btn-ae-th").onclick = async () => {
@@ -1580,17 +1580,17 @@ function detVerdict(r) {                               // 탐지 결과를 쉬�
   if (t < 0.1) return ["bad", "아직 사물을 거의 찾지 못합니다.",
     "Epochs를 늘리거나(50–100), '깊은 탐지 모델'을 써 보거나, 상자를 그린 그림을 더 모아 보세요."];
   if (tr !== null && tr !== undefined && tr - t > 0.2)
-    return ["warn", `학습 그림은 ${pct(tr)}인데 시험 그림은 ${pct(t)}입니다. 학습 그림을 외운 것일 수 있습니다 (과적합).`,
+    return ["warn", `train 그림은 ${pct(tr)}인데 test 그림은 ${pct(t)}입니다. train 그림을 외운 것일 수 있습니다 (과적합).`,
       "상자를 그린 그림을 더 모으거나, Epochs를 줄이거나, 채널을 줄여 보세요."];
-  if (t >= 0.7) return ["good", `시험 그림에서 mAP@0.5 ${pct(t)} — 사물의 위치와 종류를 잘 찾습니다.`,
+  if (t >= 0.7) return ["good", `test 그림에서 mAP@0.5 ${pct(t)} — 사물의 위치와 종류를 잘 찾습니다.`,
     ""];
-  return ["warn", `시험 그림에서 mAP@0.5 ${pct(t)}입니다. 찾긴 하지만 더 좋아질 수 있습니다.`,
+  return ["warn", `test 그림에서 mAP@0.5 ${pct(t)}입니다. 찾긴 하지만 더 좋아질 수 있습니다.`,
     "Epochs를 늘리거나 '깊은 탐지 모델'로 바꿔 보고, 아래 그림에서 어떤 사물을 놓치는지 보세요."];
 }
 function renderDetResult(r) {
   const cls = st.summary.classes || [], pr = r.pr || {};
-  const rows = [["Epochs", epochsText(r)], ["시험 mAP@0.5", `<b>${pct(r.test_metric)}</b>`]];
-  if (r.train_metric !== null && r.train_metric !== undefined) rows.push(["학습 mAP@0.5", pct(r.train_metric)]);
+  const rows = [["Epochs", epochsText(r)], ["test mAP@0.5", `<b>${pct(r.test_metric)}</b>`]];
+  if (r.train_metric !== null && r.train_metric !== undefined) rows.push(["train mAP@0.5", pct(r.train_metric)]);
   (r.ap || []).forEach((a, k) => { if (a !== null) rows.push([`AP '${cls[k]}'`, pct(a)]); });
   if (pr.precision !== undefined) rows.push(["점수 50% 이상만 볼 때",
     `찾은 것 중 맞음 ${pct(pr.precision)} · 정답 중 찾음 ${pct(pr.recall)} <span class="muted">(잘못 찾음 ${pr.fp} · 놓침 ${pr.fn})</span>`]);
@@ -1602,7 +1602,7 @@ function renderDetResult(r) {
   st.detPred = r.det_pred || null;
   $("train-scatter").innerHTML = "";
   $("det-box").hidden = !st.detPred;
-  $("det-box").innerHTML = st.detPred ? `<div class="row det-head"><h3>시험 그림에서 찾은 사물</h3>` +
+  $("det-box").innerHTML = st.detPred ? `<div class="row det-head"><h3>test 그림에서 찾은 사물</h3>` +
     `<label class="muted det-th">점수 <input id="det-th" type="range" min="0.25" max="0.95" step="0.05" value="${st.detTh || 0.5}"> <b id="det-th-v">${Math.round((st.detTh || 0.5) * 100)}%</b> 이상만 보기</label></div>` +
     detLegend(cls) + `<div id="det-gallery" class="det-gallery"><p class="muted">그림을 불러오는 중…</p></div>` : "";
   if (!st.detPred) return;
@@ -1618,7 +1618,7 @@ function drawDetGallery() {
   el.innerHTML = st.detItems.map((it) => {
     const p = st.detPred[it.index] || [], found = p.filter((q) => q[1] >= th).length;
     return `<div class="det-card">${detImage(it.input, s.image[0], s.image[1], 168, it.label, p, s.classes, th)}` +
-      `<div class="muted">시험 ${it.index + 1} · 정답 ${it.label.length} · 찾음 ${found}</div></div>`;
+      `<div class="muted">test ${it.index + 1} · 정답 ${it.label.length} · 찾음 ${found}</div></div>`;
   }).join("");
 }
 function baselineOf(r) {                                // 분류: 시험 데이터에서 가장 많은 클래스만 답할 때 정확도
@@ -1636,13 +1636,13 @@ function verdict(r, base) {                              // 결과를 쉬운 말
       : `R²가 ${t.toFixed(2)}로, 늘 평균값만 답하는 것(R² 0)과 비슷하거나 못합니다.`,
       "Epochs를 늘리거나, Learning rate를 바꿔 보거나(0.01 또는 0.0001), 다른 대표 모델을 써 보세요."];
   if (gap > (acc ? 0.1 : 0.2))
-    return ["warn", `학습 데이터는 ${show(tr)}인데 시험 데이터는 ${show(t)}입니다. 학습 데이터를 외운 것일 수 있습니다 (과적합).`,
+    return ["warn", `train 데이터는 ${show(tr)}인데 test 데이터는 ${show(t)}입니다. train 데이터를 외운 것일 수 있습니다 (과적합).`,
       "③ 모델에 Dropout 블록을 넣거나, 층·채널을 줄이거나, Epochs를 줄이거나, 데이터를 더 모아 보세요."];
   if (acc ? t >= 0.9 : t >= 0.8)
-    return ["good", acc ? `학습에 쓰지 않은 시험 데이터의 ${pct(t)}를 맞혔습니다.` : `시험 데이터에서 R² ${t.toFixed(2)}로 잘 맞힙니다.`, ""];
-  return ["warn", acc ? `시험 데이터의 ${pct(t)}를 맞혔습니다 (찍기 기준 ${pct(base)}). 배우긴 했지만 더 좋아질 수 있습니다.`
-    : `시험 데이터에서 R² ${t.toFixed(2)}입니다.`,
-    "Epochs를 늘리거나, 다른 대표 모델이나 블록을 바꿔 시험 성적이 오르는지 보세요."];
+    return ["good", acc ? `학습에 쓰지 않은 test 데이터의 ${pct(t)}를 맞혔습니다.` : `test 데이터에서 R² ${t.toFixed(2)}로 잘 맞힙니다.`, ""];
+  return ["warn", acc ? `test 데이터의 ${pct(t)}를 맞혔습니다 (찍기 기준 ${pct(base)}). 배우긴 했지만 더 좋아질 수 있습니다.`
+    : `test 데이터에서 R² ${t.toFixed(2)}입니다.`,
+    "Epochs를 늘리거나, 다른 대표 모델이나 블록을 바꿔 test 성적이 오르는지 보세요."];
 }
 function valuePic(v, b, w = 600) {                     // 층 하나의 값 그림: (C,H,W)는 채널마다 작은 그림, (C,L)은 줄, 나머지는 막대
   if (Array.isArray(v[0]) && Array.isArray(v[0][0])) {
@@ -1816,23 +1816,63 @@ function renderRuns() {
   $("runs-box").hidden = !runs.length;
   if (!runs.length) return;
   const ok = runs.filter((r) => r.data_ok && r.results.test_metric !== null && r.results.test_metric !== undefined);
-  const best = ok.length ? ok.reduce((a, b) => (b.results.test_metric > a.results.test_metric ? b : a)) : null;
+  const better = (a, b) => (lowerBetter(b.results.metric_name) ? b.results.test_metric < a.results.test_metric : b.results.test_metric > a.results.test_metric);
+  const best = ok.length ? ok.reduce((a, b) => (better(a, b) ? b : a)) : null;
   const when = (t) => {
     const d = new Date(t), today = new Date().toDateString() === d.toDateString();
     return isNaN(d) ? "" : d.toLocaleString("ko-KR", today ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   };
   const f = (r, v) => metricText(r.results.metric_name, v);
   st.cmp = (st.cmp || []).filter((n) => runs.some((r) => r.n === n));
-  $("runs").innerHTML = `<table class="tab runs"><tr><th title="둘을 고르면 비교">비교</th><th>#</th><th>언제</th><th>모델</th><th>Epochs</th><th>Learning rate</th><th>시험</th><th>학습</th><th></th></tr>` +
+  $("runs").innerHTML = `<table class="tab runs"><tr><th title="둘을 고르면 비교">비교</th><th>#</th><th>언제</th><th>모델</th><th>Epochs</th><th>Learning rate</th><th>test</th><th>train</th><th></th></tr>` +
     runs.slice().reverse().map((r) => `<tr class="${r.current ? "cur" : ""}${r.data_ok ? "" : " other"}">` +
       `<td><input type="checkbox" data-cmp="${r.n}"${st.cmp.includes(r.n) ? " checked" : ""} aria-label="${r.n}번 비교"></td><td>${r.n}</td><td>${esc(when(r.time))}</td><td>${esc(modelName(r.graph))}</td>` +
       `<td>${r.results.epochs_done ?? "-"}</td><td>${r.settings.lr ?? "-"}</td>` +
-      `<td><b>${f(r, r.results.test_metric)}</b>${best && best.n === r.n && ok.length > 1 ? ' <span class="best" title="시험 성적이 가장 좋음">★ 최고</span>' : ""}</td>` +
+      `<td><b>${f(r, r.results.test_metric)}</b>${best && best.n === r.n && ok.length > 1 ? ' <span class="best" title="test 성적이 가장 좋음">★ 최고</span>' : ""}</td>` +
       `<td>${f(r, r.results.train_metric)}</td><td class="acts-cell">` +
       (r.current ? `<span class="badge rec">지금 모델</span>` : !r.data_ok ? `<span class="muted">다른 데이터</span>`
         : r.weights ? `<button data-run="${r.n}">이 모델로</button>` : "") +
       ` <button class="x-small" data-run-del="${r.n}" title="이 기록 지우기">×</button></td></tr>`).join("") + `</table>`;
+  $("runs-cost").innerHTML = runsCostSvg(ok);
   renderCompare();
+}
+const fitW = () => Math.max(300, Math.min(560, $("runs").clientWidth || innerWidth - 72));   // 학습 기록 그래프 폭: 폰에서는 줄이지 않고 좁게 그려 글씨 크기 유지
+const lowerBetter = (mn) => mn === "recon" || mn === "mean";   // 복원 오차·정상의 이상 점수는 작을수록 좋음
+function runsCostSvg(ok) {                                // 학습 기록마다 점 하나: 가로 = 곱셈·덧셈 (샘플 하나), 세로 = 시험 성적. 선 = 더 가볍고 더 좋은 기록이 없는 것들
+  const mn = ok.length && ok[ok.length - 1].results.metric_name;
+  const pts = ok.filter((r) => r.macs > 0 && r.results.metric_name === mn);
+  if (pts.length < 2) return "";
+  const low = lowerBetter(mn), score = (r) => r.results.test_metric;
+  const W = fitW(), H = 220, L = 52, R = 16, T = 16, B = 34, pw = W - L - R, ph = H - T - B;
+  const ms = pts.map((r) => r.macs), lo = Math.min(...ms), hi = Math.max(...ms), logx = hi / lo > 10;
+  const fx = (m) => (logx ? Math.log10(m) : m), x0 = fx(lo), x1 = fx(hi);
+  const ss = pts.map(score);
+  let y0 = Math.min(...ss), y1 = Math.max(...ss);
+  const pad = (y1 - y0 || Math.abs(y1) || 1) * 0.15;
+  y0 -= pad; y1 += pad;
+  const xs = (m) => L + (x1 === x0 ? pw / 2 : ((fx(m) - x0) / (x1 - x0)) * pw);
+  const ys = (v) => T + (1 - (v - y0) / (y1 - y0)) * ph;
+  const front = [];                                       // 가벼운 순으로 보며, 앞의 것들보다 성적이 좋으면 선 위
+  for (const r of pts.slice().sort((a, b) => a.macs - b.macs || (low ? score(a) - score(b) : score(b) - score(a)))) {
+    const top = front[front.length - 1];
+    if (!top || (low ? score(r) < score(top) : score(r) > score(top))) front.push(r);
+  }
+  const ax = (v) => metricText(mn, v).replace(/^(정확도|평균|R²|AUC|복원 오차|mAP@0.5) /, "");
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="runs-cost-svg" role="img" aria-label="test 성적 대 곱셈·덧셈">`;
+  s += `<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="#fff" stroke="#e5e7eb"/>`;
+  for (const v of [y0 + pad, y1 - pad]) s += `<line x1="${L}" y1="${ys(v)}" x2="${L + pw}" y2="${ys(v)}" stroke="#eef0f3"/>` +
+    `<text x="${L - 6}" y="${ys(v) + 4}" font-size="11" text-anchor="end" fill="#64748b">${esc(ax(v))}</text>`;
+  s += `<text x="${L}" y="${H - 16}" font-size="11" fill="#64748b">${F.bigNum(lo)}</text><text x="${L + pw}" y="${H - 16}" font-size="11" text-anchor="end" fill="#64748b">${F.bigNum(hi)}</text>` +
+    `<text x="${L + pw / 2}" y="${H - 3}" font-size="11" text-anchor="middle" fill="#334155">곱셈·덧셈 (샘플 하나${logx ? ", 로그 눈금" : ""}) →</text>` +
+    `<text x="12" y="${T + ph / 2}" font-size="11" text-anchor="middle" fill="#334155" transform="rotate(-90 12 ${T + ph / 2})">test${low ? " (작을수록 좋음)" : ""}</text>`;
+  if (front.length > 1) s += `<polyline fill="none" stroke="#2f5aa8" stroke-width="1.5" stroke-dasharray="4 3" points="${front.map((r) => `${xs(r.macs).toFixed(1)},${ys(score(r)).toFixed(1)}`).join(" ")}"/>`;
+  for (const r of pts) {
+    const x = xs(r.macs), y = ys(score(r)), on = front.includes(r);
+    s += `<g><title>${r.n}번 · ${esc(modelName(r.graph))} · 곱셈·덧셈 ${F.bigNum(r.macs)} · test ${esc(metricText(mn, score(r)))}</title>` +
+      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.current ? 6 : 4.5}" fill="${on ? "#2f5aa8" : "#fff"}" stroke="#2f5aa8" stroke-width="1.5"/>` +
+      `<text x="${(x + 8).toFixed(1)}" y="${(y - 6).toFixed(1)}" font-size="11" fill="#0f172a"${r.current ? ' font-weight="700"' : ""}>${r.n}</text></g>`;
+  }
+  return `<div class="runs-cost-box"><h4>test 성적 대 곱셈·덧셈</h4>${s}</svg></div>`;
 }
 function lossText(s) {                                      // 학습 설정의 손실 → '교차 엔트로피 ×1 + 가중치 L2 ×0.0001' (없으면 기본)
   const L = lossInfo();
@@ -1858,8 +1898,8 @@ function renderCompare() {                                  // 학습 기록 둘
     ["학습 방법", optimText(a.settings), optimText(b.settings)],
     ["가장 좋은 epoch 남기기", a.settings.keep_best ? "예" : "아니오", b.settings.keep_best ? "예" : "아니오"],
     ["손실", esc(lossText(a.settings)), esc(lossText(b.settings))],
-    ["시험", f(a, a.results.test_metric), f(b, b.results.test_metric)],
-    ["학습", f(a, a.results.train_metric), f(b, b.results.train_metric)],
+    ["test", f(a, a.results.test_metric), f(b, b.results.test_metric)],
+    ["train", f(a, a.results.train_metric), f(b, b.results.train_metric)],
   ];
   $("runs-compare").innerHTML = `<table class="tab cmp"><tr><th></th><th>${a.n}번</th><th>${b.n}번</th></tr>` +
     rows.map(([k, x, y, raw]) => `<tr class="${String(x) !== String(y) ? "diff" : ""}"><th>${k}</th><td>${raw ? x : esc(x)}</td><td>${raw ? y : esc(y)}</td></tr>`).join("") + `</table>` +
@@ -1868,7 +1908,7 @@ function renderCompare() {                                  // 학습 기록 둘
 function compareCurveSvg(a, b) {                          // 기록 둘의 학습 곡선을 한 그래프에: 실선 = 앞 기록, 점선 = 뒤 기록 (파랑 = 시험 성적, 빨강 = loss)
   const ca = a.results.curve, cb = b.results.curve, mn = a.results.metric_name;
   if (!(ca && ca.length && cb && cb.length) || mn !== b.results.metric_name) return "";
-  const W = 560, H = 210, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
+  const W = fitW(), H = 210, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
   const auc = mn === "auc", recon = mn === "recon", map = mn === "map50", acc = mn !== "r2" && mn !== "mean" && !auc && !recon;
   const both = ca.concat(cb);
   const mmax = recon ? Math.max(1e-12, ...both.map((p) => p.test_metric)) : 1, lmax = Math.max(1e-12, ...both.map((p) => p.loss));
@@ -1882,8 +1922,8 @@ function compareCurveSvg(a, b) {                          // 기록 둘의 학�
   s += line(ca, (p) => p.loss / lmax, "#d63a2f", "") + line(cb, (p) => p.loss / lmax, "#d63a2f", "5 4") +
     line(ca, (p) => p.test_metric / mmax, "#1f5fd1", "") + line(cb, (p) => p.test_metric / mmax, "#1f5fd1", "5 4");
   s += `<text x="${L}" y="${H - 8}" font-size="11" fill="#6b7280">epoch 1</text><text x="${L + pw}" y="${H - 8}" font-size="11" text-anchor="end" fill="#6b7280">${E}</text>`;
-  const name = `시험 ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : mn === "mean" ? "평균" : "R²"}`;
-  let lx = L;
+  const name = `test ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : mn === "mean" ? "평균" : "R²"}`;
+  let lx = W < 480 ? 6 : L;                               // 좁은 화면: 범례를 왼쪽 끝부터 (loss까지 들어가게)
   for (const [text, color, dash] of [[`${a.n}번`, "#111", ""], [`${b.n}번`, "#111", "5 4"], [name, "#1f5fd1", ""], ["loss", "#d63a2f", ""]]) {
     s += `<line x1="${lx}" y1="12" x2="${lx + 18}" y2="12" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>` +
       `<text x="${lx + 24}" y="16" font-size="12" fill="${color}">${esc(text)}</text>`;

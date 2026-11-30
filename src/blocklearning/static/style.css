@@ -1209,3 +1209,8 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 .role-box .role.r-group, .csv-pick .role.r-group { border-style: dashed; border-color: var(--ink); font-weight: 600; }   /* 샘플 번호 열 (세로로 긴 시계열) */
 .cmp-curve { margin-top: 12px; } .cmp-curve svg { max-width: 100%; height: auto; display: block; }   /* 학습 기록 둘: 곡선 겹쳐 보기 */
 .img-acts { margin-top: 10px; }   /* 모델 정보: 그림 저장 */
+.act-plot { display: block; max-width: 100%; height: auto; margin: 4px 0 10px; }   /* 활성화 함수 모양 */
+.act-plot .ap-box { fill: #fff; stroke: var(--line); } .act-plot .ap-axis { stroke: var(--line-2); }
+.act-plot .ap-line { fill: none; stroke: var(--accent); stroke-width: 2; } .act-plot .ap-t { font-size: 10px; fill: var(--muted); }
+.runs-cost-box { margin-top: 12px; } .runs-cost-box h4 { margin: 0 0 6px; font-size: 13px; }   /* 학습 기록: 시험 성적 대 곱셈·덧셈 */
+.runs-cost-box svg { max-width: 100%; height: auto; display: block; }

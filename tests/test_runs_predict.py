@@ -127,6 +127,8 @@ def test_web_runs_and_predict_without_torch_engine():
                  "int": "num_batches" in k} for k, v in net.state_dict().items()}
     web.set_trained(s, json.dumps(G), json.dumps({"epochs": 1}), json.dumps({"test_metric": 0.5, "metric_name": "accuracy"}), state)
     assert [r["n"] for r in s.runs_view()] == [1]
+    from blocklearning.analysis import model_cost                 # 정확도–연산량 그래프: 기록마다 곱셈·덧셈 수
+    assert s.runs_view()[0]["macs"] == model_cost(G, d.length, d.n_out, d.image)["macs"] > 0
     r = json.loads(web.run_restore(s, 1))
     assert r["status"] == 200 and r["body"]["plan"]["steps"] and set(r["body"]["state"]) == set(net.state_dict())
     r = json.loads(web.predict_prepare(s, json.dumps({"rows": d.raw(d.X_test[:4]).tolist()})))

@@ -112,7 +112,7 @@
         <label>정답 열 번호 <input id="label-col" type="number" min="1" placeholder="마지막 열"></label>
         <label>과제 <select id="task"><option value="auto">자동</option><option value="classification">분류</option><option value="regression">회귀</option><option value="forecast" hidden>시계열 예측</option><option value="anomaly" hidden>이상 탐지</option><option value="segmentation" hidden>구간 분할</option><option value="multi" hidden>여러 정답</option></select></label>
         <label id="image-width-box" hidden>이미지 너비 <input id="image-width" type="number" min="1"></label>
-        <label>시험 비율 <input id="test-ratio" type="number" min="0.05" max="0.5" step="0.05" value="0.2"></label>
+        <label>test 비율 <input id="test-ratio" type="number" min="0.05" max="0.5" step="0.05" value="0.2"></label>
         <label class="check"><input id="normalize" type="checkbox" checked> <span id="normalize-text">정규화</span></label>
       </div>
     </details>
@@ -248,13 +248,14 @@
     <div class="box" id="runs-box" hidden>
       <h3>학습 기록</h3>
       <div id="runs" class="table-wrap"></div>
+      <div id="runs-cost" class="runs-cost"></div>
       <div id="runs-compare" class="table-wrap runs-compare" hidden></div>
     </div>
     <div class="box" id="sample-box" hidden>
       <h3>샘플 하나 따라가 보기</h3>
       <div class="row">
         <button id="btn-prev">◀</button>
-        <span>시험 샘플 <input id="sample-index" type="number" min="0" value="0"></span>
+        <span>test 샘플 <input id="sample-index" type="number" min="0" value="0"></span>
         <button id="btn-next">▶</button>
         <span id="sample-info" class="status"></span>
       </div>

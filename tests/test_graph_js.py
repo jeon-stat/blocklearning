@@ -533,3 +533,21 @@ def test_activation_default_is_relu_without_he_words():
       Object.values(L.TYPES).map((T) => T.desc).join(" ")];""")
     assert r[:3] == ["relu", "relu", "GELU"]
     assert "근사" not in r[3]
+
+
+def test_activation_plot_matches_torch():
+    """설정 칸의 활성화 함수 그래프: 식이 PyTorch 기본값과 같음 (softmax는 원소별이 아니라 그래프 없음)."""
+    torch = pytest.importorskip("torch")
+    F = torch.nn.functional
+    r = _run("const xs = []; for (let i = 0; i <= 120; i++) xs.push(-6 + i * 0.1);"
+             "const o = {}; for (const k in L.ACT_FN) o[k] = xs.map(L.ACT_FN[k]);"
+             "return { o, relu: L.actPlot('relu'), softmax: L.actPlot('softmax') };")
+    x = torch.linspace(-6, 6, 121, dtype=torch.float64)
+    ref = {"relu": F.relu(x), "leaky_relu": F.leaky_relu(x), "prelu": F.prelu(x, torch.tensor([0.25], dtype=torch.float64)),
+           "gelu": F.gelu(x), "silu": F.silu(x), "elu": F.elu(x), "mish": F.mish(x), "softplus": F.softplus(x),
+           "sigmoid": torch.sigmoid(x), "tanh": torch.tanh(x), "selu": F.selu(x), "relu6": F.relu6(x),
+           "hardswish": F.hardswish(x), "hardsigmoid": F.hardsigmoid(x)}
+    assert set(r["o"]) == set(ref)
+    for k, v in ref.items():
+        assert (torch.tensor(r["o"][k], dtype=torch.float64) - v).abs().max() < 1e-6, k
+    assert "<polyline" in r["relu"] and r["softmax"] == ""

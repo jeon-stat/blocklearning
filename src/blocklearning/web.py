@@ -228,7 +228,7 @@ def sample(studio: Studio, i: int) -> dict:
     if studio.model_graph is None:
         raise UserError("학습된 모델이 없음", "④ 학습 단계에서 먼저 학습하세요")
     if not 0 <= i < len(d.y_test):
-        raise UserError(f"시험 샘플 번호 {i}이(가) 없음", f"0–{len(d.y_test) - 1} 사이로 고르세요")
+        raise UserError(f"test 샘플 번호 {i}이(가) 없음", f"0–{len(d.y_test) - 1} 사이로 고르세요")
     label = d.label_text("test", i)
     order = check_graph(studio.model_graph, d.length, d.n_out, image=d.image).order
     p = studio.picked_sample({"sample_index": i})

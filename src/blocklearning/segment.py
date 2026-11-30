@@ -45,7 +45,7 @@ def make_segment_dataset(X, Y, classes: list, test_ratio: float = 0.2, seed: int
     n_te = max(1, int(round(n * test_ratio)))
     te, tr = order[:n_te], order[n_te:]
     if len(tr) < MIN_TRAIN:
-        raise DataError([Issue(None, None, f"학습 창이 {len(tr)}개뿐임", f"창이 {MIN_TRAIN}개 이상 되게 신호를 늘리거나 창 길이를 줄이세요")])
+        raise DataError([Issue(None, None, f"train 창이 {len(tr)}개뿐임", f"창이 {MIN_TRAIN}개 이상 되게 신호를 늘리거나 창 길이를 줄이세요")])
     mu, sd = np.zeros(channels * L), np.ones(channels * L)
     if normalize:
         for c in range(channels):

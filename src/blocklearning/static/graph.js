@@ -1116,6 +1116,40 @@ function bigNum(n) {                                  // 큰 수를 짧게 (곱�
   const [d, u] = n >= 1e9 ? [1e9, "G"] : n >= 1e6 ? [1e6, "M"] : [1e3, "K"], v = n / d;
   return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)}${u}`;
 }
+// 활성화 함수 모양 (설정 칸의 작은 그래프). PyTorch 기본값과 같은 식: LeakyReLU 0.01, PReLU 시작값 0.25, GELU는 정확한 식(erf)
+const erf = (x) => {                                  // Abramowitz–Stegun 7.1.26 (오차 1.5e-7, 그래프에는 충분)
+  const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + 0.3275911 * a);
+  return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a));
+};
+const softplus = (x) => (x > 20 ? x : Math.log1p(Math.exp(x)));
+const relu6 = (x) => Math.min(Math.max(0, x), 6);
+const ACT_FN = {
+  relu: (x) => Math.max(0, x), leaky_relu: (x) => (x < 0 ? 0.01 * x : x), prelu: (x) => (x < 0 ? 0.25 * x : x),
+  gelu: (x) => 0.5 * x * (1 + erf(x / Math.SQRT2)), silu: (x) => x / (1 + Math.exp(-x)), elu: (x) => (x < 0 ? Math.expm1(x) : x),
+  mish: (x) => x * Math.tanh(softplus(x)), softplus, sigmoid: (x) => 1 / (1 + Math.exp(-x)), tanh: Math.tanh,
+  selu: (x) => 1.0507009873554805 * (x > 0 ? x : 1.6732632423543772 * Math.expm1(x)), relu6,
+  hardswish: (x) => (x * relu6(x + 3)) / 6, hardsigmoid: (x) => relu6(x + 3) / 6,
+};
+function actPlot(kind) {                              // x는 −6~6, y는 함수 값 범위에 맞춤. 0 축은 진하게
+  const fn = ACT_FN[kind];
+  if (!fn) return "";
+  const W = 240, H = 130, P = 22, X0 = -6, X1 = 6, N = 241;
+  const xs = Array.from({ length: N }, (_, i) => X0 + ((X1 - X0) * i) / (N - 1)), ys = xs.map(fn);
+  let y0 = Math.min(0, ...ys), y1 = Math.max(1, ...ys);
+  const pad = (y1 - y0) * 0.08;
+  y0 -= pad; y1 += pad;
+  const px = (x) => P + ((x - X0) / (X1 - X0)) * (W - 2 * P), py = (y) => H - P + 4 - ((y - y0) / (y1 - y0)) * (H - 2 * P);
+  const num = (v) => Number(v.toPrecision(2));
+  const pts = xs.map((x, i) => `${px(x).toFixed(1)},${py(ys[i]).toFixed(1)}`).join(" ");
+  return `<svg class="act-plot" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(kind)} 함수 모양">` +
+    `<rect x="${P}" y="${py(y1)}" width="${W - 2 * P}" height="${py(y0) - py(y1)}" class="ap-box"/>` +
+    `<line x1="${P}" y1="${py(0)}" x2="${W - P}" y2="${py(0)}" class="ap-axis"/><line x1="${px(0)}" y1="${py(y1)}" x2="${px(0)}" y2="${py(y0)}" class="ap-axis"/>` +
+    `<polyline points="${pts}" class="ap-line"/>` +
+    `<text x="${P}" y="${H - 4}" class="ap-t">${X0}</text><text x="${W - P}" y="${H - 4}" class="ap-t" text-anchor="end">${X1}</text>` +
+    `<text x="${px(0)}" y="${H - 4}" class="ap-t" text-anchor="middle">0</text>` +
+    `<text x="${P - 4}" y="${py(y1) + 9}" class="ap-t" text-anchor="end">${num(y1 - pad)}</text>` +
+    `<text x="${P - 4}" y="${py(y0)}" class="ap-t" text-anchor="end">${num(y0 + pad)}</text></svg>`;
+}
 // 이미지면 기본 Conv를 Conv2D로
 // 넣는 자리의 모양(rank: 2 줄 · 3 그림, 모르면 데이터 종류)에 맞춰 1D ↔ 2D 층을 바꿈
 function forInput(n, input, rank) {
@@ -1345,13 +1379,14 @@ function mount(els, opts) {
         }).join("")}</ol></div>`;
     }
     const isOutput = b.type === "output";
-    const look = opts.onPreview ? `<div class="acts"><button data-a="preview" title="학습 샘플 하나가 이 층을 지나면 어떤 값·모양이 되는지 오른쪽 아래에 보여 줌">미리보기: 샘플이 이 층을 지나면</button></div>` : "";
+    const look = opts.onPreview ? `<div class="acts"><button data-a="preview" title="train 샘플 하나가 이 층을 지나면 어떤 값·모양이 되는지 오른쪽 아래에 보여 줌">미리보기: 샘플이 이 층을 지나면</button></div>` : "";
     const btns = look + (isOutput ? "" : `<div class="acts"><button data-a="copy">복사</button><button data-a="dup">복제</button>`) + (isOutput ? "" :
       `<button data-a="del" class="danger">삭제</button>` + (b.type === "repeat" ? `<button data-a="unwrap">묶음 풀기</button>` : "") +
       `<button data-a="wrap-res">Residual로 감싸기</button><button data-a="wrap-rep">Repeat로 감싸기</button><button data-a="split">갈래로 나누기</button></div>`);
     const bad = issues[b.id] || [], cost = costs[b.id];
     const costLine = cost && (cost.macs || cost.params) ? `<p class="muted cost">파라미터 ${cost.params.toLocaleString()} · 곱셈·덧셈 ${bigNum(cost.macs)}</p>` : "";
-    els.settings.innerHTML = `<h4>${esc(label(b, summary))}</h4><p class="muted">${esc(T.desc || (b.type === "repeat" ? "안의 층을 여러 번 쌓음 (가중치는 따로)" : ""))}</p>${costLine}${f}${btns}` +
+    const plot = b.type === "act" ? actPlot(b.kind) : b.type === "prelu" ? actPlot("prelu") : "";
+    els.settings.innerHTML = `<h4>${esc(label(b, summary))}</h4><p class="muted">${esc(T.desc || (b.type === "repeat" ? "안의 층을 여러 번 쌓음 (가중치는 따로)" : ""))}</p>${costLine}${f}${plot}${btns}` +
       sizeFields(ids) +
       bad.map((i) => `<p class="err">${esc(i.message)}<br>→ ${esc(i.hint)}</p>`).join("") +
       (isOutput ? `<p class="muted">분류·회귀는 ① 과제에서 고릅니다. 출력 개수는 데이터에 맞춰 정해집니다.</p>` : "") + KEYS;
@@ -1925,7 +1960,7 @@ function mount(els, opts) {
     zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomReset: () => setZoom(1), zoomFit: () => fitZoom(false), zoomOpen: () => fitZoom(true), getZoom: () => zoom };
 }
 
-const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, bigNum, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,
+const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, bigNum, ACT_FN, actPlot, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,
   singleEntryExit, wrapResidual, wrapRepeat, unwrap, splitBranch, copyNodes, pasteAfter, setParam, newId, findNode, history, clone };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof window !== "undefined") window.StudioGraph = API;

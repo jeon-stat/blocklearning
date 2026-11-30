@@ -126,8 +126,8 @@ def make_forecast_dataset(series, L: int, H: int, stride: int = 1, test_ratio: f
     Xte, Yte = window_channels(v[lo:], None if cal is None else cal[:, lo:], L, H, stride)
     if len(Xtr) < MIN_TRAIN or len(Xte) < 1:
         need = (MIN_TRAIN - 1) * stride + L + H
-        raise DataError([Issue(None, None, f"점 {n}개로는 '지난 {L}개 → 다음 {H}개' 창이 모자람 (학습 창 {len(Xtr)}개, 시험 창 {len(Xte)}개)",
-                               f"입력·예측 길이나 간격을 줄이세요 (학습 구간에 점이 {need}개 이상 필요)")])
+        raise DataError([Issue(None, None, f"점 {n}개로는 '지난 {L}개 → 다음 {H}개' 창이 모자람 (train 창 {len(Xtr)}개, test 창 {len(Xte)}개)",
+                               f"입력·예측 길이나 간격을 줄이세요 (train 구간에 점이 {need}개 이상 필요)")])
     mu, sd = (float(v[:cut].mean()), float(v[:cut].std()) or 1.0) if normalize else (0.0, 1.0)
     src = dict(source or {})
     src.update({"task": "forecast", "column": column, "L": int(L), "H": int(H), "stride": int(stride),

@@ -294,7 +294,7 @@ function activations(body) {
   else pred = out[0];
   let sal = null;
   try { sal = E().saliency(net, Float32Array.from(s.x), d); } catch (e) { sal = null; }   // 기울기를 못 내는 블록이면 보이지 않음
-  const r = { index: isNew ? s.index : i, name: isNew ? s.name : `시험 샘플 ${i}`, label: s.label, prediction: pred, input: s.input, values, attention, order: s.order, saliency: sal };
+  const r = { index: isNew ? s.index : i, name: isNew ? s.name : `test 샘플 ${i}`, label: s.label, prediction: pred, input: s.input, values, attention, order: s.order, saliency: sal };
   if (probs) r.probs = probs;
   if (s.audio) r.audio = s.audio;                           // 소리: 듣기 키·파형 봉우리
   return r;

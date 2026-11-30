@@ -265,7 +265,7 @@ def _read_csv_values(d, numbered: list) -> tuple:
         lc = ncol - 1
     else:
         raise _err(f"열이 {ncol}개 (학습은 값 열 {n_feat}개)",
-                   f"학습 데이터와 같은 값 열 {n_feat}개 (정답 열은 있어도 없어도 됨)로 맞추세요")
+                   f"train 데이터와 같은 값 열 {n_feat}개 (정답 열은 있어도 없어도 됨)로 맞추세요")
     feats = [j for j in range(ncol) if j != lc]
     first = numbered[0][1]
     if any(first[j] and _num(first[j]) is None for j in feats) or (lc is not None and len(numbered) > 1 and

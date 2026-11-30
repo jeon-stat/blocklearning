@@ -990,7 +990,7 @@ def class_folders(path, keep) -> tuple:
             for d in ds:
                 for c in inner[d.name]:
                     groups.setdefault(c.name, []).append(c)
-            notes.append(f"{'·'.join(d.name for d in ds)} 폴더의 클래스를 합침 (학습·시험은 여기서 다시 나눔)")
+            notes.append(f"{'·'.join(d.name for d in ds)} 폴더의 클래스를 합침 (train·test는 여기서 다시 나눔)")
         else:
             groups, split_only = {}, True
     else:
