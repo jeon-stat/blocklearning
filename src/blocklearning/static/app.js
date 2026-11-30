@@ -2433,12 +2433,21 @@ async function showCode(fw) {
   $("code-dialog").hidden = false;
   $("code-note").textContent = "";
   $("code-text").textContent = "만드는 중…";
+  $("code-copy").disabled = $("code-save").disabled = true;
+  const fwNow = codeFw;
   try {
-    const r = await api("/api/code", { graph: st.graph, framework: codeFw, settings: trainSettings() });
+    const r = await api("/api/code", { graph: st.graph, framework: fwNow, settings: trainSettings() });
+    if (codeFw !== fwNow) return;                              // 그사이 다른 탭을 눌렀으면 그 결과만 씀
     codeFile = r.filename;
     $("code-text").textContent = r.code;
-    $("code-note").textContent = CODE_NOTE[codeFw](r.trained);
-  } catch (e) { $("code-dialog").hidden = true; showError(e); }
+    $("code-note").textContent = CODE_NOTE[fwNow](r.trained);
+    $("code-copy").disabled = $("code-save").disabled = false;
+  } catch (e) {                                              // 창은 열어 둠: 오류를 그 자리에 보이고 다른 탭(PyTorch)으로 바로 바꿀 수 있게
+    if (codeFw !== fwNow) return;
+    codeFile = "";
+    $("code-text").textContent = e.message || String(e);
+    $("code-note").textContent = e.hint || "";
+  }
 }
 const closeCode = () => ($("code-dialog").hidden = true);
 $("btn-code").onclick = () => showCode();

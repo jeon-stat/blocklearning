@@ -1204,3 +1204,5 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   #predict-inputs .row > .path { flex: 1 1 100%; }
 }
 .flow .fs > table.tab { display: block; max-width: 100%; overflow-x: auto; }   /* 샘플 따라가 보기: 열이 많은 표 입력은 그 칸 안에서만 가로로 밀어 보기 (화면 전체가 밀리지 않게) */
+.train-layout > * { min-width: 0; }                       /* ④ 혼동 행렬: 클래스가 많거나 이름이 길어도 결과 칸 안에서만 가로로 밀어 보기 (화면 전체가 밀리지 않게) */
+#train-confusion { overflow-x: auto; max-width: 100%; }
