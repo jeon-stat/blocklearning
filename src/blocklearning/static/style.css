@@ -1075,7 +1075,9 @@ body.app > .message.ok, body.lab > .message.ok { border-left-color: var(--ok); }
 #home-list .pk { flex: 1; min-width: 0; font: 11px var(--mono); letter-spacing: .04em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #home-list .pa { opacity: 0; transition: opacity .1s; }
 #home-list .proj-card:hover .pa, #home-list .proj-card.sel .pa, #home-list .pa:focus-within { opacity: 1; }
-#home-list .pa button.icon { min-height: 24px; width: 24px; }
+#home-list .pa { display: flex; gap: 4px; margin: -5px -6px -5px 0; }
+#home-list .pa button.icon { min-height: 34px; width: 34px; }
+#home-list .pa button.icon svg { width: 20px; height: 20px; }
 #home-list .pc-main { display: flex; align-items: baseline; gap: 12px; }
 #home-list .pn { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 700; line-height: 1.35; }
 #home-list .pv { font: 600 22px/1 var(--mono); letter-spacing: -0.03em; white-space: nowrap; }
