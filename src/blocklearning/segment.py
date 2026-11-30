@@ -130,44 +130,68 @@ def table(d, names: list, out: np.ndarray, truth=None) -> dict:
 
 
 def load_segment_csv(path: str, state_col=None, skip=None, length=None, normalize: bool = True, test_ratio: float = 0.2,
-                     seed: int = 0):
-    """긴 시계열 CSV (한 행 = 한 시점, 시간 순서) → 구간 분할 Dataset. state_col: 상태 열 번호 (없으면 마지막 열),
-    값 열 = 나머지 숫자 열 (글자뿐인 열·skip은 안 씀, 여러 개면 채널). length: 창 길이 (없으면 시점 수에 맞춰), 겹치지 않게 자름."""
+                     seed: int = 0, group=None, sheet=None):
+    """긴 시계열 CSV·엑셀 (한 행 = 한 시점, 시간 순서) → 구간 분할 Dataset. state_col: 상태 열 번호 (없으면 마지막 열),
+    값 열 = 나머지 숫자 열 (글자뿐인 열·skip은 안 씀, 여러 개면 채널). length: 창 길이 (없으면 시점 수에 맞춰), 겹치지 않게 자름.
+    group: 기록 번호 열 (여러 기록·파일을 한 표에 이어 붙였을 때): 창은 기록 안에서만 자르고, 상태가 빈 시점이 든 창은 뺌
+    (데이터 준비의 구간 정답: 칠하지 않은 곳). group이 없으면 빈 상태는 오류. sheet: 엑셀 시트 이름."""
     from blocklearning.data import DataError, Issue, _column_values, _numeric_columns, _num, _read_table
     name = Path(path).name
-    names, rows = _read_table(path)
+    names, rows = _read_table(path, sheet)
     if not rows or len(names) < 2:
         raise DataError([Issue(None, None, "열이 2개 이상 있어야 함 (값 열 + 상태 열)", "한 행 = 한 시점, 마지막 열 = 그 시점의 상태")])
     sc = len(names) - 1 if state_col is None else int(state_col)
     if not 0 <= sc < len(names):
         raise DataError([Issue(None, None, f"상태 열 번호 {sc + 1}이(가) 없음", "역할 표에서 상태 열을 다시 고르세요")])
+    g = None if group is None else int(group)
+    if g is not None and not (0 <= g < len(names)) or g == sc:
+        raise DataError([Issue(None, None, "기록 번호 열이 맞지 않음", "기록 번호 열을 다시 고르세요")])
     skips = {int(j) for j in skip or []}
     numeric = set(_numeric_columns(names, rows))
-    cols = [j for j in range(len(names)) if j != sc and j not in skips and names[j] in numeric]
+    cols = [j for j in range(len(names)) if j != sc and j != g and j not in skips and names[j] in numeric]
     if not cols:
         raise DataError([Issue(None, None, "값(숫자) 열이 없음", "측정값이 숫자로 든 열이 있어야 합니다")])
-    V = np.stack([_column_values(name, names, rows, names[j]) for j in cols])
+    runs: dict = {}                                        # 기록마다 행 (group이 없으면 기록 하나)
+    for rn, r in rows:
+        runs.setdefault("" if g is None else (r[g] if g < len(r) else "").strip(), []).append((rn, r))
     states = [(r[sc] if sc < len(r) else "").strip() for _, r in rows]
-    bad = next((i for i, v in enumerate(states) if not v), None)
-    if bad is not None:
-        raise DataError([Issue(rows[bad][0], sc + 1, f"{rows[bad][0]}행의 상태 칸이 비어 있음", "상태를 채우거나 그 행을 지우세요")])
-    uniq = sorted(set(states), key=lambda v: (_num(v) is None, _num(v) if _num(v) is not None else 0, v))
+    if g is None:
+        bad = next((i for i, v in enumerate(states) if not v), None)
+        if bad is not None:
+            raise DataError([Issue(rows[bad][0], sc + 1, f"{rows[bad][0]}행의 상태 칸이 비어 있음", "상태를 채우거나 그 행을 지우세요")])
+    uniq = sorted({v for v in states if v}, key=lambda v: (_num(v) is None, _num(v) if _num(v) is not None else 0, v))
     if len(uniq) < 2:
         raise DataError([Issue(None, None, "상태가 한 가지뿐임", "구간 분할에는 상태가 두 가지 이상 있어야 합니다")])
     if len(uniq) > 50:
         raise DataError([Issue(None, None, f"상태가 {len(uniq)}가지 (50가지 넘음)", "상태 열이 맞는지 확인하세요 (숫자 측정값 열이 아니어야 함)")])
     idx = {v: k for k, v in enumerate(uniq)}
-    y = np.asarray([idx[v] for v in states], dtype=np.int64)
-    T = len(y)
-    L = int(length) if length else int(min(512, max(32, (T // 20) // 8 * 8)))
-    n = T // L
+    T = int(np.median([len(v) for v in runs.values()])) if g is not None else len(rows)
+    L = int(length) if length else int(min(512, max(32, (T // (4 if g is not None else 20)) // 8 * 8)))
+    if g is not None and not length:
+        L = max(8, min(L, T // 8 * 8 or T))                 # 짧은 기록: 창이 기록보다 길지 않게
+    Xs, Ys, empty = [], [], 0
+    for key, rs in runs.items():
+        V = np.stack([_column_values(f"{name} {key}".strip(), names, rs, names[j]) for j in cols])
+        y = np.asarray([idx.get((r[sc] if sc < len(r) else "").strip(), -1) for _, r in rs], dtype=np.int64)
+        starts = list(range(0, len(y) - L + 1, L))
+        if g is not None and len(y) >= L and len(y) % L:    # 기록 끝: 끝에 맞춘 창을 하나 더 (끝에만 있는 상태가 빠지지 않게)
+            starts.append(len(y) - L)
+        for a in starts:
+            yy = y[a:a + L]
+            if (yy < 0).any():                              # 상태가 빈 시점이 든 창 (정답을 다 칠하지 않은 곳)
+                empty += 1
+                continue
+            Xs.append(np.concatenate([V[c, a:a + L] for c in range(len(cols))]))
+            Ys.append(yy)
+    n = len(Xs)
     if L < 8 or n < MIN_TRAIN + 2:
-        raise DataError([Issue(None, None, f"시점 {T:,}개를 길이 {L} 창으로 자르면 {n}개 (최소 {MIN_TRAIN + 2}개)",
-                               "창 길이를 줄이거나 더 긴 기록을 넣으세요")])
-    X = np.stack([np.concatenate([V[c, i * L:(i + 1) * L] for c in range(len(cols))]) for i in range(n)])
-    Y = np.stack([y[i * L:(i + 1) * L] for i in range(n)])
-    used = set(cols) | {sc}
+        why = f" (상태가 빈 시점이 든 창 {empty}개는 뺌)" if empty else ""
+        raise DataError([Issue(None, None, f"길이 {L} 창이 {n}개뿐임{why} (최소 {MIN_TRAIN + 2}개)",
+                               "창 길이를 줄이거나, 더 긴 기록을 넣거나, 구간 정답을 더 칠하세요")])
+    X, Y = np.stack(Xs), np.stack(Ys)
+    used = set(cols) | {sc} | ({g} if g is not None else set())
     src = {"path": str(path), "task": "segmentation", "label_col": sc, "targets": [sc],
            "skip": [j for j in range(len(names)) if j not in used], "length": L, "columns": list(names),
-           "channel_names": [names[j] for j in cols], "seed": seed}
+           "channel_names": [names[j] for j in cols], "seed": seed,
+           **({"group": g} if g is not None else {}), **({"sheet": sheet} if sheet else {}), **({"empty_windows": empty} if empty else {})}
     return make_segment_dataset(X, Y, uniq, test_ratio=test_ratio, seed=seed, normalize=normalize, source=src, channels=len(cols))

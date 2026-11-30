@@ -181,10 +181,10 @@ def _read_csv(d, path: str) -> tuple:
     """새 데이터 CSV → (행 이름, 원래 값, 정답 또는 None). CSV로 학습했으면 학습 때 열 역할을 그대로 씀:
     머리글의 열 이름으로 맞추거나, 학습 CSV와 열 수가 같으면(정답 열은 빼도 됨) 같은 자리의 열을 씀.
     빈 칸은 학습 때처럼 채우고, 글자 열은 같은 0/1 칸으로 바꿈. 입력 열만 있는 CSV도 받음."""
-    numbered = _read_rows(path)
+    src = d.source or {}
+    numbered = _read_rows(path, src.get("sheet"))           # 엑셀: 학습 때와 같은 이름의 시트 (없으면 내용이 가장 큰 시트)
     if not numbered:
         raise _err("파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")
-    src = d.source or {}
     if src.get("group") is not None:                       # 세로로 긴 시계열로 학습: 같은 모양 (샘플 번호 열로 묶음)
         return _read_long_csv(src, numbered)
     spec = src.get("inputs")

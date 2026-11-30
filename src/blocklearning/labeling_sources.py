@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from blocklearning.data import (DataError, Issue, _fit_length, _gray01, _num, _numeric_columns, _read_table,
-                              _series_files, _series_key, _series_key_img, _series_matrix, class_folders, image_files, IMAGE_EXTS)
+                              _column_values, _series_files, _series_key, _series_key_img, _series_matrix, class_folders, image_files, IMAGE_EXTS)
 
 THUMB = 120                # 시계열 썸네일 점 수
 IMG_THUMB = 24             # 그림 썸네일 (24×24 흑백)
@@ -209,6 +209,86 @@ class TableSource:
         return len(labels)
 
 
+class LongTableSource:
+    """세로로 긴 표 한 파일 (CSV·엑셀, 한 행 = 한 시점): 샘플 번호 열(id_col)이 같은 행들이 샘플 하나. 값 열 = 채널.
+    화면·요약값·썸네일은 시계열 폴더와 같고, 샘플 이름은 샘플 번호. 학습용으로는 같은 모양의 긴 표 (+ label 열)를 씀
+    (studio ②의 '샘플 번호' 역할과 같은 모양)."""
+    kind = "long_table"
+    key = staticmethod(_series_key)
+
+    def __init__(self, src: dict):
+        self.path, self.column, self.id_col = str(src["path"]), str(src.get("column", "")), str(src.get("id_col") or "")
+        extra = [str(c) for c in (src.get("columns") or []) if isinstance(c, str) and c and c != self.column]
+        self.columns = [self.column] + list(dict.fromkeys(extra))[:MAX_CHANNELS - 1]
+        self.stat_names = SERIES_STATS + tuple(f"{c}·{k}" for c in self.columns[1:] for k in EXTRA_STATS)
+        self._cache = None
+
+    def guard_root(self) -> str:
+        return self.path
+
+    def _groups(self) -> tuple:
+        if self._cache is None:
+            names, rows = _read_table(self.path)
+            if self.id_col not in names:
+                raise _err(f"샘플 번호 열 '{self.id_col}'이(가) 없음", "샘플 번호 열을 다시 고르세요")
+            for c in self.columns:
+                if c not in names:
+                    raise _err(f"값 열 '{c}'이(가) 없음", "값 열을 다시 고르세요")
+            gi, groups = names.index(self.id_col), {}
+            for rn, r in rows:
+                k = r[gi].strip() if gi < len(r) else ""
+                if k:
+                    groups.setdefault(k, []).append((rn, r))
+            if not groups:
+                raise _err(f"샘플 번호 열 '{self.id_col}'이(가) 모두 비어 있음", "샘플 번호 열을 다시 고르세요")
+            self._cache = (names, groups)
+        return self._cache
+
+    def _matrix(self, name: str) -> np.ndarray:
+        names, groups = self._groups()
+        if name not in groups:
+            raise _err(f"샘플 '{name}'이(가) 없음", "")
+        return np.stack([_column_values(f"샘플 '{name}'", names, groups[name], c) for c in self.columns])
+
+    def scan(self) -> tuple:
+        self._cache = None
+        _, groups = self._groups()
+        samples = {}
+        for n in groups:
+            try:
+                M = self._matrix(n)
+                stats = _series_stats(M[0])
+                for c, v in zip(self.columns[1:], M[1:]):
+                    stats.update({f"{c}·{k}": float(getattr(v, k)()) for k in EXTRA_STATS})
+                thumbs = [[round(float(x), 5) for x in _fit_length(v, THUMB, "interp")] for v in M]
+                samples[n] = _sample(self.path, stats, thumbs[0], thumbs=thumbs if len(thumbs) > 1 else None)
+            except DataError as e:
+                samples[n] = _sample(self.path, error=e.issues[0].message)
+        return samples, {}
+
+    def values(self, name: str, s: dict) -> np.ndarray:
+        return self._matrix(name)[0]
+
+    def detail(self, name: str, s: dict) -> dict:
+        M = self._matrix(name)
+        out = {"values": downsample(M[0]), "n": int(M.shape[1])}
+        if len(self.columns) > 1:
+            out["channels"] = [{"name": c, "values": downsample(v)} for c, v in zip(self.columns, M)]
+        return out
+
+    def write_training(self, file: str, labels: dict) -> int:
+        """정답 있는 샘플의 모든 행: 샘플 번호, 값 열들, label (② '샘플 번호' 역할로 읽는 모양)."""
+        names, groups = self._groups()
+        idx = [names.index(c) for c in self.columns]
+        with open(file, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow([self.id_col] + self.columns + ["label"])
+            for n, lab in labels.items():
+                for _, cells in groups.get(n, []):
+                    w.writerow([n] + [cells[j] if j < len(cells) else "" for j in idx] + [lab])
+        return len(labels)
+
+
 AUDIO_STATS = ("seconds", "peak_db", "rms_db", "quiet")
 
 
@@ -262,11 +342,12 @@ class AudioSource:
         return Path(s["path"])
 
 
-KINDS = {"series_folder": SeriesSource, "image_folder": ImageSource, "table": TableSource, "audio_folder": AudioSource}
+KINDS = {"series_folder": SeriesSource, "image_folder": ImageSource, "table": TableSource, "audio_folder": AudioSource,
+         "long_table": LongTableSource}
 
 
 def make_source(src: dict):
     kind = src.get("kind")
     if kind not in KINDS:
-        raise _err(f"이 작업실 버전에서는 못 여는 데이터 종류: {kind}", "시계열 폴더·이미지 폴더·표(CSV)·소리 작업만 열 수 있습니다")
+        raise _err(f"이 작업실 버전에서는 못 여는 데이터 종류: {kind}", "시계열 폴더·세로로 긴 표·이미지 폴더·표(CSV)·소리 작업만 열 수 있습니다")
     return KINDS[kind](src)

@@ -62,7 +62,7 @@
         <div class="src-row"><input id="csv-path" class="path" placeholder="C:\data\ecg.csv"><button id="btn-csv">CSV 불러오기</button></div>
         <div id="dropzone" class="dropzone" hidden>또는 CSV·엑셀 파일을 이 화면에 끌어다 놓으세요</div>
         <div id="csv-pick" class="csv-pick" hidden>
-          <div class="pick-head"><b id="pick-file"></b> <span class="muted" id="pick-info"></span></div>
+          <div class="pick-head"><b id="pick-file"></b> <label id="pick-sheet-box" class="inline" hidden>시트 <select id="pick-sheet"></select></label> <span class="muted" id="pick-info"></span></div>
           <div class="role-cols" id="pick-cols"></div>
           <div class="row"><label id="pick-ch-box">채널 수 <input id="pick-channels" type="number" min="1" max="64" value="1"></label>
             <label id="pick-len-box" hidden>창 길이 <input id="pick-length" type="number" min="8" max="4096" placeholder="자동"></label>

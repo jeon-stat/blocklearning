@@ -63,7 +63,7 @@ function showName() { const el = $("lab-job-name"); if (el) el.textContent = cur
 // ------------------------------------------------------------ 처음 화면: 내 작업
 function jobLine(m) {
   if (!m) return "";
-  const kind = { series_folder: "시계열", image_folder: "이미지", table: "표", audio_folder: "소리" }[m.kind] || "";
+  const kind = { series_folder: "시계열", long_table: "시계열(긴 표)", image_folder: "이미지", table: "표", audio_folder: "소리" }[m.kind] || "";
   return `${kind} · ${SCHEMA[m.schema] || ""} 정답 · ${m.total}개 중 ${m.labeled}개 붙임` + (m.unconfirmed ? ` (확인 안 함 ${m.unconfirmed})` : "");
 }
 async function render() {
@@ -120,7 +120,7 @@ function setup() {
   $("lab-folder").placeholder = "[데이터 고르기]로 고르세요 (브라우저 안에서만 읽음)";
   $("lab-scan").textContent = "데이터 고르기";
   $("lab-scan").onclick = async () => {
-    const table = $("lab-kind").value === "table";
+    const table = $("lab-kind").value === "table" || $("lab-kind").value === "long_table";   // 파일 하나
     if (await W().pickInto("lab-folder", table ? { accept: ".csv,.tsv,.txt,.xlsx,.xlsm,.xls" } : { dir: true })) LB().scan();
   };
   $("lab-kind").addEventListener("change", () => { $("lab-folder").value = ""; delete $("lab-folder").dataset.path; });
@@ -133,7 +133,7 @@ function setup() {
     await origNew();
     const st = LB().state();
     if (st && st !== before && (!before || st.file !== before.file)) {
-      const data = $("lab-folder").value.replace(/\s*\(파일 \d+개\)$/, "").replace(/\.(csv|tsv|txt)$/i, "");
+      const data = $("lab-folder").value.replace(/\s*\(파일 \d+개\)$/, "").replace(/\.(csv|tsv|txt|xlsx|xlsm)$/i, "");
       await createRecord(`${data} · ${SCHEMA[st.schema] || ""} 정답`);
     } else cur = prev;
   };
@@ -203,11 +203,14 @@ function setup() {
   };
   wrapPick("lab-merge-go", "lab-merge-file", ".zip,.dllabel", "다른 사람 작업 골라 합치기");
   wrapPick("lab-import-go", "lab-import-file", ".csv,.tsv,.txt,.xlsx,.xlsm,.xls", "정답 표 골라 가져오기");
+  wrapPick("lab-boxes-coco-go", "lab-boxes-coco", ".json", "COCO JSON 골라 가져오기");
+  const yb = $("lab-boxes-yolo-go"), yOrig = yb.onclick;   // YOLO: 라벨 폴더를 통째로
+  $("lab-boxes-yolo").readOnly = true;
+  $("lab-boxes-yolo").placeholder = "단추로 고르기";
+  yb.textContent = "YOLO 폴더 골라 가져오기";
+  yb.onclick = async () => { if (await W().pickInto("lab-boxes-yolo", { dir: true })) yOrig(); };
   $("lab-use").onclick = async () => {
     if (!cur) return;
-    const sc = (LB().state() || {}).schema;
-    if (sc === "segments")                                  // studio에 아직 없는 과제: 내보내기로 안내
-      return LB().showMessage("구간 정답으로 학습하는 '구간 분할' 과제는 아직 studio에 없습니다", "[내보내기]로 구간 표를 받아 두세요");
     await saveNow();
     useInStudio(cur.id, $("lab-confirmed-only").checked);
     LB().showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);

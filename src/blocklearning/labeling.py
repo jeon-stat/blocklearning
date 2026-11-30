@@ -292,7 +292,7 @@ class LabelProject:
         if id_col:
             src["id_col"] = id_col
         extra = [str(c) for c in (columns or []) if str(c) and str(c) != column]
-        if kind == "series_folder" and extra:                # 함께 볼 열 (기준 열은 column)
+        if kind in ("series_folder", "long_table") and extra:   # 함께 볼 열 (기준 열은 column)
             src["columns"] = [column] + list(dict.fromkeys(extra))
         if audio:
             src = {"kind": kind, "path": str(data_path), "seconds": seconds}
@@ -330,7 +330,7 @@ class LabelProject:
         if not isinstance(meta, dict) or meta.get("format") != FORMAT:
             raise _err(f"BlockLearning 라벨링 작업 파일이 아님: {file}", "라벨링 작업실에서 만든 .dllabel 파일을 여세요")
         src, schema = meta.get("source", {}), meta.get("schema", {})
-        if meta.get("version") != VERSION or src.get("kind") not in ("series_folder", "image_folder", "table", "audio_folder") \
+        if meta.get("version") != VERSION or src.get("kind") not in ("series_folder", "image_folder", "table", "audio_folder", "long_table") \
                 or schema.get("kind") not in SCHEMAS:
             raise _err(f"이 작업실 버전에서는 아직 못 여는 작업: {src.get('kind')} / {schema.get('kind')}",
                        "시계열 폴더·이미지 폴더·표의 클래스·숫자 정답 작업만 열 수 있습니다")
@@ -883,7 +883,7 @@ class LabelProject:
         if not targets:
             raise _err("제안할 샘플이 없음", "정답 없는 샘플이 있어야 합니다")
         kind, image = self.source.kind, None
-        if kind == "series_folder":
+        if kind in ("series_folder", "long_table"):
             lens = [self.samples[n]["stats"]["length"] for n in ok]
             L = int(min(SERIES_MAX_LEN, max(8, int(np.median(lens)) // 8 * 8)))
             X = {n: _fit_length(self.source.values(n, self.samples[n]), L, "interp") for n in train + targets}
@@ -1005,6 +1005,38 @@ class LabelProject:
             raise _err(f"구간 표를 저장할 수 없음: {file} ({type(e).__name__})", "쓸 수 있는 폴더의 경로를 넣으세요")
         return len(rows)
 
+    def export_segment_training(self, file: str, confirmed_only: bool = False) -> dict:
+        """구간 정답 → 구간 분할 학습용 긴 표 (파일, 값 열들…, 상태): 구간 정답이 있는 샘플의 모든 행, 칠하지 않은 행은 상태가 빈 칸
+        (segment.load_segment_csv가 그런 창을 뺌). → {samples, rows, columns}."""
+        from blocklearning.data import DataError, _series_matrix
+        if self.schema != "segments" or self.source.kind != "series_folder":
+            raise _err("시계열 폴더의 구간 작업만 구간 분할 학습에 쓸 수 있음", "")
+        _guard_outside(file, self.source.guard_root(), "구간 학습 표")
+        cols = list(getattr(self.source, "columns", None) or [self.source.column])
+        picked = [n for n in self.samples for it in [self._it(n)]
+                  if it.get("segments") and (it.get("confirmed") or not confirmed_only) and not self.samples[n].get("error")]
+        out, n_rows = [], 0
+        for n in picked:
+            try:
+                M = _series_matrix(n, self.samples[n]["path"], cols)
+            except DataError:
+                continue
+            state = [""] * M.shape[1]
+            for a, b, c in self._it(n)["segments"]:
+                for i in range(max(0, int(a)), min(M.shape[1], int(b))):
+                    state[i] = c
+            out += [[n] + [f"{v:.6g}" for v in M[:, i]] + [state[i]] for i in range(M.shape[1])]
+            n_rows += M.shape[1]
+        try:
+            Path(file).parent.mkdir(parents=True, exist_ok=True)
+            with open(file, "w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["파일"] + cols + ["상태"])
+                w.writerows(out)
+        except OSError as e:
+            raise _err(f"구간 학습 표를 저장할 수 없음: {file} ({type(e).__name__})", "쓸 수 있는 폴더의 경로를 넣으세요")
+        return {"samples": len({r[0] for r in out}), "rows": n_rows, "columns": cols}
+
     # ------------------------------------------------------------ L4: 이상 탐지
     def normal_candidates(self, k: int = 4) -> list:
         """정상 후보: 비슷한 것끼리 묶었을 때 가장 큰 묶음 (보통 정상이 대부분). 정답은 붙이지 않음."""
@@ -1060,6 +1092,138 @@ class LabelProject:
             else:
                 self.meta["items"].pop(name, None)
         self._edit([name], run)
+
+    def import_boxes(self, path: str) -> dict:
+        """다른 도구에서 그린 도형 정답 가져오기 (export_yolo·export_coco의 반대). path가 .json이면 COCO, 폴더면 YOLO
+        (labels/·그 아래 .txt + classes.txt·obj.names·data.yaml의 이름, 이름이 없으면 '0', '1', …).
+        그림은 이름(확장자 빼고)으로 맞추고, 사람이 그린 그림은 덮지 않음. 가져온 도형은 '가져옴·확인 안 함'. 한 번에 되돌릴 수 있음."""
+        if self.schema != "boxes":
+            raise _err("도형(상자·다각형) 작업이 아님", "이미지 폴더의 상자 작업에서 가져오세요")
+        p = Path(path)
+        shapes = self._read_coco(p) if p.suffix.lower() == ".json" else self._read_yolo(p)   # {그림 이름: [도형(클래스 이름)]}
+        key = self.source.key
+        keys = {key(n): n for n in self.samples}
+        for n in self.samples:
+            keys.setdefault(key(Path(n).name), n)
+        find = lambda k: keys.get(key(k)) or keys.get(key(Path(k).name))
+        matched = {}
+        for k, v in shapes.items():
+            n = find(k)
+            if n:
+                matched.setdefault(n, []).extend(v)
+        kept = [n for n in matched if self._it(n).get("by") == "manual"]      # 사람이 그린 그림은 덮지 않음
+        hits = {n: v for n, v in matched.items() if n not in kept and v}
+        have = {c["name"] for c in self.classes}
+        new_cls = [c for c in dict.fromkeys(b[-1] for v in hits.values() for b in v) if c not in have]
+        if len(self.classes) + len(new_cls) > MAX_CLASSES:
+            raise _err(f"가져올 클래스가 너무 많음 (지금 {len(self.classes)}개 + 새로 {len(new_cls)}개)", f"클래스는 {MAX_CLASSES}개까지")
+
+        def run():
+            for c in new_cls:
+                self.classes.append({"name": c, "color": COLORS[len(self.classes) % len(COLORS)]})
+            for n, v in hits.items():
+                it = dict(self.meta["items"].get(n) or {"note": ""})
+                self._stamp(it, "import")
+                it.update(boxes=v, label=None, by="import", confirmed=False)
+                self.meta["items"][n] = it
+        self._edit(list(hits), run, classes=True)
+        return {"applied": len(hits), "shapes": sum(len(v) for v in hits.values()),
+                "unknown": len([k for k in shapes if not find(k)]), "kept_manual": len(kept), "new_classes": new_cls}
+
+    @staticmethod
+    def _shape_from_points(xy: list, cls: str):
+        """0–1 꼭짓점 → 상자 (축에 나란한 네 꼭짓점) 또는 다각형. 그림 밖은 잘라 냄. 맞지 않으면 None."""
+        pts = [(min(1.0, max(0.0, float(x))), min(1.0, max(0.0, float(y)))) for x, y in xy]
+        xs, ys = sorted({round(x, 5) for x, _ in pts}), sorted({round(y, 5) for _, y in pts})
+        if len(pts) == 4 and len(xs) == 2 and len(ys) == 2:
+            return _clean_shape([xs[0], ys[0], xs[1] - xs[0], ys[1] - ys[0], cls], {cls})
+        return _clean_shape(["poly", [list(t) for t in pts[:MAX_POLY]], cls], {cls})
+
+    def _read_yolo(self, root: Path) -> dict:
+        if not root.is_dir():
+            raise _err(f"YOLO 폴더를 찾을 수 없음: {root}", "labels 폴더(그림마다 .txt)가 든 폴더나 .txt가 든 폴더를 고르세요")
+        names = None
+        for cand in ("classes.txt", "obj.names", "classes.names"):
+            f = next((g for g in root.rglob(cand) if g.is_file()), None)
+            if f:
+                names = [ln.strip() for ln in f.read_text(encoding="utf-8-sig", errors="replace").splitlines() if ln.strip()]
+                break
+        if names is None:                                  # data.yaml: names: [a, b] 또는 names: {0: a, 1: b} 또는 줄마다 "- a"
+            y = next((g for g in root.rglob("*.yaml") if g.is_file()), None)
+            if y:
+                txt = y.read_text(encoding="utf-8-sig", errors="replace")
+                m = re.search(r"^names\s*:\s*\[(.*?)\]", txt, re.M | re.S)
+                if m:
+                    names = [t.strip().strip("'\"") for t in m.group(1).split(",") if t.strip()]
+                else:
+                    m = re.search(r"^names\s*:\s*\n((?:[ \t]+.*\n?)+)", txt, re.M)
+                    if m:
+                        names = [re.sub(r"^\s*(-|\d+\s*:)\s*", "", ln).strip().strip("'\"") for ln in m.group(1).splitlines() if ln.strip()]
+        skip = {"classes.txt", "obj.names", "classes.names", "readme.txt"}
+        files = [f for f in root.rglob("*.txt") if f.is_file() and f.name.lower() not in skip and not f.name.startswith(".")]
+        if not files:
+            raise _err("YOLO 라벨 파일(.txt)이 없음", "그림마다 '클래스번호 x y w h'가 적힌 .txt가 든 폴더를 고르세요")
+        cname = lambda i: names[i] if names and 0 <= i < len(names) else str(i)
+        out = {}
+        for f in files:
+            v = []
+            for ln in f.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+                t = ln.split()
+                if len(t) < 5:
+                    continue
+                try:
+                    c, nums = int(float(t[0])), [float(x) for x in t[1:]]
+                except ValueError:
+                    continue
+                if len(nums) == 4:                         # 탐지: 가운데 x y, 너비 높이 (0–1)
+                    cx, cy, w, h = nums
+                    x0, y0 = max(0.0, cx - w / 2), max(0.0, cy - h / 2)
+                    sh = _clean_shape([x0, y0, min(cx + w / 2, 1.0) - x0, min(cy + h / 2, 1.0) - y0, cname(c)], {cname(c)})
+                elif len(nums) >= 6 and len(nums) % 2 == 0:    # 분할: 꼭짓점 x1 y1 x2 y2 …
+                    sh = self._shape_from_points(list(zip(nums[0::2], nums[1::2])), cname(c))
+                else:
+                    sh = None
+                if sh is not None:
+                    v.append(sh)
+            out[f.stem] = v
+        return out
+
+    def _read_coco(self, f: Path) -> dict:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8-sig"))
+            imgs = {im["id"]: im for im in d["images"]}
+            cats = {c["id"]: str(c.get("name") or c["id"]) for c in d.get("categories", [])}
+            anns = d.get("annotations", [])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise _err(f"COCO JSON을 읽을 수 없음: {f.name}", "images·annotations·categories가 든 COCO 형식 JSON을 고르세요") from None
+        size = {self.source.key(Path(n).name): self.samples[n] for n in self.samples}
+        out = {}
+        for im in imgs.values():
+            out.setdefault(str(im.get("file_name", "")), [])
+        for a in anns:
+            im = imgs.get(a.get("image_id"))
+            if not im:
+                continue
+            name = str(im.get("file_name", ""))
+            smp = size.get(self.source.key(Path(name).name)) or {}
+            W = float(im.get("width") or smp.get("width") or 0)      # 크기: JSON에 없으면 그림에서
+            H = float(im.get("height") or smp.get("height") or 0)
+            if W <= 0 or H <= 0:
+                continue
+            cls = cats.get(a.get("category_id"), str(a.get("category_id")))
+            seg = a.get("segmentation")
+            sh = None
+            if isinstance(seg, list) and seg and isinstance(seg[0], list) and len(seg[0]) >= 6:   # 다각형 (RLE는 상자로)
+                pts = seg[0]
+                sh = self._shape_from_points([(pts[i] / W, pts[i + 1] / H) for i in range(0, len(pts) - 1, 2)], cls)
+            elif isinstance(a.get("bbox"), list) and len(a["bbox"]) == 4:
+                x, y, w, h = (float(t) for t in a["bbox"])
+                if w > 0 and h > 0:
+                    x0, y0 = max(0.0, x / W), max(0.0, y / H)
+                    sh = _clean_shape([x0, y0, min((x + w) / W, 1.0) - x0, min((y + h) / H, 1.0) - y0, cls], {cls})
+            if sh is not None:
+                out[name].append(sh)
+        return out
 
     def _boxed(self, confirmed_only: bool) -> list:
         return [(n, self._it(n)["boxes"]) for n in self.samples
@@ -1503,8 +1667,9 @@ class LabelProject:
         return len(rows)
 
     def export_training(self, file: str, confirmed_only: bool = False) -> int:
-        """표 작업: 정답 있는 행만 숫자 열 + 마지막 열 label로 (studio CSV 불러오기 형식). 쓴 행 수."""
-        if self.source.kind != "table":
+        """표 작업: 정답 있는 행만 숫자 열 + 마지막 열 label로 (studio CSV 불러오기 형식). 세로로 긴 표: 정답 있는 샘플의 행 + label.
+        쓴 샘플 수."""
+        if self.source.kind not in ("table", "long_table"):
             raise _err("표 작업이 아님", "")
         _guard_outside(file, self.source.guard_root(), "학습용 CSV")
         try:

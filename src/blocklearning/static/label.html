@@ -33,7 +33,8 @@
     <div class="row">
       <label>데이터 <select id="lab-kind"><option value="series_folder">시계열: 샘플마다 CSV 하나인 폴더</option>
         <option value="image_folder">이미지 폴더 (하위 폴더 포함)</option><option value="audio_folder">소리: 소리 파일 폴더 (wav·mp3·m4a·ogg)</option>
-        <option value="table">표: CSV 한 파일 (한 행 = 샘플)</option></select></label>
+        <option value="table">표: CSV·엑셀 한 파일 (한 행 = 샘플)</option>
+        <option value="long_table">시계열: 세로로 긴 표 한 파일 (한 행 = 한 시점, 샘플 번호 열)</option></select></label>
       <label>목적 <select id="lab-purpose"><option value="general">일반</option><option value="anomaly">이상 탐지 (정상·이상)</option></select></label>
       <label>정답 <select id="lab-schema"><option value="class">클래스 (분류)</option><option value="number">숫자 (회귀)</option><option value="segments">구간 (시계열 시점별 단계·상태)</option><option value="boxes">도형: 상자·다각형·점 (이미지)</option></select></label>
     </div>
@@ -47,6 +48,7 @@
     <div id="lab-new-box" hidden>
       <div id="lab-scan-info" class="series-info"></div>
       <div class="grid4">
+        <label id="lab-group-box" hidden>샘플 번호 열 (같은 번호의 행 = 샘플 하나) <select id="lab-group"></select></label>
         <label id="lab-column-box">기준 열 (정렬·규칙·학습에 씀) <select id="lab-column"></select></label>
         <div id="lab-extra-box" class="wide lab-extra" hidden><span>함께 볼 열 (선택, 7개까지) — 여러 센서를 위아래로 함께 보며 붙입니다</span>
           <div id="lab-extra-cols" class="lab-extra-cols"></div></div>
@@ -120,8 +122,12 @@
       <div class="row"><input id="lab-merge-file" class="path" placeholder="다른 사람의 작업 파일 (.dllabel)"><button id="lab-merge-go" class="primary">합치기</button></div>
     </div>
     <div id="lab-import" class="box lab-panel" hidden>
-      <h3>정답 표 가져오기 <span class="muted">첫 열 = 파일 이름, 둘째 열 = 정답. 가져온 정답은 '확인 안 함'으로 들어갑니다</span></h3>
-      <div class="row"><input id="lab-import-file" class="path" placeholder="C:\data\정답.csv"><button id="lab-import-go" class="primary">가져오기</button></div>
+      <h3 id="lab-import-title">정답 표 가져오기 <span class="muted">첫 열 = 파일 이름, 둘째 열 = 정답. 가져온 정답은 '확인 안 함'으로 들어갑니다</span></h3>
+      <div class="row" id="lab-import-table"><input id="lab-import-file" class="path" placeholder="C:\data\정답.csv"><button id="lab-import-go" class="primary">가져오기</button></div>
+      <div class="row" id="lab-import-det" hidden>
+        <input id="lab-boxes-yolo" class="path" placeholder="YOLO 폴더 (labels/, classes.txt)"><button id="lab-boxes-yolo-go">YOLO 폴더 가져오기</button>
+        <input id="lab-boxes-coco" class="path" placeholder="COCO annotations.json"><button id="lab-boxes-coco-go">COCO 가져오기</button>
+      </div>
     </div>
     <div id="lab-add" class="box lab-panel" hidden>
       <h3>소리 더하기</h3>

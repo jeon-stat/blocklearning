@@ -133,7 +133,8 @@ class Studio:
             if not os.path.isfile(path):
                 raise UserError(f"파일을 찾을 수 없음: {path}", "CSV 파일의 전체 경로를 넣으세요")
             tg = b.get("targets") or ([b["label_col"]] if b.get("label_col") is not None else None)
-            d = load_segment_csv(path, state_col=tg[0] if tg else None, skip=b.get("skip"), length=b.get("length") or None, **opts)
+            d = load_segment_csv(path, state_col=tg[0] if tg else None, skip=b.get("skip"), length=b.get("length") or None,
+                                 group=b.get("group"), sheet=b.get("sheet") or None, **opts)
             self.data, self.model, self.model_graph, self.results, self.current_run, self.new_data = d, None, None, {}, None, None
             return {"summary": d.summary(), "source": d.source}
         if b.get("task") == "forecast" and not b.get("example"):   # 긴 시계열 CSV 하나 (한 행 = 한 시점)
@@ -185,7 +186,8 @@ class Studio:
             d = load_csv(path, label_col=b.get("label_col"), task="auto" if b.get("task") in ("multi", "generation") else b.get("task", "auto"),
                          image_width=None if iw is None or iw == "" else int(iw), targets=b.get("targets") or None,
                          skip=b.get("skip") or None, channels=int(b.get("channels") or 1),
-                         group=None if b.get("group") is None else int(b["group"]), length=b.get("length") or None, **opts)
+                         group=None if b.get("group") is None else int(b["group"]), length=b.get("length") or None,
+                         sheet=b.get("sheet") or None, **opts)
         if b.get("task") == "anomaly" and d.task != "anomaly":       # 분류처럼 읽은 것 → 정상만 학습하는 이상 탐지로
             from blocklearning.anomaly import to_anomaly
             d = to_anomaly(d, b.get("normal"))
@@ -295,6 +297,9 @@ class Studio:
         if op == "import":
             r = p.import_table(_path(b.get("label_file")))
             return dict(p.state(), **r)
+        if op == "import_boxes":                         # 상자 작업: YOLO 폴더·COCO JSON에서 도형 가져오기
+            r = p.import_boxes(_path(b.get("path")))
+            return dict(p.state(), **r)
         if op == "export":
             n = p.export(_path(b.get("file")), bool(b.get("confirmed_only")))
             return {"rows": n}
@@ -351,9 +356,15 @@ class Studio:
         """정답을 내보내고 studio 데이터로 불러옴. 시계열·그림 폴더는 정답 표로, 표는 정답 열을 붙인 학습용 CSV로."""
         if p.schema == "boxes":
             return self._label_use_det(p, confirmed_only, file)
-        if p.schema == "segments":
-            raise UserError("구간 정답으로 학습하는 '구간 분할' 과제는 아직 studio에 없음",
-                            "[내보내기]로 구간 표(file,start,end,label)를 저장해 두세요. 구간 분할 과제가 생기면 그대로 씁니다")
+        if p.schema == "segments":                       # 구간 정답 → 긴 표 (파일, 값…, 상태) → 구간 분할 (창은 파일 안에서, 안 칠한 곳은 뺌)
+            work = Path(p.file)
+            file = file or str(work.with_name(work.name.replace(".dllabel", "") + "_구간.csv"))
+            r = p.export_segment_training(file, confirmed_only)
+            if not r["samples"]:
+                raise UserError("구간 정답이 있는 샘플이 없음" + (" (확인된 것만 쓰는 중)" if confirmed_only else ""),
+                                "샘플의 그림 위를 끌어 구간을 칠하거나, 상태 열에서 구간 정답을 가져오세요")
+            d = self.api_data_load({"task": "segmentation", "path": file, "targets": [len(r["columns"]) + 1], "group": 0})
+            return dict(d, label_file=file)
         lab = p.labels(confirmed_only)
         number = p.schema == "number"
         kinds = len(set(lab.values()))
@@ -375,6 +386,11 @@ class Studio:
             file = file or str(work.with_name(stem + "_학습.csv"))
             p.export_training(file, confirmed_only)
             return dict(self.api_data_load({"path": file, "task": task}), label_file=file)
+        if src["kind"] == "long_table":                    # 세로로 긴 표: 샘플 번호·값 열·label → ②의 '샘플 번호' 역할로
+            file = file or str(work.with_name(stem + "_학습.csv"))
+            p.export_training(file, confirmed_only)
+            n = len(p.source.columns)
+            return dict(self.api_data_load({"path": file, "task": task, "group": 0, "targets": [n + 1], "skip": []}), label_file=file)
         file = file or str(work.with_name(stem + "_정답.csv"))
         p.export(file, confirmed_only)
         if src["kind"] == "image_folder":
@@ -421,7 +437,7 @@ class Studio:
         path = _path(b.get("path"))
         if not os.path.isfile(path):
             raise UserError(f"파일을 찾을 수 없음: {path}", "CSV 파일의 전체 경로를 넣으세요")
-        return csv_columns(path)
+        return csv_columns(path, b.get("sheet") or None)
 
     def api_data_scan_folder(self, b: dict) -> dict:
         """샘플마다 CSV 하나인 폴더 살펴보기 (불러오기 전에 파일 수·길이·열·정답 방식)."""
@@ -807,7 +823,7 @@ class Studio:
         return self.api_data_load(dict(load, path=src.get("path"), label_col=src.get("label_col"),
                                        image_width=src.get("image_width"), task=src.get("task", "auto"),
                                        targets=src.get("targets"), skip=src.get("skip"), channels=src.get("channels"),
-                                       length=src.get("length"), group=src.get("group")))["summary"]
+                                       length=src.get("length"), group=src.get("group"), sheet=src.get("sheet")))["summary"]
 
     def api_project_export(self, b: dict) -> dict:
         from blocklearning.project import export_torch

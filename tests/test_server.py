@@ -494,8 +494,8 @@ def test_label_segments_api(server, tmp_path):
     assert code == 200
     code, d = _call(server, "/api/label/item", {"name": "c00.csv"})
     assert d["segments"] == [[0, 5, "A"], [5, 30, "B"]] and d["by"] == "manual"
-    code, e = _call(server, "/api/label/use", {})
-    assert code == 400 and "구간" in e["error"]["message"]
+    code, e = _call(server, "/api/label/use", {})                       # 구간 정답 → 구간 분할 학습 데이터
+    assert code == 200 and e["summary"]["task"] == "segmentation" and e["label_file"].endswith("_구간.csv"), e
 
 
 def test_label_anomaly_api(server, tmp_path):

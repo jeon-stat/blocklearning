@@ -210,13 +210,15 @@ function defaultWorkFile(folder) {
 }
 function kindChanged() {
   const k = $("lab-kind").value, au = k === "audio_folder";
-  $("lab-folder").placeholder = { series_folder: "C:\\data\\사이클 (샘플마다 CSV 하나)", image_folder: "C:\\data\\사진 (그림 폴더)", table: "C:\\data\\공정.csv (한 행 = 샘플)" }[k] || "";
+  $("lab-folder").placeholder = { series_folder: "C:\\data\\사이클 (샘플마다 CSV 하나)", image_folder: "C:\\data\\사진 (그림 폴더)", table: "C:\\data\\공정.csv (한 행 = 샘플)",
+    long_table: "C:\\data\\센서.csv (한 행 = 한 시점, 샘플 번호 열)" }[k] || "";
   $("lab-path-row").hidden = au;                          // 소리: 경로 대신 브라우저가 고르고 읽음 (설치형도 같음 — mp3는 브라우저가 읽음)
   $("lab-audio-src").hidden = !au;
   $("lab-purpose").closest("label").hidden = au;
   if (au) { $("lab-purpose").value = "general"; $("lab-schema").value = "class"; }
   $("lab-schema").disabled = au;
-  $("lab-column-box").hidden = k !== "series_folder";
+  $("lab-column-box").hidden = k !== "series_folder" && k !== "long_table";
+  $("lab-group-box").hidden = k !== "long_table";
   $("lab-extra-box").hidden = true;
   $("lab-idcol-box").hidden = k !== "table";
   $("lab-classes-box").hidden = $("lab-schema").value === "number";
@@ -390,6 +392,7 @@ $("lab-purpose").onchange = () => {                       // 이상 탐지: 클�
 async function scan(column) {
   const path = pathOf("lab-folder");
   if (!path) return showMessage(WEB ? "데이터를 먼저 고르세요" : "경로를 넣으세요", WEB ? "[데이터 고르기]로 폴더(또는 표 CSV)를 고르세요" : "데이터 폴더(또는 표 CSV)의 전체 경로");
+  if ($("lab-kind").value === "long_table") return scanLong(path, column);
   if ($("lab-kind").value !== "series_folder") {         // 그림·표는 만들 때 읽음 (살펴보기는 작업 파일 경로만 채움)
     $("lab-new-box").hidden = false;
     $("lab-scan-info").textContent = $("lab-kind").value === "table" ? "표 CSV: 숫자 열이 요약값이 됩니다" : "그림 폴더: 하위 폴더가 2개 이상이면 그 이름을 처음 정답으로 가져옵니다";
@@ -413,6 +416,23 @@ async function scan(column) {
   } catch (e) { showError(e); }
 }
 $("lab-scan").onclick = () => scan();
+async function scanLong(path, column) {                 // 세로로 긴 표: 열을 읽어 샘플 번호 열·값 열을 짐작 (studio ② 역할 표와 같은 짐작)
+  try {
+    const r = await api("/api/data/columns", { path });
+    const cols = r.columns.map((c) => c.name), skip = new Set(r.group_skip || []);
+    const nums = r.columns.filter((c, j) => c.kind === "number" && j !== r.group && !skip.has(j)).map((c) => c.name);
+    if (r.group === null || r.group === undefined) showMessage("샘플 번호로 보이는 열을 찾지 못함", "샘플 번호 열을 직접 고르세요 (같은 번호의 행이 이어져 있어야 합니다)");
+    $("lab-new-box").hidden = false;
+    $("lab-scan-info").innerHTML = `표 <b>${r.n_rows}</b>행 · 열 ${cols.length}개` + (r.sheet ? ` · 시트 '${esc(r.sheet)}'` : "");
+    $("lab-group").innerHTML = cols.map((c, j) => `<option value="${esc(c)}"${j === r.group ? " selected" : ""}>${esc(c)}</option>`).join("");
+    $("lab-column").innerHTML = nums.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    if (column && nums.includes(column)) $("lab-column").value = column;
+    $("lab-extra-cols").innerHTML = nums.map((c) => `<label class="check"><input type="checkbox" value="${esc(c)}"> ${esc(c)}</label>`).join("");
+    $("lab-extra-box").hidden = nums.length < 2;
+    extraSync();
+    if (!$("lab-file").value) $("lab-file").value = defaultWorkFile(path.replace(/\.(csv|tsv|txt|xlsx|xlsm)$/i, ""));
+  } catch (e) { showError(e); }
+}
 function extraSync() {                                  // 기준 열은 '함께 볼 열'에서 뺌, 7개까지
   const main = $("lab-column").value, boxes = [...document.querySelectorAll("#lab-extra-cols input")];
   boxes.forEach((b) => { if (b.value === main) b.checked = false; b.disabled = b.value === main; });
@@ -426,9 +446,11 @@ $("lab-new").onclick = async () => {
   const classes = $("lab-classes-input").value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
   if ($("lab-kind").value === "audio_folder") return newAudioJob(classes);
   try {
-    const columns = $("lab-kind").value === "series_folder" ? [...document.querySelectorAll("#lab-extra-cols input:checked")].map((b) => b.value) : [];
+    const k = $("lab-kind").value, series = k === "series_folder" || k === "long_table";
+    const columns = series ? [...document.querySelectorAll("#lab-extra-cols input:checked")].map((b) => b.value) : [];
     const st = await L("new", { path: pathOf("lab-folder"), column: $("lab-column").value, columns, classes, file: $("lab-file").value.trim(),
-      kind: $("lab-kind").value, schema: $("lab-schema").value, id_col: $("lab-idcol").value.trim() || null, purpose: $("lab-purpose").value });
+      kind: k, schema: $("lab-schema").value, id_col: (k === "long_table" ? $("lab-group").value : $("lab-idcol").value.trim()) || null,
+      purpose: $("lab-purpose").value });
     start(st);
   } catch (e) { showError(e); }
 };
@@ -443,6 +465,7 @@ function start(st) {
   $("lab-work").hidden = false;
   $("lab-switch").hidden = false;
   S.page = 0; S.sel.clear(); S.cur = null;
+  $("lab-detail").innerHTML = `<p class="muted">왼쪽 카드를 누르면 여기에 크게 보입니다.</p>`;   // 앞 작업의 크게 보기를 지움
   if (window.DLAudio) { DLAudio.stop(); DLAudio.clear("lab/"); }   // 다른 작업의 같은 이름 토막을 듣지 않게
   setState(st);
   if (st.missing) showMessage(`작업 파일에 정답이 있지만 폴더에서 사라진 샘플 ${st.missing}개`, "그 정답은 작업 파일에 남아 있고 내보내기에서는 빠집니다");
@@ -457,7 +480,7 @@ function setState(st) {
   $("lab-progress").innerHTML = `<div class="lab-bar"><span style="width:${pct(c.labeled - c.unconfirmed)}%" class="done"></span>` +
     `<span style="width:${pct(c.unconfirmed)}%" class="unconf"></span></div><div class="lab-bar-text">${esc(progressText(c))}</div>`;
   const base = st.source.path.split(/[\\/]/).pop();      // 설치형 소리 작업의 토막 폴더 '<작업 이름>_소리' → 작업 이름 (웹과 같게)
-  $("lab-title").textContent = (st.source.kind === "audio_folder" ? base.replace(/_소리$/, "") : base) + (st.source.kind === "series_folder" ? ` · 기준 열 ${st.source.column}` + ((st.source.columns || []).length > 1 ? ` (+${st.source.columns.length - 1}개 함께)` : "") : "") +
+  $("lab-title").textContent = (st.source.kind === "audio_folder" ? base.replace(/_소리$/, "") : base) + (st.source.kind === "series_folder" || st.source.kind === "long_table" ? ` · 기준 열 ${st.source.column}` + ((st.source.columns || []).length > 1 ? ` (+${st.source.columns.length - 1}개 함께)` : "") : "") +
     (st.schema === "number" ? " · 숫자 정답" : "");
   $("lab-numbar").hidden = st.schema !== "number";
   $("lab-who-show").textContent = st.who ? `작업자: ${st.who}` : "작업자 이름 없음";
@@ -472,7 +495,13 @@ function setState(st) {
   $("lab-normal-cand").hidden = st.purpose !== "anomaly";
   $("lab-export-normal").hidden = st.purpose !== "anomaly" || st.schema !== "class";
   $("lab-tool-rule").hidden = st.schema === "segments" || st.schema === "boxes";
-  $("lab-tool-import").hidden = st.schema === "segments" || st.schema === "boxes";
+  $("lab-tool-import").hidden = st.schema === "segments";
+  const boxes = st.schema === "boxes";                    // 도형 작업: 정답 표 대신 YOLO 폴더·COCO JSON에서 도형 가져오기
+  $("lab-tool-import").textContent = boxes ? "도형 가져오기" : "정답 표 가져오기";
+  $("lab-import-table").hidden = boxes;
+  $("lab-import-det").hidden = !boxes;
+  $("lab-import-title").innerHTML = boxes ? `도형 가져오기 <span class="muted">YOLO 폴더(labels/, classes.txt) 또는 COCO JSON. 가져온 도형은 '확인 안 함'으로 들어갑니다</span>`
+    : `정답 표 가져오기 <span class="muted">첫 열 = 파일 이름, 둘째 열 = 정답. 가져온 정답은 '확인 안 함'으로 들어갑니다</span>`;
   $("lab-export-det").hidden = st.schema !== "boxes";
   if (st.schema === "boxes") {
     if (!$("lab-yolo-dir").value) $("lab-yolo-dir").value = st.file.replace(/\.dllabel$/, "") + "_yolo";
@@ -1317,6 +1346,17 @@ $("lab-import-go").onclick = async () => {
     await after(st, false);
   } catch (e) { showError(e); }
 };
+async function importBoxes(inputId) {
+  try {
+    const st = await L("import_boxes", { path: pathOf(inputId) });
+    showMessage(`그림 ${st.applied}장에 도형 ${st.shapes}개를 가져왔음` + (st.new_classes.length ? ` · 새 클래스 ${st.new_classes.join(", ")}` : "") +
+      (st.unknown ? ` · 폴더에 없는 그림 ${st.unknown}장은 건너뜀` : "") + (st.kept_manual ? ` · 사람이 그린 그림 ${st.kept_manual}장은 그대로 둠` : ""),
+      "가져온 도형은 '확인 안 함'으로 걸러 보며 확인하세요", "", true);
+    await after(st, false);
+  } catch (e) { showError(e); }
+}
+$("lab-boxes-yolo-go").onclick = () => importBoxes("lab-boxes-yolo");
+$("lab-boxes-coco-go").onclick = () => importBoxes("lab-boxes-coco");
 $("lab-yolo-go").onclick = async () => {
   try { const r = await L("export_yolo", { folder: $("lab-yolo-dir").value.trim(), confirmed_only: $("lab-confirmed-only").checked }); showMessage(`YOLO로 도형 ${r.boxes}개를 내보냈음 (점은 COCO로): ${$("lab-yolo-dir").value.trim()}`, "", "", true); }
   catch (e) { showError(e); }
@@ -1333,8 +1373,6 @@ $("lab-export-go").onclick = async () => {
 };
 $("lab-use").onclick = () => {                           // 웹과 같게: studio를 새 탭으로 열어 새 프로젝트로 불러옴 (작업 이름·과제는 studio가 정함)
   if (!S.state) return;
-  if (S.state.schema === "segments")
-    return showMessage("구간 정답으로 학습하는 '구간 분할' 과제는 아직 studio에 없습니다", "[내보내기]로 구간 표를 받아 두세요");
   window.open("/?label=" + encodeURIComponent(S.state.file) + ($("lab-confirmed-only").checked ? "&confirmed=1" : ""), "_blank");
   showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
 };

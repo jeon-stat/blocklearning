@@ -470,8 +470,42 @@ def _excel_date(serial: float, with_time: bool) -> str:
     return t.strftime("%Y-%m-%d %H:%M:%S" if with_time else "%Y-%m-%d")
 
 
-def _xlsx_rows(path) -> list:
-    """엑셀(.xlsx) 첫 시트 → [(행 번호, [칸 글자...])]. 추가 패키지 없이 압축 안의 XML을 읽음 (설치형·웹이 같게).
+def _xlsx_sheets(z, names: set) -> list:
+    """통합 문서의 시트 → [(이름, 압축 안 XML 경로)] (엑셀에 보이는 순서)."""
+    import xml.etree.ElementTree as ET
+    if "xl/workbook.xml" not in names:
+        return [("Sheet1", "xl/worksheets/sheet1.xml")] if "xl/worksheets/sheet1.xml" in names else []
+    rels = {}
+    if "xl/_rels/workbook.xml.rels" in names:
+        for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
+            t = r.get("Target", "").lstrip("/")
+            rels[r.get("Id")] = t if t.startswith("xl/") else "xl/" + t
+    out = []
+    for k, sh in enumerate(ET.fromstring(z.read("xl/workbook.xml")).iter(_XL + "sheet")):
+        target = rels.get(sh.get(_XL_REL + "id"), f"xl/worksheets/sheet{k + 1}.xml")
+        if target in names:
+            out.append((sh.get("name") or f"Sheet{k + 1}", target))
+    return out
+
+
+def xlsx_sheet_names(path) -> tuple:
+    """엑셀 → (시트 이름들, 저절로 고르는 시트). 시트가 여럿이면 내용이 가장 큰 시트 (앞의 표지·설명 시트를 건너뜀)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            sheets = _xlsx_sheets(z, names)
+            sizes = [z.getinfo(t).file_size for _, t in sheets]
+    except (zipfile.BadZipFile, OSError, KeyError):
+        return [], None
+    if not sheets:
+        return [], None
+    return [n for n, _ in sheets], sheets[max(range(len(sheets)), key=lambda i: (sizes[i], -i))][0]
+
+
+def _xlsx_rows(path, sheet: Optional[str] = None) -> list:
+    """엑셀(.xlsx) 시트 하나 → [(행 번호, [칸 글자...])]. 추가 패키지 없이 압축 안의 XML을 읽음 (설치형·웹이 같게).
+    sheet = 시트 이름 (없거나 그 시트가 없으면 xlsx_sheet_names가 고르는 시트: 내용이 가장 큰 시트).
     날짜 서식 칸은 'YYYY-MM-DD …' 글자로, 수식 칸은 엑셀이 저장해 둔 값으로. 행마다 칸 수는 가장 긴 행에 맞춤."""
     import re
     import zipfile
@@ -498,16 +532,13 @@ def _xlsx_rows(path) -> list:
                     code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", custom.get(fid, "")).lower()
                     if 14 <= fid <= 22 or 45 <= fid <= 47 or (fid in custom and re.search(r"[dyhs]|m{1,4}(?!\w)", code)):
                         dates[i] = 18 <= fid <= 22 or 45 <= fid <= 47 or bool(re.search(r"[hs]", code))
-            sheet = "xl/worksheets/sheet1.xml"                  # 첫 시트 (통합 문서에 적힌 순서)
-            if "xl/workbook.xml" in names and "xl/_rels/workbook.xml.rels" in names:
-                first = ET.fromstring(z.read("xl/workbook.xml")).find(f"{_XL}sheets/{_XL}sheet")
-                rid = first.get(_XL_REL + "id") if first is not None else None
-                for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
-                    if r.get("Id") == rid:
-                        t = r.get("Target", "").lstrip("/")
-                        sheet = t if t.startswith("xl/") else "xl/" + t
-            if sheet not in names:
+            sheets = _xlsx_sheets(z, names)
+            if not sheets:
                 raise bad("시트를 찾을 수 없음")
+            pick = dict(sheets).get(sheet) if sheet else None
+            if pick is None:                                    # 내용이 가장 큰 시트 (같으면 앞의 것)
+                pick = max(sheets, key=lambda t: (z.getinfo(t[1]).file_size, -sheets.index(t)))[1]
+            sheet = pick
             out = []
             for k, row in enumerate(ET.fromstring(z.read(sheet)).iter(_XL + "row")):
                 cells = {}
@@ -546,11 +577,12 @@ def _xlsx_rows(path) -> list:
     return [(i, (r + [""] * (width - len(r)))[:width]) for i, r in out]
 
 
-def _read_rows(path) -> list:
-    """CSV·엑셀 → [(행 번호, [칸...])] (빈 줄 제외). CSV 인코딩은 UTF-8 → cp949 순서, 구분자는 첫 줄에서. 엑셀은 첫 시트."""
+def _read_rows(path, sheet: Optional[str] = None) -> list:
+    """CSV·엑셀 → [(행 번호, [칸...])] (빈 줄 제외). CSV 인코딩은 UTF-8 → cp949 순서, 구분자는 첫 줄에서.
+    엑셀은 sheet (없으면 내용이 가장 큰 시트)."""
     suffix = Path(path).suffix.lower()
     if suffix in XLSX_EXTS:
-        return _xlsx_rows(path)
+        return _xlsx_rows(path, sheet)
     if suffix == ".xls":
         raise DataError([Issue(None, None, f"{Path(path).name}: 예전 엑셀 형식(.xls)은 읽을 수 없음",
                                "엑셀에서 '다른 이름으로 저장' → 'Excel 통합 문서(.xlsx)'나 'CSV UTF-8 (쉼표로 분리)'로 저장해 넣으세요")])
@@ -572,10 +604,10 @@ def _read_rows(path) -> list:
     return [(i + 1, [c.strip() for c in r]) for i, r in enumerate(rows) if any(c.strip() for c in r)]
 
 
-def _read_table(path) -> tuple:
+def _read_table(path, sheet: Optional[str] = None) -> tuple:
     """CSV → (열 이름, 값 행). 머리글 판단: 첫 줄은 글자인데 그 아래(앞 20행)는 숫자인 열이 있으면 머리글.
     (시각 같은 글자 열은 아래도 글자라 증거가 아님.) 머리글이 없으면 열 이름은 '열 1, 열 2, …'."""
-    rows = _read_rows(path)
+    rows = _read_rows(path, sheet)
     if not rows:
         return [], []
     first, rest = rows[0][1], [r for _, r in rows[1:21]]
@@ -603,11 +635,12 @@ TARGET_NAMES = {"target", "label", "labels", "class", "y", "outcome", "result", 
                 "정답", "라벨", "레이블", "클래스", "결과"}        # 이 이름의 열이 있으면 정답으로 짐작 (없으면 마지막 열)
 
 
-def csv_columns(path: str) -> dict:
+def csv_columns(path: str, sheet: Optional[str] = None) -> dict:
     """불러오기 전에 CSV의 열마다 이름·종류(숫자·글자)·값 몇 개와 짐작한 역할 (② 열 고르기: 사용자가 확인하고 불러옴).
     짐작: 정답 = 이름이 target·label·class 같은 열 (없으면 마지막 열), 0이나 1부터 1씩 느는 번호 열 = 안 씀,
-    글자 열은 값 종류가 적으면(성별·지역 등) 입력, 많으면(이름·날짜·번호) 안 씀, 나머지 = 입력."""
-    numbered = _read_rows(path)
+    글자 열은 값 종류가 적으면(성별·지역 등) 입력, 많으면(이름·날짜·번호) 안 씀, 나머지 = 입력.
+    엑셀이면 시트 이름들과 고른 시트도 (sheets, sheet)."""
+    numbered = _read_rows(path, sheet)
     if not numbered:
         raise DataError([Issue(None, None, "파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")])
     ncol = len(numbered[0][1])
@@ -638,8 +671,12 @@ def csv_columns(path: str) -> dict:
             if c["role"] != "target":
                 c["role"] = "input"
     g = _guess_group(names, full, lc)
-    return {"columns": cols, "n_rows": len(rows), "header": header, "group": g,
-            "group_skip": _step_columns(full, g) if g is not None else []}
+    out = {"columns": cols, "n_rows": len(rows), "header": header, "group": g,
+           "group_skip": _step_columns(full, g) if g is not None else []}
+    if Path(path).suffix.lower() in XLSX_EXTS:
+        sheets, auto = xlsx_sheet_names(path)
+        out.update(sheets=sheets, sheet=sheet if sheet in sheets else auto)
+    return out
 
 
 def _step_columns(full: list, g: int) -> list:
@@ -693,14 +730,15 @@ def _guess_group(names: list, full: list, lc: int) -> Optional[int]:
 def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", normalize: bool = True,
              test_ratio: float = 0.2, seed: int = 0, image_width: Optional[int] = None, targets: Optional[list] = None,
              skip: Optional[list] = None, channels: int = 1, group: Optional[int] = None,
-             length: Optional[int] = None) -> Dataset:
+             length: Optional[int] = None, sheet: Optional[str] = None) -> Dataset:
     """CSV → Dataset. label_col은 0부터 (None이면 마지막 열). 머리글 판단은 _has_header.
     입력 열은 input_spec대로 숫자로: 빈 칸은 열 평균, 글자 열(성별·지역 등)은 값마다 0/1 칸. 정답이 빈 행은 뺌.
     image_width: None이면 이미지가 아님. 0이면 픽셀 수가 제곱수일 때 정사각형, 아니면 그 너비 (높이 = 픽셀 수 ÷ 너비).
     역할 표 (② 데이터): targets = 정답 열 번호들 (둘 이상이면 정답 여러 개 — 열마다 분류·값을 스스로 정함),
     skip = 쓰지 않을 열, channels = 값 열을 채널 몇 개로 나눌지 (시계열: 채널 1의 값들, 채널 2의 값들, … 순서).
-    group = 샘플 번호 열: 세로로 긴 시계열 (한 행 = 한 시점). 같은 번호의 행을 샘플 하나로, 숫자 입력 열마다 채널 하나 (long_samples)."""
-    numbered = _read_rows(path)
+    group = 샘플 번호 열: 세로로 긴 시계열 (한 행 = 한 시점). 같은 번호의 행을 샘플 하나로, 숫자 입력 열마다 채널 하나 (long_samples).
+    sheet = 엑셀 시트 이름 (없으면 내용이 가장 큰 시트)."""
+    numbered = _read_rows(path, sheet)
     if not numbered:
         raise DataError([Issue(None, None, "파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")])
     ncol = len(numbered[0][1])
@@ -722,8 +760,11 @@ def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", nor
     if header:
         numbered = numbered[1:]
     if group is not None:
-        return _load_long_csv(path, numbered, all_names, int(group), lcs, feats, bool(targets or skip), task, normalize,
-                              test_ratio, seed, length, image_width)
+        d = _load_long_csv(path, numbered, all_names, int(group), lcs, feats, bool(targets or skip), task, normalize,
+                           test_ratio, seed, length, image_width)
+        if sheet:
+            d.source["sheet"] = sheet
+        return d
     allow_text = image_width is None and channels <= 1           # 그림·여러 채널 시계열은 숫자만
     if not targets and not skip and image_width is None:      # 역할을 안 정했으면 csv_columns의 짐작대로: 번호 열·종류가 많은 글자 열은 안 씀
         full = {j: [r[j] if j < len(r) else "" for _, r in numbered] for j in feats}
@@ -767,7 +808,7 @@ def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", nor
         raise DataError(issues[:MAX_ISSUES])
     names = spec_names(spec) if header or has_text(spec) else []
     src = {"path": str(path), "label_col": lc, "normalize": normalize, "test_ratio": test_ratio, "seed": seed, "task": task,
-           "columns": all_names, "inputs": spec}
+           "columns": all_names, "inputs": spec, **({"sheet": sheet} if sheet else {})}
     if dropped:
         src["dropped_rows"] = dropped
     if filled:

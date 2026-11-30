@@ -552,20 +552,22 @@ async function renderLabelJobs() {                      // 웹: 데이터 준비
   $("label-card").hidden = false;
   let items = [];
   try { items = await DLStore.labels.list(); } catch (e) { /* 보관함을 못 열면 빈 목록 */ }
-  const kind = { series_folder: "시계열", image_folder: "이미지", table: "표", audio_folder: "소리" };
+  const kind = { series_folder: "시계열", long_table: "시계열(긴 표)", image_folder: "이미지", table: "표", audio_folder: "소리" };
   const schema = { class: "클래스", number: "숫자", segments: "구간", boxes: "도형" };
   const sub = st.sub && !st.autoTask ? st.sub : null;          // 과제를 골랐으면 그 과제에 맞는 작업만 (데이터 종류·정답 종류)
   if (sub) {
     const wantKind = { timeseries: "series_folder", tabular: "table", image: "image_folder", audio: "audio_folder" }[sub.input];
     const wantSchema = { classification: "class", regression: "number", detection: "boxes", segmentation: "segments" }[sub.task];
     const all = items.length;
-    items = items.filter((p) => (p.meta || {}).kind === wantKind && (p.meta || {}).schema === wantSchema);
+    items = items.filter((p) => ((p.meta || {}).kind === wantKind || (wantKind === "series_folder" && (p.meta || {}).kind === "long_table" && wantSchema !== "segments"))
+      && (p.meta || {}).schema === wantSchema);
     if (all && !items.length) return void ($("label-jobs").innerHTML = `<p class="muted">${esc(sub.name)}에 맞는 작업이 없습니다</p>`);
   }
   $("label-jobs").innerHTML = items.length ? items.map((p) => {
-    const m = p.meta || {}, ok = m.schema === "class" || m.schema === "number" || (m.schema === "boxes" && m.kind === "image_folder");
+    const m = p.meta || {}, ok = m.schema === "class" || m.schema === "number" || (m.schema === "boxes" && m.kind === "image_folder") ||
+      (m.schema === "segments" && m.kind === "series_folder");
     return `<div class="label-job"><div><b>${esc(p.name)}</b><span class="muted">${esc(`${kind[m.kind] || ""} · ${schema[m.schema] || ""} 정답 · ${m.labeled || 0}/${m.total || 0}개`)}</span></div>` +
-      (ok ? `<button data-job="${esc(p.id)}">불러오기</button>` : `<span class="muted" title="구간 정답으로 학습하는 과제는 준비 중">학습 과제 준비 중</span>`) + `</div>`;
+      (ok ? `<button data-job="${esc(p.id)}">불러오기</button>` : `<span class="muted">학습 과제 준비 중</span>`) + `</div>`;
   }).join("") : `<p class="muted">아직 없습니다. 데이터 준비에서 정답을 붙이면 여기서 불러올 수 있습니다.</p>`;
 }
 $("label-jobs").onclick = (e) => {
@@ -839,11 +841,15 @@ function drawPick() {
   $("pick-ch-box").hidden = seg || grp || table || rolePick(st.pick.roles, "input").length < 16;   // 채널은 값 열이 많은 시계열에서만
 }
 $("pick-cols").onclick = (e) => cycleRoles(e, st.pick.roles, drawPick);
-async function openPick(path) {
+$("pick-sheet").onchange = () => openPick(st.pick.path, $("pick-sheet").value);
+async function openPick(path, sheet) {
   $("data-issues").innerHTML = "";
   try {
-    const r = await api("/api/data/columns", { path });
-    st.pick = { path, cols: r.columns, roles: r.columns.map((c) => c.role) };
+    const r = await api("/api/data/columns", sheet ? { path, sheet } : { path });
+    st.pick = { path, cols: r.columns, roles: r.columns.map((c) => c.role), sheet: r.sheet || null };
+    const many = (r.sheets || []).length > 1;               // 엑셀 시트가 여럿: 내용이 가장 큰 시트로 열고 바꿀 수 있게
+    $("pick-sheet-box").hidden = !many;
+    if (many) $("pick-sheet").innerHTML = r.sheets.map((n) => `<option${n === r.sheet ? " selected" : ""}>${esc(n)}</option>`).join("");
     if (r.group !== null && r.group !== undefined && groupOk() && !(st.sub && !st.autoTask && st.sub.input === "tabular") &&
         st.pick.roles[r.group] !== "target") {                // 샘플 번호로 보이는 열 (값이 덩어리로 이어짐), 샘플마다 다시 세는 순번 열은 안 씀
       st.pick.roles[r.group] = "group";
@@ -872,7 +878,8 @@ $("btn-pick-load").onclick = async () => {
   const grp = rolePick(roles, "group");
   if (grp.length && rolePick(roles, "target").length !== 1) return showMessage("샘플 번호로 묶을 때는 정답 열을 하나만 고르세요", "열 이름을 눌러 '정답'을 하나만 남기세요");
   const o = Object.assign(dataOptions(), { path: st.pick.path, targets: rolePick(roles, "target"), skip: rolePick(roles, "skip"),
-    channels: $("pick-ch-box").hidden ? 1 : Number($("pick-channels").value) || 1, ...(grp.length ? { group: grp[0] } : {}) });
+    channels: $("pick-ch-box").hidden ? 1 : Number($("pick-channels").value) || 1, ...(grp.length ? { group: grp[0] } : {}),
+    ...(st.pick.sheet ? { sheet: st.pick.sheet } : {}) });
   delete o.label_col;
   if (seg) { o.task = "segmentation"; if (Number($("pick-length").value)) o.length = Number($("pick-length").value); }
   if (await loadData(o)) $("csv-pick").hidden = true;
