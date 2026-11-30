@@ -243,6 +243,23 @@ function pickAudioFiles(dir) {
     inp.click();
   });
 }
+const SPLIT_NAMES = new Set(["train", "training", "test", "testing", "val", "valid", "validation", "dev", "eval", "학습", "훈련", "시험", "검증", "테스트"]);
+function classesFromPaths(items) {                      // 처음 정답 = 클래스 폴더 (Python data.class_folders와 같은 규칙): 고른 폴더 아래 경로로
+  let depth = 0;                                          // ① 껍데기 폴더 하나뿐이면 그 안으로 (압축을 풀면 생기는 data/data/…)
+  for (let k = 0; k < 3; k++) {
+    const heads = new Set(items.map((x) => (x.rel.length > depth + 1 ? x.rel[depth] : "")));
+    const name = [...heads][0];
+    if (heads.size === 1 && name && !SPLIT_NAMES.has(name.toLowerCase()) && items.some((x) => x.rel.length > depth + 2)) depth++;
+    else break;
+  }
+  const firsts = new Set(items.filter((x) => x.rel.length > depth + 1).map((x) => x.rel[depth].toLowerCase()));
+  const split = firsts.size && [...firsts].every((n) => SPLIT_NAMES.has(n));   // ② train·test 나눔 폴더: 그 안의 클래스 폴더끼리 합침
+  for (const x of items) {
+    const i = depth + (split ? 1 : 0);
+    x.sub = x.rel.length > i + 1 ? x.rel[i] : null;      // 클래스 폴더 안의 더 깊은 폴더는 그 클래스
+    delete x.rel;
+  }
+}
 async function readAudio(files, info, bar) {             // → {items: [{stem, sub, pcm}], bad, exts, root, subs, labels}
   const list = files.filter((f) => AUDIO_EXT.test(f.name) && !f.name.startsWith("."));
   const items = [], bad = [], exts = {};
@@ -258,10 +275,11 @@ async function readAudio(files, info, bar) {             // → {items: [{stem, 
         const d = await DLAudio.decode(f, RATE);
         const ext = f.name.split(".").pop().toLowerCase();
         exts[ext] = (exts[ext] || 0) + 1;
-        items.push({ stem: f.name.replace(/\.[^.]+$/, ""), sub: parts.length >= 3 ? parts[1] : null, pcm: d.pcm });
+        items.push({ stem: f.name.replace(/\.[^.]+$/, ""), rel: parts.slice(1), sub: null, pcm: d.pcm });
       } catch (e) { bad.push(rel); }
     }
   } finally { bar.hidden = true; }
+  classesFromPaths(items);
   const subs = [...new Set(items.map((x) => x.sub).filter(Boolean))];
   if (!root && items.length) root = items[0].stem + (items.length > 1 ? ` 외 ${items.length - 1}개` : "");
   if (bad.length) showMessage(`읽지 못한 파일 ${bad.length}개`, "Chrome이나 Edge에서 열어 보세요", bad.join("\n"));
@@ -291,9 +309,12 @@ async function addAudio(src, mode, secs, onStep) {       // 파일마다 자르�
     n += st.added.length;
     batch = []; size = 0;
   };
+  const seen = new Set();
   for (let i = 0; i < src.items.length; i++) {
     const it = src.items[i];
-    const orig = mode === "whole" ? null : (it.sub ? it.sub + "/" : "") + it.stem;     // 자른 토막: 원본도 함께 (크게 보기에서 자리 옮기기)
+    let orig = mode === "whole" ? null : (it.sub ? it.sub + "/" : "") + it.stem;     // 자른 토막: 원본도 함께 (크게 보기에서 자리 옮기기)
+    if (orig && seen.has(orig)) orig += `_${i}`;             // train·test에 같은 이름이 있어도 원본끼리 섞이지 않게
+    if (orig) seen.add(orig);
     DLAudio.ranges(it.pcm, RATE, mode, secs).forEach(([s, e], k) => {
       const pcm = DLAudio.b64(DLAudio.take(it.pcm, s, e - s));
       const c = { name: (it.sub ? it.sub + "/" : "") + (mode === "whole" ? it.stem : `${it.stem}_${String(k + 1).padStart(3, "0")}`) + ".wav",
