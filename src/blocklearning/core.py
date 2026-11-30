@@ -115,8 +115,12 @@ class Studio:
             if not src.get("path") or src.get("task") == "forecast":
                 raise UserError("역할 표는 CSV로 불러온 데이터에만 씀", "② 데이터에서 CSV를 불러오세요")
             r = b["roles_reload"]
+            old_group = src.get("group")
             src.update(targets=[int(j) for j in r.get("targets") or []], skip=[int(j) for j in r.get("skip") or []],
-                       channels=max(1, int(r.get("channels") or 1)))
+                       channels=max(1, int(r.get("channels") or 1)),
+                       group=None if r.get("group") is None else int(r["group"]))      # 샘플 번호 열: 세로로 긴 시계열
+            if src["group"] != old_group:
+                src.pop("length", None)                    # 묶음이 바뀌면 길이는 다시 짐작
             if r.get("length"):
                 src["length"] = int(r["length"])
             if not src["targets"]:
@@ -180,7 +184,8 @@ class Studio:
             iw = b.get("image_width")
             d = load_csv(path, label_col=b.get("label_col"), task="auto" if b.get("task") in ("multi", "generation") else b.get("task", "auto"),
                          image_width=None if iw is None or iw == "" else int(iw), targets=b.get("targets") or None,
-                         skip=b.get("skip") or None, channels=int(b.get("channels") or 1), **opts)
+                         skip=b.get("skip") or None, channels=int(b.get("channels") or 1),
+                         group=None if b.get("group") is None else int(b["group"]), length=b.get("length") or None, **opts)
         if b.get("task") == "anomaly" and d.task != "anomaly":       # 분류처럼 읽은 것 → 정상만 학습하는 이상 탐지로
             from blocklearning.anomaly import to_anomaly
             d = to_anomaly(d, b.get("normal"))
@@ -802,7 +807,7 @@ class Studio:
         return self.api_data_load(dict(load, path=src.get("path"), label_col=src.get("label_col"),
                                        image_width=src.get("image_width"), task=src.get("task", "auto"),
                                        targets=src.get("targets"), skip=src.get("skip"), channels=src.get("channels"),
-                                       length=src.get("length")))["summary"]
+                                       length=src.get("length"), group=src.get("group")))["summary"]
 
     def api_project_export(self, b: dict) -> dict:
         from blocklearning.project import export_torch

@@ -185,6 +185,8 @@ def _read_csv(d, path: str) -> tuple:
     if not numbered:
         raise _err("파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")
     src = d.source or {}
+    if src.get("group") is not None:                       # 세로로 긴 시계열로 학습: 같은 모양 (샘플 번호 열로 묶음)
+        return _read_long_csv(src, numbered)
     spec = src.get("inputs")
     if not spec:
         return _read_csv_values(d, numbered)
@@ -231,6 +233,26 @@ def _read_csv(d, path: str) -> tuple:
     if d.image and len(X) and X.max() > 1:                   # 픽셀 0–255 → 0–1 (학습 때처럼)
         X = X / (255.0 if X.max() <= 255 else X.max())
     return names, X, (labels if lab is not None and any(labels) else None)
+
+
+def _read_long_csv(src: dict, numbered: list) -> tuple:
+    """세로로 긴 시계열 (한 행 = 한 시점) → (샘플 번호, 값, 정답 또는 None). 머리글의 열 이름으로 샘플 번호·값 열을 찾고,
+    머리글이 없으면 학습 CSV와 같은 자리. 길이는 학습 때 길이로 맞춤 (data.long_samples)."""
+    from blocklearning.data import long_samples
+    cols, values = list(src.get("columns") or []), list(src.get("values") or [])
+    gname = cols[src["group"]]
+    lname = cols[src["label_col"]] if src.get("label_col") is not None else None
+    first = numbered[0][1]
+    if gname in first and all(v in first for v in values):
+        names, rows = first, numbered[1:]
+    elif len(first) == len(cols):
+        names, rows = cols, numbered[1:] if _has_header(numbered) else numbered
+    else:
+        raise _err(f"샘플 번호 열 '{gname}'이나 값 열({', '.join(values)})을 찾지 못함",
+                   "학습 때처럼 한 행이 한 시점이고, 같은 열 이름의 머리글이 있는 CSV·엑셀을 고르세요")
+    lab = names.index(lname) if lname in names else None
+    ids, X, labels, _ = long_samples(rows, names, names.index(gname), [names.index(v) for v in values], lab, src.get("length"))
+    return [str(k) for k in ids], X, (labels if labels and any(labels) else None)
 
 
 def _read_csv_values(d, numbered: list) -> tuple:

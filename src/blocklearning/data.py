@@ -165,8 +165,9 @@ class Dataset:
         s.setdefault("losses", self._losses())
         src = self.source or {}
         if src.get("columns") and not self.image:              # CSV: 열마다 역할 (② 역할 표)
-            tg, sk = set(src.get("targets") or [src.get("label_col")]), set(src.get("skip") or [])
-            s["columns"] = [{"name": n, "role": "target" if j in tg else "skip" if j in sk else "input"} for j, n in enumerate(src["columns"])]
+            tg, sk, gr = set(src.get("targets") or [src.get("label_col")]), set(src.get("skip") or []), src.get("group")
+            s["columns"] = [{"name": n, "role": "group" if j == gr else "target" if j in tg else "skip" if j in sk else "input"}
+                            for j, n in enumerate(src["columns"])]
             s["csv_channels"] = int(src.get("channels") or 1)
         if src.get("dropped_rows"):
             s["dropped_rows"] = int(src["dropped_rows"])
@@ -636,17 +637,69 @@ def csv_columns(path: str) -> dict:
         for c in cols:
             if c["role"] != "target":
                 c["role"] = "input"
-    return {"columns": cols, "n_rows": len(rows), "header": header}
+    g = _guess_group(names, full, lc)
+    return {"columns": cols, "n_rows": len(rows), "header": header, "group": g,
+            "group_skip": _step_columns(full, g) if g is not None else []}
+
+
+def _step_columns(full: list, g: int) -> list:
+    """샘플 번호로 묶을 때 안 쓸 순번 열: 샘플마다 0이나 1부터 1씩 다시 세는 열 (t = 0, 1, 2, …). 행 순서와 같은 정보라 입력이 아님."""
+    out, ids = [], full[g]
+    for j, cells in enumerate(full):
+        if j == g:
+            continue
+        ok, k = True, 0
+        while ok and k < len(cells):
+            e = k
+            while e + 1 < len(cells) and ids[e + 1] == ids[k]:
+                e += 1
+            v = [_num(c) for c in cells[k:e + 1]]
+            ok = None not in v and v[0] in (0, 1) and all(b - a == 1 for a, b in zip(v, v[1:]))
+            k = e + 1
+        if ok:
+            out.append(j)
+    return out
+
+
+GROUP_NAMES = {"id", "sample", "sample_id", "series", "series_id", "unit", "unit_id", "cycle", "run", "run_id", "patient", "subject",
+               "file", "trial", "샘플", "샘플번호", "샘플 번호", "번호", "사이클", "환자", "묶음", "시료"}
+
+
+def _guess_group(names: list, full: list, lc: int) -> Optional[int]:
+    """세로로 긴 시계열의 샘플 번호 열 짐작: 값이 덩어리로 이어지고(같은 값은 한 덩어리) 한 덩어리가 4행 이상인 열.
+    정답 열도 덩어리지만 종류가 적으므로 종류가 가장 많은 열을, 이름이 id·sample·번호 같으면 그 열을 고름. 없으면 None."""
+    best = None
+    for j, cells in enumerate(full):
+        if j == lc or len(cells) < 8:
+            continue
+        runs, seen, ok = 0, set(), True
+        for k, c in enumerate(cells):
+            if k and c == cells[k - 1]:
+                continue
+            if c in seen or _missing(c):
+                ok = False
+                break
+            seen.add(c)
+            runs += 1
+        if not ok or runs < 2 or len(cells) / runs < 4:
+            continue
+        named = names[j].strip().lower() in GROUP_NAMES or names[j].strip().lower().endswith("_id")
+        score = (named, runs)
+        if best is None or score > best[0]:
+            best = (score, j)
+    return best[1] if best else None
 
 
 def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", normalize: bool = True,
              test_ratio: float = 0.2, seed: int = 0, image_width: Optional[int] = None, targets: Optional[list] = None,
-             skip: Optional[list] = None, channels: int = 1) -> Dataset:
+             skip: Optional[list] = None, channels: int = 1, group: Optional[int] = None,
+             length: Optional[int] = None) -> Dataset:
     """CSV → Dataset. label_col은 0부터 (None이면 마지막 열). 머리글 판단은 _has_header.
     입력 열은 input_spec대로 숫자로: 빈 칸은 열 평균, 글자 열(성별·지역 등)은 값마다 0/1 칸. 정답이 빈 행은 뺌.
     image_width: None이면 이미지가 아님. 0이면 픽셀 수가 제곱수일 때 정사각형, 아니면 그 너비 (높이 = 픽셀 수 ÷ 너비).
     역할 표 (② 데이터): targets = 정답 열 번호들 (둘 이상이면 정답 여러 개 — 열마다 분류·값을 스스로 정함),
-    skip = 쓰지 않을 열, channels = 값 열을 채널 몇 개로 나눌지 (시계열: 채널 1의 값들, 채널 2의 값들, … 순서)."""
+    skip = 쓰지 않을 열, channels = 값 열을 채널 몇 개로 나눌지 (시계열: 채널 1의 값들, 채널 2의 값들, … 순서).
+    group = 샘플 번호 열: 세로로 긴 시계열 (한 행 = 한 시점). 같은 번호의 행을 샘플 하나로, 숫자 입력 열마다 채널 하나 (long_samples)."""
     numbered = _read_rows(path)
     if not numbered:
         raise DataError([Issue(None, None, "파일이 비어 있음", "샘플이 한 행에 하나씩 있는 CSV를 고르세요")])
@@ -668,6 +721,9 @@ def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", nor
     all_names = [(first[j] if j < len(first) else "") or f"열 {j + 1}" for j in range(ncol)] if header else [f"열 {j + 1}" for j in range(ncol)]
     if header:
         numbered = numbered[1:]
+    if group is not None:
+        return _load_long_csv(path, numbered, all_names, int(group), lcs, feats, bool(targets or skip), task, normalize,
+                              test_ratio, seed, length, image_width)
     allow_text = image_width is None and channels <= 1           # 그림·여러 채널 시계열은 숫자만
     if not targets and not skip and image_width is None:      # 역할을 안 정했으면 csv_columns의 짐작대로: 번호 열·종류가 많은 글자 열은 안 씀
         full = {j: [r[j] if j < len(r) else "" for _, r in numbered] for j in feats}
@@ -742,6 +798,72 @@ def load_csv(path: str, label_col: Optional[int] = None, task: str = "auto", nor
         names = []
     return make_dataset(X, np.asarray(labels, dtype=object), task=task, normalize=normalize, test_ratio=test_ratio, seed=seed,
                         source=src, features=[] if channels > 1 else names, image=image, channels=1 if image else int(channels))
+
+
+def long_samples(rows: list, names: list, group: int, values: list, target: Optional[int] = None,
+                 length: Optional[int] = None) -> tuple:
+    """세로로 긴 표 (한 행 = 한 시점, 샘플 번호 열로 묶음) → (샘플 번호들, X (샘플, 채널×길이 — 채널이 먼저), 정답들 또는 None, 길이).
+    샘플은 처음 나온 순서, 샘플 안은 행 순서. 빈 값은 앞뒤 값으로 메우고(30%까지), 길이가 다르면 length(없으면 중앙값)로
+    늘이거나 줄임 — 시계열 폴더(샘플마다 CSV 하나)와 같은 규칙. 같은 샘플의 정답이 여러 가지면 오류."""
+    groups: dict = {}
+    for rn, r in rows:
+        k = r[group].strip() if group < len(r) else ""
+        if not _missing(k):
+            groups.setdefault(k, []).append((rn, r))
+    if not groups:
+        raise DataError([Issue(None, group + 1, f"샘플 번호 열 '{names[group]}'이(가) 모두 비어 있음", "샘플 번호 열을 다시 고르세요")])
+    if len(groups) > SERIES_MAX_FILES:
+        raise DataError([Issue(None, None, f"샘플이 {len(groups):,}개 (한도 {SERIES_MAX_FILES:,}개)", "샘플 번호 열이 맞는지 확인하세요")])
+    L = int(length) if length else int(np.median([len(v) for v in groups.values()]))
+    L = min(max(L, 2), SERIES_MAX_LEN)
+    X, labels, issues = [], [], []
+    for k, rs in groups.items():
+        try:
+            X.append(np.concatenate([_fit_length(_column_values(f"샘플 '{k}'", names, rs, names[j]), L, "interp") for j in values]))
+        except DataError as e:
+            issues += e.issues
+            if len(issues) >= MAX_ISSUES:
+                break
+            continue
+        if target is not None:
+            ys = sorted({r[target].strip() for _, r in rs if target < len(r) and not _missing(r[target])})
+            if len(ys) > 1:
+                issues.append(Issue(None, target + 1, f"샘플 '{k}'의 정답이 {len(ys)}가지 ({', '.join(ys[:3])})",
+                                    "같은 샘플 번호의 행은 정답이 모두 같아야 합니다. 샘플 번호 열이 맞는지 확인하세요"))
+            labels.append(ys[0] if ys else "")
+    if issues:
+        raise DataError(issues[:MAX_ISSUES])
+    return list(groups), np.asarray(X, dtype=np.float64), (labels if target is not None else None), L
+
+
+def _load_long_csv(path, numbered, all_names, group, lcs, feats, chosen, task, normalize, test_ratio, seed, length, image_width):
+    """load_csv의 세로로 긴 시계열 쪽: 숫자 입력 열마다 채널 하나, 샘플 번호마다 샘플 하나."""
+    if not 0 <= group < len(all_names):
+        raise DataError([Issue(None, None, f"열 번호 {group + 1}이(가) 없음", "샘플 번호 열을 다시 고르세요")])
+    if image_width is not None or len(lcs) > 1:
+        raise DataError([Issue(None, None, "샘플 번호로 묶을 때는 정답 열 하나만 쓸 수 있음", "정답 열을 하나만 고르세요")])
+    if group in lcs:
+        raise DataError([Issue(None, None, "샘플 번호 열과 정답 열이 같음", "정답 열을 다시 고르세요")])
+    cand = [j for j in feats if j != group]
+    text = [j for j in cand if _text_column([r[j] for _, r in numbered[:200] if j < len(r)])]
+    if text and chosen:                                    # 역할 표에서 고른 입력 열에 글자가 있음
+        raise DataError([Issue(None, text[0] + 1, f"글자 열 '{all_names[text[0]]}'은(는) 입력으로 쓸 수 없음 (샘플 번호로 묶을 때는 숫자 열만)",
+                               "그 열을 '안 씀'으로 두세요 (날짜·시각 열은 행 순서로 대신함)")])
+    values = [j for j in cand if j not in text]
+    if not values:
+        raise DataError([Issue(None, None, "입력으로 쓸 숫자 열이 없음", "측정값이 숫자로 든 열을 입력으로 두세요")])
+    lc = lcs[0]
+    ids, X, labels, L = long_samples(numbered, all_names, group, values, lc, length)
+    keep = [i for i, y in enumerate(labels) if y != ""]
+    src = {"path": str(path), "label_col": lc, "targets": [lc], "group": group, "length": L, "normalize": normalize,
+           "test_ratio": test_ratio, "seed": seed, "task": task, "columns": all_names, "values": [all_names[j] for j in values],
+           "skip": sorted(set(range(len(all_names))) - set(values) - {group, lc})}
+    if len(keep) < len(ids):
+        src["dropped_rows"] = len(ids) - len(keep)        # 정답이 빈 샘플
+    if not keep:
+        raise DataError([Issue(None, None, "모든 샘플의 정답 칸이 비어 있음", "정답 열을 다시 고르세요")])
+    return make_dataset(X[keep], np.asarray([labels[i] for i in keep], dtype=object), task=task, normalize=normalize,
+                        test_ratio=test_ratio, seed=seed, source=src, features=[], channels=len(values))
 
 
 def _csv_image_shape(n: int, width: int) -> tuple:

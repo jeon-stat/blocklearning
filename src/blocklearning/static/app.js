@@ -645,9 +645,14 @@ function csvFormat(sub) {                                // CSV 모양 예시 (�
     tabular: [["온도", "압력", "속도", reg ? "수율" : "정답"], ["182.1", "3.4", "1200", reg ? "92.5" : "양품"], ["190.6", "2.9", "1350", reg ? "81.0" : "불량"]],
     image: [["p1", "p2", "…", "p784", "정답"], ["0", "12", "…", "0", "숫자7"], ["0", "0", "…", "255", "숫자1"]],
   }[kind] || [];
-  const table = `<table class="tab"><tr>${ex[0].map((c) => `<th>${esc(c)}</th>`).join("")}</tr>` +
-    ex.slice(1).map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("") + `</table>`;
-  return table;
+  const tab = (rows) => `<table class="tab"><tr>${rows[0].map((c) => `<th>${esc(c)}</th>`).join("")}</tr>` +
+    rows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("") + `</table>`;
+  const xl = `<p class="muted">엑셀(.xlsx)도 같은 모양이면 됩니다 (첫 시트).</p>`;
+  if (kind !== "timeseries" || (sub && ["generation"].includes(sub.task))) return tab(ex) + xl;
+  const long = [["샘플", "t", "진동", "온도", reg ? "남은수명" : "정답"], ["c001", "0", "0.12", "21.3", reg ? "120" : "정상"],
+    ["c001", "1", "0.15", "21.4", reg ? "120" : "정상"], ["…", "…", "…", "…", "…"], ["c002", "0", "0.31", "22.0", reg ? "35" : "이상"]];
+  return tab(ex) + `<p class="muted">한 행이 한 시점인 긴 표도 됩니다. 같은 번호의 행을 샘플 하나로 묶도록, 그 열을 눌러 '샘플 번호'로 두세요 (값 열마다 채널 하나).</p>` +
+    tab(long) + xl;
 }
 $("example-btns").onclick = (e) => {
   const b = e.target.closest("[data-ex]");
@@ -776,17 +781,20 @@ function onData(s) {
   markSteps();
   if (st.ed) { st.ed.redrawPalette(); st.ed.redraw(); scheduleCheck(); }   // 입력 형태가 바뀌면 왼쪽 목록도
 }
-const ROLE_NEXT = { input: "target", target: "skip", skip: "input" }, ROLE_NAME = { input: "입력", target: "정답", skip: "안 씀" };
+const ROLE_NAME = { input: "입력", target: "정답", group: "샘플 번호", skip: "안 씀" };
+// 누를 때마다 다음 역할. 샘플 번호(세로로 긴 시계열: 한 행 = 한 시점, 같은 번호의 행이 샘플 하나)는 시계열 분류·회귀에서만
+const roleNext = (r, withGroup) => ({ input: "target", target: withGroup ? "group" : "skip", group: "skip", skip: "input" })[r];
 function renderRoleBox(s) {                               // ② 역할 표: CSV의 열마다 입력·정답·안 씀 (누르면 바뀜)
   const cols = s.columns;
   $("role-box").hidden = !cols;
   if (!cols) return;
   st.roles = cols.map((c) => c.role);
   $("role-channels").value = s.csv_channels || 1;
-  const seg = s.task === "segmentation";                    // 구간 분할: 값 열이 곧 채널, 대신 창 길이
-  $("role-ch-box").hidden = seg || inputKind() === "tabular";  // 표 데이터에는 채널이 없음
-  $("role-len-box").hidden = !seg;
-  if (seg) $("role-length").value = s.length;
+  const seg = s.task === "segmentation", grp = st.roles.includes("group");   // 구간 분할·샘플 번호: 값 열이 곧 채널, 대신 길이
+  $("role-ch-box").hidden = seg || grp || inputKind() === "tabular";  // 표 데이터에는 채널이 없음
+  $("role-len-box").hidden = !seg && !grp;
+  if (seg || grp) $("role-length").value = s.length;
+  $("role-len-name").textContent = seg ? "창 길이" : "샘플 길이";
   drawRoles();
 }
 function roleGroups(cols, roles) {                        // 같은 역할의 숫자 열이 8개 넘게 이어지면 칩 하나로 (시계열 CSV의 t1 … t140)
@@ -805,12 +813,18 @@ function drawRoleChips(el, noteEl, cols, roles) {         // 열 칩 (누르면 
     return `<button type="button" class="role r-${roles[a]}" data-a="${a}" data-b="${b}" title="${esc(tip)}"><span>${esc(name)}</span><b>${ROLE_NAME[roles[a]]}</b></button>`;
   }).join("");
   const n = (r) => roles.filter((x) => x === r).length;
-  noteEl.textContent = `입력 ${n("input")} · 정답 ${n("target")}` + (n("skip") ? ` · 안 씀 ${n("skip")}` : "");
+  noteEl.textContent = `입력 ${n("input")} · 정답 ${n("target")}` + (n("group") ? " · 샘플 번호 1" : "") + (n("skip") ? ` · 안 씀 ${n("skip")}` : "");
+}
+function groupOk() {                                      // 샘플 번호 역할을 쓸 수 있는 과제: 시계열 분류·회귀·이상 탐지 (과제를 안 골랐으면 늘)
+  const sub = st.sub && !st.autoTask ? st.sub : null;
+  return !sub || (sub.input === "timeseries" && !["segmentation", "forecast", "generation"].includes(sub.task));
 }
 function cycleRoles(e, roles, redraw) {
   const b = e.target.closest("[data-a]");
   if (!b) return;
-  const a = Number(b.dataset.a), z = Number(b.dataset.b), next = ROLE_NEXT[roles[a]];
+  const a = Number(b.dataset.a), z = Number(b.dataset.b);
+  const next = roleNext(roles[a], a === z && groupOk());     // 샘플 번호는 열 하나에만 (여러 열 묶음 칩은 건너뜀)
+  if (next === "group") roles.forEach((r, j) => { if (r === "group") roles[j] = "skip"; });   // 샘플 번호 열은 하나
   for (let j = a; j <= z; j++) roles[j] = next;
   redraw();
 }
@@ -820,8 +834,9 @@ $("role-cols").onclick = (e) => cycleRoles(e, st.roles, drawRoles);
 // CSV 열 고르기 (불러오기 전): 열마다 짐작한 역할을 채워 보여 주고, 사용자가 확인·바꾼 뒤 [불러오기]
 function drawPick() {
   drawRoleChips($("pick-cols"), $("pick-note"), st.pick.cols, st.pick.roles);
-  const seg = !$("pick-len-box").hidden, table = !!st.sub && !st.autoTask && st.sub.input === "tabular";
-  $("pick-ch-box").hidden = seg || table || rolePick(st.pick.roles, "input").length < 16;   // 채널은 값 열이 많은 시계열에서만
+  const seg = !!st.sub && !st.autoTask && st.sub.task === "segmentation", table = !!st.sub && !st.autoTask && st.sub.input === "tabular";
+  const grp = st.pick.roles.includes("group");               // 세로로 긴 시계열: 값 열마다 채널 하나 (채널 칸 대신)
+  $("pick-ch-box").hidden = seg || grp || table || rolePick(st.pick.roles, "input").length < 16;   // 채널은 값 열이 많은 시계열에서만
 }
 $("pick-cols").onclick = (e) => cycleRoles(e, st.pick.roles, drawPick);
 async function openPick(path) {
@@ -829,6 +844,11 @@ async function openPick(path) {
   try {
     const r = await api("/api/data/columns", { path });
     st.pick = { path, cols: r.columns, roles: r.columns.map((c) => c.role) };
+    if (r.group !== null && r.group !== undefined && groupOk() && !(st.sub && !st.autoTask && st.sub.input === "tabular") &&
+        st.pick.roles[r.group] !== "target") {                // 샘플 번호로 보이는 열 (값이 덩어리로 이어짐), 샘플마다 다시 세는 순번 열은 안 씀
+      st.pick.roles[r.group] = "group";
+      for (const j of r.group_skip || []) if (st.pick.roles[j] === "input") st.pick.roles[j] = "skip";
+    }
     const seg = !!st.sub && !st.autoTask && st.sub.task === "segmentation";
     $("pick-file").textContent = $("csv-path").value || path.split(/[\\/]/).pop();
     $("pick-info").textContent = `${r.n_rows}행 · 열 ${r.columns.length}개`;
@@ -849,8 +869,10 @@ $("btn-pick-load").onclick = async () => {
   if (!rolePick(roles, "target").length) return showMessage("정답 열을 하나 이상 고르세요", "열 이름을 눌러 '정답'으로 바꾸세요");
   if (!rolePick(roles, "input").length) return showMessage("입력 열을 하나 이상 고르세요", "열 이름을 눌러 '입력'으로 바꾸세요");
   if (seg && rolePick(roles, "target").length !== 1) return showMessage("상태 열은 하나만 고르세요", "열 이름을 눌러 '정답'을 하나만 남기세요");
+  const grp = rolePick(roles, "group");
+  if (grp.length && rolePick(roles, "target").length !== 1) return showMessage("샘플 번호로 묶을 때는 정답 열을 하나만 고르세요", "열 이름을 눌러 '정답'을 하나만 남기세요");
   const o = Object.assign(dataOptions(), { path: st.pick.path, targets: rolePick(roles, "target"), skip: rolePick(roles, "skip"),
-    channels: $("pick-ch-box").hidden ? 1 : Number($("pick-channels").value) || 1 });
+    channels: $("pick-ch-box").hidden ? 1 : Number($("pick-channels").value) || 1, ...(grp.length ? { group: grp[0] } : {}) });
   delete o.label_col;
   if (seg) { o.task = "segmentation"; if (Number($("pick-length").value)) o.length = Number($("pick-length").value); }
   if (await loadData(o)) $("csv-pick").hidden = true;
@@ -859,8 +881,12 @@ $("btn-role-reload").onclick = () => {
   const pick = (r) => rolePick(st.roles, r);
   if (!pick("target").length) return showMessage("정답 열을 하나 이상 고르세요", "열 이름을 눌러 '정답'으로 바꾸세요");
   if (st.summary.task === "segmentation" && pick("target").length !== 1) return showMessage("상태 열은 하나만 고르세요", "열 이름을 눌러 '정답'을 하나만 남기세요");
+  const grp = pick("group");
+  if (grp.length && pick("target").length !== 1) return showMessage("샘플 번호로 묶을 때는 정답 열을 하나만 고르세요", "열 이름을 눌러 '정답'을 하나만 남기세요");
+  const sameGroup = grp.length && st.summary.columns[grp[0]].role === "group";   // 묶음이 그대로면 길이 칸 값을 씀
   loadData({ roles_reload: { targets: pick("target"), skip: pick("skip"), channels: Number($("role-channels").value) || 1,
-    length: st.summary.task === "segmentation" ? Number($("role-length").value) || 0 : 0 } });
+    group: grp.length ? grp[0] : null,
+    length: st.summary.task === "segmentation" || sameGroup ? Number($("role-length").value) || 0 : 0 } });
 };
 function renderFcBox(s) {                               // 예측 데이터: 맞힐 열·입력·예측 길이·간격을 바꿔 다시 만들기
   const fc = s.forecast;

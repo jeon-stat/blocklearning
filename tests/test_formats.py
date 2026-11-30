@@ -186,3 +186,59 @@ def test_audio_split_and_deep_folders(tmp_path):
     (tmp_path / "readme.txt").write_text("x")
     files, other = A.audio_files(str(tmp_path))
     assert sorted(c for _, _, c in files) == ["high", "high", "low", "low"] and other == {"txt": 1}
+
+
+# ---------------------------------------------------------------- 세로로 긴 시계열 (한 행 = 한 시점, 샘플 번호 열)
+
+def _long_csv(path: Path, n_samples=24, mixed=False, header="id,t,x,y,label"):
+    rng = np.random.default_rng(0)
+    lines = [header]
+    for k in range(n_samples):
+        lab = "fault" if k % 2 else "ok"
+        for i in range(30 + k % 5):                           # 샘플마다 길이가 다름
+            x = np.sin(i / 3) + (0.8 * np.sin(i) if k % 2 else 0) + rng.normal(0, 0.05)
+            cell = "" if i == 5 else f"{x:.4f}"                # 빈 칸 하나 (앞뒤 값으로 메움)
+            y = "ok" if mixed and k == 3 and i == 7 else lab
+            lines.append(f"s{k:02d},{i},{cell},{np.cos(i / 5):.4f},{y}")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def test_long_csv_groups_rows_into_samples(tmp_path):
+    f = _long_csv(tmp_path / "long.csv")
+    cols = D.csv_columns(str(f))
+    assert cols["group"] == 0 and cols["group_skip"] == [1]    # id = 샘플 번호 (정답 열도 덩어리지만 종류가 적음), t = 샘플마다 다시 세는 순번
+    d = D.load_csv(str(f), targets=[4], skip=[1], group=0)
+    L = d.source["length"]
+    assert L == 32 and d.source["values"] == ["x", "y"]       # 길이 중앙값, 숫자 값 열마다 채널
+    assert len(d.y_train) + len(d.y_test) == 24 and d.X_train.shape[1] == 2 * L and d.classes == ["fault", "ok"]
+    s = d.summary()
+    assert [c["role"] for c in s["columns"]] == ["group", "skip", "input", "input", "target"]
+
+
+def test_long_csv_mixed_label_in_one_sample_is_an_error(tmp_path):
+    f = _long_csv(tmp_path / "long.csv", mixed=True)
+    with pytest.raises(D.DataError, match="샘플 's03'의 정답이 2가지"):
+        D.load_csv(str(f), targets=[4], skip=[1], group=0)
+
+
+def test_long_csv_reload_and_predict(tmp_path):
+    torch = pytest.importorskip("torch")
+    from blocklearning.core import Studio
+    from blocklearning import predict as P
+    f = _long_csv(tmp_path / "long.csv")
+    s = Studio()
+    c, r = s.call("POST", "/api/data/load", {"path": str(f), "targets": [4], "skip": [1], "group": 0})
+    assert c == 200, r
+    shape = s.data.X_train.shape
+    assert s.load_source(s.data.source)["length"] == s.data.source["length"] and s.data.X_train.shape == shape   # 프로젝트 다시 열기
+    c, r = s.call("POST", "/api/data/load", {"roles_reload": {"targets": [4], "skip": [1], "group": 0, "length": 16}})
+    assert c == 200 and s.data.X_train.shape[1] == 2 * 16
+    new = _long_csv(tmp_path / "new.csv", n_samples=6, header="id,t,x,y,label")
+    names, X, labels = P._read_csv(s.data, str(new))
+    assert names == [f"s{k:02d}" for k in range(6)] and X.shape == (6, 2 * 16) and labels[:2] == ["ok", "fault"]
+    lines = new.read_text(encoding="utf-8").splitlines()       # 열 순서가 달라도 이름으로 찾고, 정답 열이 없어도 됨
+    swapped = ["label,y,id,x"] + [",".join([r.split(",")[4], r.split(",")[3], r.split(",")[0], r.split(",")[2]]) for r in lines[1:]]
+    (tmp_path / "swap.csv").write_text("\n".join(l.split(",", 1)[1] for l in swapped), encoding="utf-8")
+    names2, X2, labels2 = P._read_csv(s.data, str(tmp_path / "swap.csv"))
+    assert names2 == names and np.allclose(X2, X) and labels2 is None
