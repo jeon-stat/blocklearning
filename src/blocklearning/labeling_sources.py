@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from blocklearning.data import (DataError, Issue, _fit_length, _gray01, _num, _numeric_columns, _read_table,
-                              _series_files, _series_key, _series_key_img, _series_matrix, image_files)
+                              _series_files, _series_key, _series_key_img, _series_matrix, class_folders, image_files, IMAGE_EXTS)
 
 THUMB = 120                # 시계열 썸네일 점 수
 IMG_THUMB = 24             # 그림 썸네일 (24×24 흑백)
@@ -113,7 +113,7 @@ class ImageSource:
         Image = self._pil()
         files = image_files(self.path)
         if not files:
-            raise _err(f"그림이 없음: {self.path}", "png·jpg·jpeg·bmp가 든 폴더를 고르세요")
+            raise _err(f"그림이 없음: {self.path}", "png·jpg·bmp·gif·tif·webp가 든 폴더를 고르세요")
         samples = {}
         for n, f, _ in files:
             try:
@@ -126,8 +126,9 @@ class ImageSource:
                                      [round(float(x), 3) for x in t.reshape(-1)], width=int(w), height=int(h))
             except Exception:
                 samples[n] = _sample(f, error=f"그림을 읽을 수 없음: {n}")
-        subs = {c for _, _, c in files if c}
-        return samples, ({n: c for n, _, c in files if c} if len(subs) >= 2 else {})
+        _, groups, _, _ = class_folders(self.path, lambda f: f.suffix.lower() in IMAGE_EXTS)   # 처음 정답: 클래스 폴더 (train·test 나눔은 합침)
+        cls = {f: c for c, fs in groups.items() for f in fs}
+        return samples, ({n: cls[f] for n, f, _ in files if f in cls} if len(groups) >= 2 else {})
 
     def detail(self, name: str, s: dict) -> dict:
         return {"image": True, "width": s.get("width"), "height": s.get("height"), "n": 0, "values": []}

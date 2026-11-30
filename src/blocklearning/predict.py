@@ -285,7 +285,7 @@ def _read_images(d, folder: str) -> tuple:
         raise _err("그림을 읽으려면 Pillow가 필요함", "명령창에서 pip install pillow") from None
     files = image_files(folder)
     if not files:
-        raise _err("폴더에 그림(png·jpg·bmp)이 없음", f"{', '.join(IMAGE_EXTS)} 파일이 든 폴더를 고르세요")
+        raise _err("폴더에 그림이 없음", f"{', '.join(IMAGE_EXTS)} 파일이 든 폴더를 고르세요")
     classes = {str(c) for c in d.classes} if d.task == "classification" else set()
     X, names, labels, issues = [], [], [], []
     for name, f, sub in files:

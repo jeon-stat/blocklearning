@@ -19,7 +19,9 @@ IMAGE_SIZES = (8, 16, 28, 32, 48, 64, 96, 128, 160, 224)   # 폴더 이미지를
 MAX_IMAGE_BYTES = 6 * 1024 ** 3   # 그림 폴더를 메모리에 올릴 때 한도 (그림 수 × 채널 × 크기² × 4바이트)
 BIG_FLOAT32 = 512 * 1024 ** 2    # 데이터가 이보다 크면 실수 32비트로 보관 (메모리 절반)
 MAX_IMAGES = 20000        # 폴더 이미지 한도 (메모리에 한 번에 올림)
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp")   # gif는 첫 장면
+XLSX_EXTS = (".xlsx", ".xlsm")                 # 엑셀 (첫 시트를 CSV처럼 읽음)
+SERIES_EXTS = (".csv",) + XLSX_EXTS     # 시계열 폴더: 샘플마다 CSV 또는 엑셀 하나
 SERIES_MAX_FILES = 20000  # 시계열 폴더: 파일(샘플) 한도
 SERIES_MAX_ROWS = 200000  # 시계열 폴더: 한 파일 행 한도
 SERIES_MAX_LEN = 65536    # 맞출 길이 한도 (채널 하나 한도와 같음)
@@ -456,8 +458,101 @@ def _delimiter(first_line: str) -> str:
     return ","
 
 
+_XL = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_XL_REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _excel_date(serial: float, with_time: bool) -> str:
+    """엑셀 날짜 일련번호 → 'YYYY-MM-DD' (시각 서식이면 'YYYY-MM-DD HH:MM:SS', 한 열 안에서 모양이 같게)."""
+    import datetime
+    t = datetime.datetime(1899, 12, 30) + datetime.timedelta(seconds=round(serial * 86400))   # 초 단위로 반올림 (01:00이 00:59:59로 되지 않게)
+    return t.strftime("%Y-%m-%d %H:%M:%S" if with_time else "%Y-%m-%d")
+
+
+def _xlsx_rows(path) -> list:
+    """엑셀(.xlsx) 첫 시트 → [(행 번호, [칸 글자...])]. 추가 패키지 없이 압축 안의 XML을 읽음 (설치형·웹이 같게).
+    날짜 서식 칸은 'YYYY-MM-DD …' 글자로, 수식 칸은 엑셀이 저장해 둔 값으로. 행마다 칸 수는 가장 긴 행에 맞춤."""
+    import re
+    import zipfile
+    import xml.etree.ElementTree as ET
+    name = Path(path).name
+    bad = lambda why: DataError([Issue(None, None, f"{name}: {why}",
+                                       "암호가 걸렸거나 손상된 파일인지 확인하세요. 안 되면 엑셀에서 'CSV UTF-8 (쉼표로 분리)'로 저장해 넣으세요")])
+    try:
+        z = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError):
+        raise bad("엑셀 파일을 열 수 없음") from None
+    with z:
+        names = set(z.namelist())
+        try:
+            shared = [("".join(t.text or "" for t in si.iter(_XL + "t")))
+                      for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(_XL + "si")] if "xl/sharedStrings.xml" in names else []
+            dates = {}                                          # 날짜 서식을 쓰는 칸 모양 번호 → 시각도 있는지
+            if "xl/styles.xml" in names:
+                st = ET.fromstring(z.read("xl/styles.xml"))
+                custom = {int(n.get("numFmtId", -1)): n.get("formatCode", "") for n in st.iter(_XL + "numFmt")}
+                xfs = st.find(_XL + "cellXfs")
+                for i, xf in enumerate(list(xfs) if xfs is not None else []):
+                    fid = int(xf.get("numFmtId", 0))
+                    code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", custom.get(fid, "")).lower()
+                    if 14 <= fid <= 22 or 45 <= fid <= 47 or (fid in custom and re.search(r"[dyhs]|m{1,4}(?!\w)", code)):
+                        dates[i] = 18 <= fid <= 22 or 45 <= fid <= 47 or bool(re.search(r"[hs]", code))
+            sheet = "xl/worksheets/sheet1.xml"                  # 첫 시트 (통합 문서에 적힌 순서)
+            if "xl/workbook.xml" in names and "xl/_rels/workbook.xml.rels" in names:
+                first = ET.fromstring(z.read("xl/workbook.xml")).find(f"{_XL}sheets/{_XL}sheet")
+                rid = first.get(_XL_REL + "id") if first is not None else None
+                for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
+                    if r.get("Id") == rid:
+                        t = r.get("Target", "").lstrip("/")
+                        sheet = t if t.startswith("xl/") else "xl/" + t
+            if sheet not in names:
+                raise bad("시트를 찾을 수 없음")
+            out = []
+            for k, row in enumerate(ET.fromstring(z.read(sheet)).iter(_XL + "row")):
+                cells = {}
+                for c in row.iter(_XL + "c"):
+                    col = 0
+                    for ch in c.get("r", ""):
+                        if not ch.isalpha():
+                            break
+                        col = col * 26 + ord(ch.upper()) - 64
+                    col = col - 1 if col else (max(cells) + 1 if cells else 0)
+                    t, v = c.get("t"), c.find(_XL + "v")
+                    text = v.text if v is not None and v.text is not None else ""
+                    if t == "s":
+                        val = shared[int(text)] if text else ""
+                    elif t == "inlineStr":
+                        val = "".join(x.text or "" for x in c.iter(_XL + "t"))
+                    elif t == "b":
+                        val = "TRUE" if text == "1" else "FALSE"
+                    elif t == "e":
+                        val = ""                                # #N/A 같은 오류 칸은 빈 칸으로
+                    else:
+                        val = text
+                        if val and t != "str" and int(c.get("s", 0)) in dates:
+                            try:
+                                val = _excel_date(float(val), dates[int(c.get("s", 0))])
+                            except (ValueError, OverflowError):
+                                pass
+                    cells[col] = val.strip()
+                if any(cells.values()):
+                    out.append((int(row.get("r", k + 1)), [cells.get(j, "") for j in range(max(cells) + 1)]))
+        except (KeyError, ValueError, ET.ParseError):
+            raise bad("엑셀 파일 안을 읽을 수 없음") from None
+    width = max((len(r) for _, r in out), default=0)            # 끝의 빈 칸은 엑셀이 저장하지 않으므로 채움
+    while width and all(len(r) < width or not r[width - 1] for _, r in out):   # 모든 행이 빈 맨 끝 열은 뺌 (서식만 남은 열 등)
+        width -= 1
+    return [(i, (r + [""] * (width - len(r)))[:width]) for i, r in out]
+
+
 def _read_rows(path) -> list:
-    """CSV → [(행 번호, [칸...])] (빈 줄 제외). 인코딩은 UTF-8 → cp949 순서, 구분자는 첫 줄에서."""
+    """CSV·엑셀 → [(행 번호, [칸...])] (빈 줄 제외). CSV 인코딩은 UTF-8 → cp949 순서, 구분자는 첫 줄에서. 엑셀은 첫 시트."""
+    suffix = Path(path).suffix.lower()
+    if suffix in XLSX_EXTS:
+        return _xlsx_rows(path)
+    if suffix == ".xls":
+        raise DataError([Issue(None, None, f"{Path(path).name}: 예전 엑셀 형식(.xls)은 읽을 수 없음",
+                               "엑셀에서 '다른 이름으로 저장' → 'Excel 통합 문서(.xlsx)'나 'CSV UTF-8 (쉼표로 분리)'로 저장해 넣으세요")])
     raw = Path(path).read_bytes()
     text = None
     for enc in ("utf-8-sig", "cp949"):                     # 한국어 Excel의 "CSV (쉼표로 분리)"는 cp949
@@ -697,6 +792,62 @@ def _gray01(im, size: int, Image) -> np.ndarray:
     return np.asarray(im.convert("L").resize((size, size)), dtype=np.float64) / 255.0
 
 
+# ---------------------------------------------------------------- 클래스 폴더 찾기 (이미지·소리·시계열 공통)
+
+SPLIT_NAMES = {"train", "training", "test", "testing", "val", "valid", "validation", "dev", "eval",
+               "학습", "훈련", "시험", "검증", "테스트"}
+
+
+def _junk_name(name: str) -> bool:
+    return name.startswith(".") or name == "__MACOSX" or name.lower() in ("thumbs.db", "desktop.ini")
+
+
+def class_folders(path, keep) -> tuple:
+    """폴더 → (기준 폴더, {클래스 이름: [파일...]}, 나눔 폴더만 있음, 안내 글).
+    클래스 = 기준 폴더 바로 아래의 하위 폴더 이름, 그 안의 파일은 더 깊은 폴더까지 모두 (keep(파일)이 참인 것만).
+    흔한 모양도 받음: ① 껍데기 폴더 하나뿐이면 그 안으로 (압축을 풀면 생기는 data/data/…)
+    ② train·test·val 같은 나눔 폴더 아래에 클래스 폴더가 있으면 클래스끼리 합침 (학습·시험은 studio가 다시 나눔).
+    나눔 폴더 아래에 클래스 폴더가 없으면 (train/*.csv) 나눔 폴더 이름을 클래스로 오해하지 않게 클래스 없음으로."""
+    root, notes = Path(path), []
+    dirs = lambda p: sorted((d for d in p.iterdir() if d.is_dir() and not _junk_name(d.name)), key=lambda d: d.name)
+    here = lambda p: [f for f in p.iterdir() if f.is_file() and not _junk_name(f.name) and keep(f)]
+    for _ in range(3):
+        ds = dirs(root)
+        if len(ds) == 1 and not here(root) and dirs(ds[0]) and ds[0].name.lower() not in SPLIT_NAMES:
+            root = ds[0]
+            notes.append(f"'{root.name}' 폴더 안을 읽음")
+        else:
+            break
+    ds = dirs(root)
+    split_only = False
+    if ds and all(d.name.lower() in SPLIT_NAMES for d in ds):
+        inner = {d.name: dirs(d) for d in ds}
+        if any(inner.values()):
+            groups: dict = {}
+            for d in ds:
+                for c in inner[d.name]:
+                    groups.setdefault(c.name, []).append(c)
+            notes.append(f"{'·'.join(d.name for d in ds)} 폴더의 클래스를 합침 (학습·시험은 여기서 다시 나눔)")
+        else:
+            groups, split_only = {}, True
+    else:
+        groups = {d.name: [d] for d in ds}
+    out = {}
+    for c, roots in groups.items():
+        fs = [f for r in roots for f in r.rglob("*")
+              if f.is_file() and keep(f) and not any(_junk_name(p) for p in f.relative_to(r).parts)]
+        if fs:
+            out[c] = sorted(fs, key=lambda f: str(f).lower())
+    return root, out, split_only, notes
+
+
+def files_under(base: Path, keep) -> list:
+    """기준 폴더 아래의 모든 파일 (깊은 폴더까지, 숨김·__MACOSX 제외) → [(상대 이름 'a/b/파일', 경로)]."""
+    out = [(f.relative_to(base).as_posix(), f) for f in base.rglob("*")
+           if f.is_file() and keep(f) and not any(_junk_name(p) for p in f.relative_to(base).parts)]
+    return sorted(out, key=lambda t: t[0].lower())
+
+
 # ---------------------------------------------------------------- 샘플마다 CSV 하나인 폴더 (시계열)
 
 def _series_files(path: str, label_file: Optional[str] = None) -> tuple:
@@ -707,27 +858,26 @@ def _series_files(path: str, label_file: Optional[str] = None) -> tuple:
     if label_file and not Path(label_file).is_file():
         raise DataError([Issue(None, None, f"정답 표를 찾을 수 없음: {label_file}", "정답 표 CSV(파일이름, 정답)의 전체 경로를 넣으세요")])
     lab = Path(label_file).resolve() if label_file else None
-    junk = lambda n: n.startswith(".") or n == "__MACOSX"
-    is_csv = lambda f: f.is_file() and not junk(f.name) and f.suffix.lower() == ".csv" and f.resolve() != lab
-    entries = [e for e in root.iterdir() if not junk(e.name)]
-    top = sorted((f for f in entries if is_csv(f)), key=lambda f: f.name)
-    subs = {d.name: sorted((f for f in d.iterdir() if is_csv(f)), key=lambda f: f.name)
-            for d in sorted((e for e in entries if e.is_dir()), key=lambda d: d.name)}
-    subs = {k: v for k, v in subs.items() if v}
-    others = sum(1 for f in entries if f.is_file() and not is_csv(f) and f.resolve() != lab)
-    others += sum(1 for d in entries if d.is_dir() for f in d.iterdir() if f.is_file() and not is_csv(f))
-    skipped = [f"CSV가 아닌 파일 {others}개는 건너뜀"] if others else []
-    if label_file:                                         # 정답 표: 맨 위 + 하위 폴더 CSV (이름 = 폴더/파일)
+    is_csv = lambda f: f.suffix.lower() in SERIES_EXTS and f.resolve() != lab
+    every = files_under(root, lambda f: f.resolve() != lab)
+    others = sum(1 for _, f in every if not is_csv(f))
+    skipped = [f"CSV·엑셀이 아닌 파일 {others}개는 건너뜀"] if others else []
+    base, groups, split_only, notes = class_folders(root, is_csv)
+    skipped += notes
+    if label_file:                                         # 정답 표: 깊은 폴더까지 모든 CSV (이름 = 고른 폴더에서의 상대 경로)
         mode = "file"
-        files = [(f.name, f, None) for f in top] + [(f"{c}/{f.name}", f, None) for c, fs in subs.items() for f in fs]
-    elif len(subs) >= 2:
+        files = [(n, f, None) for n, f in every if is_csv(f)]
+    elif len(groups) >= 2:                                 # 클래스 폴더 (안쪽 폴더까지, train·test 나눔은 합침)
         mode = "folders"
-        files = [(f"{c}/{f.name}", f, c) for c, fs in subs.items() for f in fs]
+        files = [(f.relative_to(base).as_posix(), f, c) for c, fs in groups.items() for f in fs]
+        top = [f for f in base.iterdir() if f.is_file() and is_csv(f)]
         if top:
             skipped.append(f"맨 위의 CSV {len(top)}개는 쓰지 않음 (클래스 하위 폴더 방식)")
     else:
         mode = "none"
-        files = [(f.name, f, None) for f in top] + [(f"{c}/{f.name}", f, None) for c, fs in subs.items() for f in fs]
+        files = [(n, f, None) for n, f in every if is_csv(f)]
+        if split_only:
+            skipped.append("train·test 같은 나눔 폴더 이름은 정답이 아님: 클래스 폴더로 나누거나 정답 표를 넣으세요")
     if not files:
         more = f" ({skipped[0]})" if skipped else ""
         raise DataError([Issue(None, None, f"CSV 파일이 없음{more}", "샘플(사이클·환자 등)마다 CSV 하나가 든 폴더를 고르세요")])
@@ -902,16 +1052,12 @@ def load_series_folder(path: str, column: str, length: int, resample: str = "int
 
 
 def image_files(path: str) -> list:
-    """폴더(맨 위 + 하위 폴더 한 단계)의 그림 → [(이름 '폴더/파일' 또는 '파일', 경로, 하위 폴더 이름 또는 None)]."""
+    """폴더(깊은 폴더까지)의 그림 → [(이름 = 고른 폴더에서의 상대 경로 'a/b/파일' 또는 '파일', 경로, 맨 위 하위 폴더 이름 또는 None)]."""
     root = Path(path)
     if not root.is_dir():
         raise DataError([Issue(None, None, f"폴더를 찾을 수 없음: {path}", "그림이 든 폴더의 전체 경로를 넣으세요")])
-    junk = lambda name: name.startswith(".") or name == "__MACOSX"
-    is_img = lambda f: f.is_file() and not junk(f.name) and f.suffix.lower() in IMAGE_EXTS
-    out = [(f.name, f, None) for f in sorted(root.iterdir(), key=lambda f: f.name) if is_img(f)]
-    for d in sorted((e for e in root.iterdir() if e.is_dir() and not junk(e.name)), key=lambda d: d.name):
-        out += [(f"{d.name}/{f.name}", f, d.name) for f in sorted(d.iterdir(), key=lambda f: f.name) if is_img(f)]
-    return out
+    out = files_under(root, lambda f: f.suffix.lower() in IMAGE_EXTS)
+    return [(n, f, n.split("/")[0] if "/" in n else None) for n, f in out]
 
 
 def load_image_folder(path: str, size: int = 28, normalize: bool = True, test_ratio: float = 0.2,
@@ -930,19 +1076,22 @@ def load_image_folder(path: str, size: int = 28, normalize: bool = True, test_ra
         raise DataError([Issue(None, None, "이미지 폴더를 읽으려면 Pillow가 필요함",
                                "명령창에서 pip install pillow 를 실행한 뒤 다시 불러오세요 (CSV·예시는 그대로 됨)")])
     root = Path(path)
-    junk = lambda name: name.startswith(".") or name == "__MACOSX"      # 숨김 파일, macOS 압축의 ._파일·__MACOSX
-    classes = sorted(d.name for d in root.iterdir() if d.is_dir() and not junk(d.name))
-    files = {c: sorted(f for f in (root / c).iterdir()
-                       if f.is_file() and not junk(f.name) and f.suffix.lower() in IMAGE_EXTS) for c in classes}
-    classes = [c for c in classes if files[c]]
+    if not root.is_dir():
+        raise DataError([Issue(None, None, f"폴더를 찾을 수 없음: {path}", "그림이 든 폴더의 전체 경로를 넣으세요")])
+    is_img = lambda f: f.suffix.lower() in IMAGE_EXTS
+    base, files, split_only, notes = class_folders(root, is_img)   # 클래스 폴더 안은 더 깊은 폴더까지, train·test 나눔은 합침
+    classes = list(files)
     single = task in ("anomaly", "generation")           # 정답이 필요 없는 과제: 클래스 폴더 하나, 또는 그림만 든 폴더도
     if single and not classes:
-        flat = sorted(f for f in root.iterdir() if f.is_file() and not junk(f.name) and f.suffix.lower() in IMAGE_EXTS)
+        flat = [f for _, f in files_under(base, is_img)]
         if flat:
             classes, files = ["전체"], {"전체": flat}
     if len(classes) < (1 if single else 2):
-        raise DataError([Issue(None, None, f"이미지가 든 클래스 폴더가 {len(classes)}개뿐임",
-                               "폴더 안에 클래스마다 하위 폴더(예: 양품, 불량)를 두고 그림을 넣으세요")])
+        loose = len(files_under(base, is_img))
+        why = (f"train·test 폴더 안에 클래스 폴더가 없음 (그림 {loose:,}장)" if split_only
+               else f"이미지가 든 클래스 폴더가 {len(classes)}개뿐임" + (f" (폴더 밖 그림 {loose:,}장)" if loose and not classes else ""))
+        raise DataError([Issue(None, None, why,
+                               "폴더 안에 클래스마다 하위 폴더(예: 양품, 불량)를 두고 그림을 넣거나, 그림 이름과 정답을 적은 정답 표(CSV·엑셀)를 함께 고르세요")])
     few = [c for c in classes if len(files[c]) < 2]
     if few:
         raise DataError([Issue(None, None, f"클래스 '{few[0]}'에 그림이 1장뿐임", "클래스마다 2장 이상 넣으세요")])
@@ -958,12 +1107,13 @@ def load_image_folder(path: str, size: int = 28, normalize: bool = True, test_ra
                     X.append(_pixels01(im, size, Image, color))
                     y.append(k)
             except Exception:
-                issues.append(Issue(None, None, f"그림을 읽을 수 없음: {c}/{f.name}", "깨진 파일이면 지우거나 다시 저장하세요"))
+                issues.append(Issue(None, None, f"그림을 읽을 수 없음: {f.relative_to(base).as_posix()}", "깨진 파일이면 지우거나 png·jpg로 다시 저장하세요"))
                 if len(issues) >= MAX_ISSUES:
                     raise DataError(issues)
     if issues:
         raise DataError(issues)
-    src = {"folder": str(path), "size": size, "normalize": normalize, "test_ratio": test_ratio, "seed": seed, **({"color": True} if color else {})}
+    src = {"folder": str(path), "size": size, "normalize": normalize, "test_ratio": test_ratio, "seed": seed, **({"color": True} if color else {}),
+           **({"notes": notes} if notes else {})}
     return make_dataset(np.asarray(X), np.asarray(y), task="anomaly" if single else "classification", normalize=normalize,
                         test_ratio=test_ratio, seed=seed, classes=classes, source=src, image=(size, size), channels=3 if color else 1)
 

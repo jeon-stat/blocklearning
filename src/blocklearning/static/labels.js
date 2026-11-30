@@ -121,7 +121,7 @@ function setup() {
   $("lab-scan").textContent = "데이터 고르기";
   $("lab-scan").onclick = async () => {
     const table = $("lab-kind").value === "table";
-    if (await W().pickInto("lab-folder", table ? { accept: ".csv,.tsv,.txt" } : { dir: true })) LB().scan();
+    if (await W().pickInto("lab-folder", table ? { accept: ".csv,.tsv,.txt,.xlsx,.xlsm,.xls" } : { dir: true })) LB().scan();
   };
   $("lab-kind").addEventListener("change", () => { $("lab-folder").value = ""; delete $("lab-folder").dataset.path; });
   const newBtn = $("lab-new"), origNew = newBtn.onclick;
@@ -202,7 +202,7 @@ function setup() {
     b.onclick = async () => { if (await W().pickInto(inputId, { accept })) orig(); };
   };
   wrapPick("lab-merge-go", "lab-merge-file", ".zip,.dllabel", "다른 사람 작업 골라 합치기");
-  wrapPick("lab-import-go", "lab-import-file", ".csv,.tsv,.txt", "정답 표 골라 가져오기");
+  wrapPick("lab-import-go", "lab-import-file", ".csv,.tsv,.txt,.xlsx,.xlsm,.xls", "정답 표 골라 가져오기");
   $("lab-use").onclick = async () => {
     if (!cur) return;
     const sc = (LB().state() || {}).schema;

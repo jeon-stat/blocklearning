@@ -181,9 +181,9 @@ function fetchBack(files) {
 }
 function localSetup() {
   const picks = [                                         // [경로 칸, 고르기 설정, 고른 뒤 누를 단추]
-    ["csv-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "btn-csv"], ["folder-path", { dir: true }, "btn-folder"],
-    ["series-path", { dir: true }, "btn-series-scan"], ["series-label-file", { accept: ".csv,.tsv,.txt,.data,.dat" }, ""],
-    ["predict-path", { accept: ".csv,.tsv,.txt,.data,.dat" }, "btn-predict-csv"], ["predict-folder", { dir: true }, "btn-predict-folder"],
+    ["csv-path", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, "btn-csv"], ["folder-path", { dir: true }, "btn-folder"],
+    ["series-path", { dir: true }, "btn-series-scan"], ["series-label-file", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, ""], ["folder-label-file", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, ""],
+    ["predict-path", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, "btn-predict-csv"], ["predict-folder", { dir: true }, "btn-predict-folder"],
     ["predict-series", { dir: true }, "btn-predict-series"], ["audio-path", { dir: true }, "btn-audio"], ["predict-audio", { dir: true }, "btn-predict-audio"],
   ];
   for (const [id, opts, then] of picks) {
@@ -514,7 +514,7 @@ const GUIDE = {
     regression: "한 행 = 신호 한 구간, 열 = 시점마다의 값과 정답(숫자)." },
   tabular: { classification: "한 행 = 샘플 하나, 열 = 측정 항목과 정답(클래스 이름).",
     regression: "한 행 = 샘플 하나, 열 = 측정 항목과 정답(숫자)." },
-  image: { classification: "클래스마다 하위 폴더에 그림(png·jpg·bmp). 예: 사진/양품, 사진/불량." },
+  image: { classification: "클래스마다 하위 폴더에 그림(png·jpg·bmp·gif·tif·webp). 예: 사진/양품, 사진/불량." },
 };
 GUIDE.timeseries.forecast = "한 행 = 한 시점 (시간 순서대로), 열 = 측정 항목.";
 GUIDE.timeseries.anomaly = "한 행 = 신호 한 구간, 열 = 시점마다의 값과 상태(정상·결함). 정상만 학습합니다.";
@@ -539,7 +539,7 @@ function renderDataGuide() {
   const ts = ((sub && sub.input === "timeseries") || any) && !(sub && (sub.task === "forecast" || sub.task === "segmentation"));   // 샘플마다 CSV 하나인 폴더: 시계열 과제에서만 (예측은 긴 CSV 하나)
   $("series-row").hidden = !ts;
   if (!ts) $("series-box").hidden = true;
-  $("csv-path").placeholder = WEB ? "단추로 CSV 파일 고르기" : img ? "C:\\data\\pixels.csv (픽셀 CSV)" : "C:\\data\\ecg.csv";
+  $("csv-path").placeholder = WEB ? "단추로 CSV·엑셀 파일 고르기" : img ? "C:\\data\\pixels.csv (픽셀 CSV)" : "C:\\data\\ecg.csv";
   st.examples = sub && !st.autoTask ? sub.example_data : allExamples();
   renderExamples();
   renderLabelJobs();
@@ -950,7 +950,9 @@ $("btn-audio").onclick = async () => {
 };
 $("btn-folder").onclick = () => {
   if (!pathVal("folder-path")) return showMessage("이미지 폴더 경로를 넣으세요", "예: C:\\data\\사진 (안에 클래스별 하위 폴더)");
-  loadData(Object.assign(dataOptions(), { folder: pathVal("folder-path"), size: Number($("folder-size").value), ...($("folder-color").value === "rgb" ? { color: true } : {}) }));
+  const lf = pathVal("folder-label-file");                // 정답 표가 있으면 하위 폴더 대신 표의 정답 (표에 없는 그림은 뺌)
+  loadData(Object.assign(dataOptions(), { folder: pathVal("folder-path"), size: Number($("folder-size").value), ...($("folder-color").value === "rgb" ? { color: true } : {}),
+    ...(lf ? { label_file: lf, only_labeled: true } : {}) }));
 };
 
 // ------------------------------------------------------------ ② 모델

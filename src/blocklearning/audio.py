@@ -341,28 +341,22 @@ def _junk(name: str) -> bool:
 
 
 def audio_files(path: str) -> tuple:
-    """폴더(맨 위 + 하위 폴더 한 단계) → ([(이름 '폴더/파일' 또는 '파일', 경로, 하위 폴더 이름 또는 None)], wav가 아닌 파일 {확장자: 수})."""
+    """폴더(깊은 폴더까지) → ([(이름 = 고른 폴더에서의 상대 경로, 경로, 클래스 또는 None)], wav가 아닌 파일 {확장자: 수}).
+    클래스는 data.class_folders 규칙 (하위 폴더 이름, 안쪽 폴더까지, train·test 나눔은 합침). 클래스 폴더 밖의 wav는 None."""
+    from blocklearning.data import class_folders, files_under
     root = Path(path)
     if not root.is_dir():
         raise _err(f"폴더를 찾을 수 없음: {path}", "클래스마다 하위 폴더에 wav가 든 폴더의 전체 경로를 넣으세요")
-    files, other = [], {}
-
-    def take(f: Path, name: str, sub):
-        if not f.is_file() or _junk(f.name):
-            return
-        ext = f.suffix.lower()
-        if ext == WAV_EXT:
-            files.append((name, f, sub))
-        else:
-            other[ext.lstrip(".") or "?"] = other.get(ext.lstrip(".") or "?", 0) + 1
-
-    entries = sorted(root.iterdir(), key=lambda e: e.name)
-    for f in entries:
-        take(f, f.name, None)
-    for d in (e for e in entries if e.is_dir() and not _junk(e.name)):
-        for f in sorted(d.iterdir(), key=lambda e: e.name):
-            take(f, f"{d.name}/{f.name}", d.name)
-    return files, other
+    every = files_under(root, lambda f: not _junk(f.name))
+    is_wav = lambda f: f.suffix.lower() == WAV_EXT
+    other: dict = {}
+    for _, f in every:
+        if not is_wav(f):
+            ext = f.suffix.lower().lstrip(".") or "?"
+            other[ext] = other.get(ext, 0) + 1
+    _, groups, _, _ = class_folders(root, is_wav)
+    cls = {f: c for c, fs in groups.items() for f in fs}
+    return [(n, f, cls.get(f)) for n, f in every if is_wav(f)], other
 
 
 def read_files(files: list, seconds: float) -> tuple:
