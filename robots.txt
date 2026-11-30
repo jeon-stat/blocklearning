@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /tests/
+Disallow: /tools/
+Disallow: /src/blocklearning/static/index.html
+Disallow: /src/blocklearning/static/label.html
+
+Sitemap: https://blocklearning.co.kr/sitemap.xml
