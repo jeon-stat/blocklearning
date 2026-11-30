@@ -21,7 +21,7 @@ from blocklearning.data import (EXAMPLE_KINDS, ALIASES, DataError, _read_table, 
                            load_series_folder, scan_series_folder)
 from blocklearning.graph import build_graph_model, check_graph, from_blocks
 from blocklearning.data import channels_of, has_text
-from blocklearning.jobs import JobManager, TrainSettings, confusion, regression_view, train_job
+from blocklearning.jobs import JobManager, TrainSettings, confusion, curve_of, regression_view, train_job
 
 
 class UserError(Exception):
@@ -465,6 +465,7 @@ class Studio:
         def run(job):
             r = train_job(job, graph, d, settings, init_state=init)
             r["stopped"] = job.stopped                            # [멈추기]: 거기까지 학습한 모델을 남김
+            r["curve"] = curve_of(job.progress)                   # 학습 곡선: 프로젝트를 다시 열어도 그림
             if (not job.cancelled or job.stopped) and self.data is d:   # 그사이 데이터가 바뀌었거나 다시 시작했으면 버림
                 self.model, self.model_graph, self.new_data = r["model"], graph, None
                 self.train_settings = dict(b.get("settings") or {}, **({"resume": True} if init is not None else {}))

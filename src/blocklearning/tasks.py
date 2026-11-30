@@ -370,7 +370,7 @@ CATALOG = [
     {"id": "generation", "name": "생성 (새 샘플 만들기)", "icon": "✨",
      "desc": "데이터를 닮은 새 샘플을 만들어 냅니다 (VAE)",
      "subtasks": [
-         {"id": "gen_img", "name": "그림 생성", "input": "image", "available": True, "task": "generation",
+         {"id": "gen_img", "name": "이미지 생성", "input": "image", "available": True, "task": "generation",
           "desc": "그림들을 닮은 새 그림을 만듦 (VAE·확산 모델). 정답은 필요 없음 (그림만 든 폴더도 됨). 클래스 폴더로 나뉘어 있으면 클래스를 골라 만들 수도 있음",
           "examples_text": "부족한 불량 사진 늘려 보기, 손글씨·부품 그림의 변형 만들기, 데이터가 어떤 모양들로 이뤄졌는지 보기",
           "example_data": [["digits_gen", "손글씨 숫자 — 새 숫자 그림 만들기 (32×32)"]],

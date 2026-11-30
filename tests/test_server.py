@@ -180,6 +180,7 @@ def test_state_restores_after_reload(server):
     code, s = _call(server, "/api/state")
     assert s["summary"]["length"] == 140 and s["trained"] is True and s["graph"] == from_blocks(CNN)
     assert s["results"]["metric_name"] == "accuracy"
+    assert [p["epoch"] for p in s["results"]["curve"]] == [1] and "loss" in s["results"]["curve"][0]   # 다시 열어도 학습 곡선
 
 
 def _raw(server, path, body=b"{}", headers=None, token=True, method="POST"):

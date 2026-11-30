@@ -398,6 +398,11 @@ def fit(net, X, y, task: str, epochs: int, lr: float, batch_size: int, seed: int
     return net.cpu().eval()
 
 
+def curve_of(progress: list) -> list:
+    """결과에 남길 학습 곡선: 진행 줄에서 손실 항목별 값(terms)만 뺌 (웹 web.js와 같은 모양)."""
+    return [{k: v for k, v in p.items() if k != "terms"} for p in progress]
+
+
 def _progress(info: dict, test_metric) -> dict:
     """진행 한 줄: epoch, 학습 손실, (있으면) 검증 손실·가장 좋은 epoch, 시험 성적."""
     p = {"epoch": info["epoch"], "loss": float(info["loss"]), "test_metric": test_metric}

@@ -374,9 +374,14 @@ function selectCard(id) {
   selId = id;
   document.querySelectorAll("#home-list .proj-card").forEach((c) => c.classList.toggle("sel", c.dataset.id === id));
   const card = id && document.querySelector(`#home-list .proj-card[data-id="${CSS.escape(id)}"]`);
+  const y0 = card ? card.getBoundingClientRect().top : 0;
   if (card && !(cur && cur.id === id)) paintSteps(stepsOf(card));   // 열지 않은 프로젝트: 저장해 둔 진행
   else markSteps();                                                   // 지금 연 프로젝트 (또는 고르지 않음): 지금 상태
   showSteps();
+  if (card) {                                             // 폰: 위에 단계 줄이 새로 생겨 목록이 밀리면 그만큼 되돌림 (한 번 더 누를 때 같은 카드가 손가락 아래에)
+    const dy = card.getBoundingClientRect().top - y0;
+    if (Math.abs(dy) > 1) (card.closest("main") || document.scrollingElement).scrollBy(0, dy);
+  }
 }
 // 왼쪽 '만들기' 흐름(과제~예측): 내 프로젝트 화면에서는 프로젝트를 골랐을 때만, 다른 단계에서는 늘
 function showSteps() {

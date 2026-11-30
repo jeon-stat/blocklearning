@@ -354,6 +354,8 @@ window.addEventListener("popstate", (e) => {
 });
 function markSteps() {
   $("btn-train-more").hidden = !st.trained;                   // 이어서 학습: 학습한 모델이 있을 때만
+  $("btn-train").classList.toggle("primary", !st.trained);    // ④의 주 단추(주황)는 하나: 학습 전엔 학습 시작, 학습 뒤엔 다음: 추론
+  $("btn-go-predict").classList.toggle("primary", !!st.trained);
   const mark = (name, done, stale) => {
     const b = document.querySelector(`.step[data-step="${name}"]`);
     b.classList.toggle("done", !!done && !stale);
@@ -1159,7 +1161,7 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
   const W = 560, H = 220, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
   const n = progress.length, map = metricName === "map50", auc = metricName === "auc", recon = metricName === "recon";
   const acc = metricName !== "r2" && metricName !== "mean" && !auc && !recon;
-  const mmax = recon ? Math.max(1e-12, ...progress.map((p) => p.test_metric)) : 1;      // 복원 오차: 가장 큰 값 기준
+  const mmax = recon && progress.length ? Math.max(1e-12, ...progress.map((p) => p.test_metric)) : 1;   // 복원 오차: 가장 큰 값 기준 (곡선이 없으면 0~1)
   const yv = (f) => T + (1 - f) * ph;
   let s = "";
   for (const f of [0, 0.5, 1]) {
@@ -1300,6 +1302,7 @@ $("train-result").addEventListener("click", (e) => {
   if (b && st.multiResult) renderMultiResult(st.multiResult, Number(b.dataset.head));
 });
 function renderTrainResult(r) {
+  drawCurve(r.curve || [], r.metric_name);                // 저장해 둔 학습 곡선 (프로젝트를 다시 열어도 보임, 예전 결과는 빈 축)
   if (r.heads) return renderMultiResult(r);
   if (r.seg_samples) return renderSegResult(r);
   if (r.metric_name === "map50") return renderDetResult(r);

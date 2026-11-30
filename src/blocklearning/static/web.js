@@ -170,6 +170,7 @@ function startTrain(body) {
     : trainOffMain(plan, data, s, onEpoch, () => job.cancelled)).then(({ net, result, out, outTr }) => {
     if ((job.cancelled && !job.stopped) || W.data !== data) { net.dispose(); job.state = "cancelled"; return; }   // 다시 시작·데이터 바뀜은 버림
     result.stopped = !!job.stopped;
+    result.curve = job.progress.map(({ terms, ...p }) => p);   // 학습 곡선: 프로젝트를 다시 열어도 그림 (Python jobs.curve_of와 같은 모양)
     if (out) Object.assign(result, wrapped(W.mod.task_result(W.studio, new Uint8Array(out.buffer), new Uint8Array(outTr.buffer))));   // 예측·이상 탐지
     if (W.trained) W.trained.net.dispose();
     const runSettings = Object.assign({}, body.settings || {}, body.resume ? { resume: true } : {});
