@@ -33,8 +33,15 @@ class WebStudio(Studio):
             self.graph = graph
         if c.ok:
             plan = codegen.plan_dict(graph, d.length, d.n_out, d.image)
+            from blocklearning.analysis import model_cost
             out["panel"] = {"ok": True, "params": plan["params"], "frozen": plan["frozen"],
                             "mb": (plan["params"] + plan["frozen"]) * 4 / 1e6, "message": "", "warnings": []}
+            try:                                              # 곱셈·덧셈·중간 값. 못 세도 검사는 그대로
+                cost = model_cost(graph, d.length, d.n_out, d.image)
+                out["panel"].update(macs=cost["macs"], act_mb=cost["act_mb"])
+                out["costs"] = cost["nodes"]
+            except Exception:
+                pass
         return out
 
     def api_data_load(self, b: dict) -> dict:

@@ -1111,7 +1111,9 @@ function renderPanel(p) {
   if (!p.ok) return ($("panel").innerHTML = `<p class="full">${esc(p.message)}</p>`);
   $("panel").innerHTML = kv([["파라미터 (배우는 값)", p.params.toLocaleString()],
     ...(p.frozen ? [["사전학습 (고정)", p.frozen.toLocaleString()]] : []),
-    ["크기", `${p.mb < 0.1 ? p.mb.toFixed(3) : p.mb.toFixed(1)} MB`]]);
+    ["크기", `${p.mb < 0.1 ? p.mb.toFixed(3) : p.mb.toFixed(1)} MB`],
+    ...(p.macs !== undefined ? [["곱셈·덧셈 (샘플 하나)", F.bigNum(p.macs)], ["중간 값 (샘플 하나)", `${p.act_mb < 0.1 ? p.act_mb.toFixed(3) : p.act_mb.toFixed(1)} MB`]] : [])]) +
+    `<div class="acts img-acts"><button type="button" data-img="png">그림 저장 (PNG)</button><button type="button" data-img="svg">SVG</button></div>`;
 }
 function orderItems(order, graph, depth = 0, out = []) {   // 위상 순서대로 [id, 노드, 묶음 깊이] (묶음 안은 그 안 순서)
   for (const x of order || []) {
@@ -1745,6 +1747,63 @@ async function loadRuns() {
   try { st.runs = (await api("/api/runs")).runs; } catch (e) { st.runs = []; }
   renderRuns();
 }
+// ------------------------------------------------------------ ③ 모델 그림 저장 (PNG·SVG): 판의 블록 그림만, 화면 확대와 상관없이 원래 크기
+const SVG_STYLE = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "stroke-linecap", "stroke-linejoin",
+  "opacity", "font-family", "font-size", "font-weight", "letter-spacing", "text-anchor", "dominant-baseline", "paint-order"];
+function modelSvg() {
+  if (st.ed) st.ed.select(null);                          // 고른 상자 테두리는 그림에 넣지 않음
+  const src = document.querySelector("#canvas svg.flow-svg");
+  if (!src) return null;
+  const out = src.cloneNode(true), a = [src, ...src.querySelectorAll("*")], b = [out, ...out.querySelectorAll("*")];
+  a.forEach((el, i) => {                                  // CSS로 칠한 색·글씨를 그 자리에 적어 둠 (파일만 열어도 같은 모양)
+    const cs = getComputedStyle(el);
+    if (cs.display === "none") return b[i].remove();
+    b[i].setAttribute("style", SVG_STYLE.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(";"));
+    b[i].removeAttribute("class");
+  });
+  const box = src.getBBox(), pad = 16, x = box.x - pad, y = box.y - pad, w = Math.ceil(box.width + 2 * pad), h = Math.ceil(box.height + 2 * pad);
+  out.setAttribute("xmlns", src.namespaceURI);             // SVG 이름공간 (파일로 열 때 필요)
+  out.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+  out.setAttribute("width", w);
+  out.setAttribute("height", h);
+  const bg = document.createElementNS(src.namespaceURI, "rect");
+  Object.entries({ x, y, width: w, height: h, fill: "#ffffff" }).forEach(([k, v]) => bg.setAttribute(k, v));
+  out.insertBefore(bg, out.firstChild.nextSibling);       // <defs> 다음, 블록들 아래에 흰 바탕
+  return { text: new XMLSerializer().serializeToString(out), w, h };
+}
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const imgName = (ext) => `${(modelName(st.graph) || "모델").replace(/[\\/:*?"<>|]+/g, " ").trim()}.${ext}`;
+$("panel").addEventListener("click", (e) => {             // 모델 정보 칸의 그림 저장 (PNG·SVG)
+  const b = e.target.closest("[data-img]");
+  if (b) (b.dataset.img === "svg" ? saveSvg : savePng)();
+});
+function saveSvg() {
+  const s = modelSvg();
+  if (s) saveBlob(new Blob([s.text], { type: "image/svg+xml" }), imgName("svg"));
+}
+function savePng() {
+  const s = modelSvg();
+  if (!s) return;
+  const img = new Image(), scale = 2;                    // 두 배로 그려 발표 자료에서도 선명하게
+  img.onload = () => {
+    const c = document.createElement("canvas");
+    c.width = s.w * scale; c.height = s.h * scale;
+    const g = c.getContext("2d");
+    g.scale(scale, scale);
+    g.drawImage(img, 0, 0);
+    URL.revokeObjectURL(img.src);
+    c.toBlob((blob) => blob && saveBlob(blob, imgName("png")), "image/png");
+  };
+  img.src = URL.createObjectURL(new Blob([s.text], { type: "image/svg+xml" }));
+}
 function modelName(g) {                                  // 대표 모델과 같으면 그 이름, 아니면 '직접 만든 모델'
   const s = sig(g);
   for (const f of st.catalog) for (const sub of f.subtasks) for (const t of sub.templates || []) if (sig(t.graph) === s) return t.name;
@@ -1803,7 +1862,34 @@ function renderCompare() {                                  // 학습 기록 둘
     ["학습", f(a, a.results.train_metric), f(b, b.results.train_metric)],
   ];
   $("runs-compare").innerHTML = `<table class="tab cmp"><tr><th></th><th>${a.n}번</th><th>${b.n}번</th></tr>` +
-    rows.map(([k, x, y, raw]) => `<tr class="${String(x) !== String(y) ? "diff" : ""}"><th>${k}</th><td>${raw ? x : esc(x)}</td><td>${raw ? y : esc(y)}</td></tr>`).join("") + `</table>`;
+    rows.map(([k, x, y, raw]) => `<tr class="${String(x) !== String(y) ? "diff" : ""}"><th>${k}</th><td>${raw ? x : esc(x)}</td><td>${raw ? y : esc(y)}</td></tr>`).join("") + `</table>` +
+    compareCurveSvg(a, b);
+}
+function compareCurveSvg(a, b) {                          // 기록 둘의 학습 곡선을 한 그래프에: 실선 = 앞 기록, 점선 = 뒤 기록 (파랑 = 시험 성적, 빨강 = loss)
+  const ca = a.results.curve, cb = b.results.curve, mn = a.results.metric_name;
+  if (!(ca && ca.length && cb && cb.length) || mn !== b.results.metric_name) return "";
+  const W = 560, H = 210, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
+  const auc = mn === "auc", recon = mn === "recon", map = mn === "map50", acc = mn !== "r2" && mn !== "mean" && !auc && !recon;
+  const both = ca.concat(cb);
+  const mmax = recon ? Math.max(1e-12, ...both.map((p) => p.test_metric)) : 1, lmax = Math.max(1e-12, ...both.map((p) => p.loss));
+  const E = Math.max(ca[ca.length - 1].epoch, cb[cb.length - 1].epoch, 1);
+  const xs = (e) => L + (E === 1 ? pw / 2 : ((e - 1) / (E - 1)) * pw), yv = (f) => T + (1 - Math.max(0, Math.min(1, f))) * ph;
+  const line = (c, get, color, dash) => `<polyline fill="none" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""} points="${c.map((p) => `${xs(p.epoch).toFixed(1)},${yv(get(p)).toFixed(1)}`).join(" ")}"/>`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="cmp-curve-svg">`;
+  for (const f of [0, 0.5, 1]) s += `<line x1="${L}" y1="${yv(f)}" x2="${L + pw}" y2="${yv(f)}" stroke="#e3e6eb"/>` +
+    `<text x="${L - 6}" y="${yv(f) + 4}" font-size="11" text-anchor="end" fill="#1f5fd1">${acc ? f * 100 + "%" : recon ? Number((f * mmax).toPrecision(2)) : f}</text>`;
+  s += `<text x="${L + pw + 6}" y="${yv(1) + 4}" font-size="11" fill="#d63a2f">${Number(lmax.toPrecision(2))}</text><text x="${L + pw + 6}" y="${yv(0) + 4}" font-size="11" fill="#d63a2f">0</text>`;
+  s += line(ca, (p) => p.loss / lmax, "#d63a2f", "") + line(cb, (p) => p.loss / lmax, "#d63a2f", "5 4") +
+    line(ca, (p) => p.test_metric / mmax, "#1f5fd1", "") + line(cb, (p) => p.test_metric / mmax, "#1f5fd1", "5 4");
+  s += `<text x="${L}" y="${H - 8}" font-size="11" fill="#6b7280">epoch 1</text><text x="${L + pw}" y="${H - 8}" font-size="11" text-anchor="end" fill="#6b7280">${E}</text>`;
+  const name = `시험 ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : mn === "mean" ? "평균" : "R²"}`;
+  let lx = L;
+  for (const [text, color, dash] of [[`${a.n}번`, "#111", ""], [`${b.n}번`, "#111", "5 4"], [name, "#1f5fd1", ""], ["loss", "#d63a2f", ""]]) {
+    s += `<line x1="${lx}" y1="12" x2="${lx + 18}" y2="12" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>` +
+      `<text x="${lx + 24}" y="16" font-size="12" fill="${color}">${esc(text)}</text>`;
+    lx += 24 + [...text].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 12 : 7), 0) + 18;
+  }
+  return `<div class="cmp-curve">${s}</svg></div>`;
 }
 $("runs").addEventListener("change", (e) => {
   const n = Number(e.target.dataset.cmp);

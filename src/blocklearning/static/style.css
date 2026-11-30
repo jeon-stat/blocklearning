@@ -1207,3 +1207,5 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 .train-layout > * { min-width: 0; }                       /* ④ 혼동 행렬: 클래스가 많거나 이름이 길어도 결과 칸 안에서만 가로로 밀어 보기 (화면 전체가 밀리지 않게) */
 #train-confusion { overflow-x: auto; max-width: 100%; }
 .role-box .role.r-group, .csv-pick .role.r-group { border-style: dashed; border-color: var(--ink); font-weight: 600; }   /* 샘플 번호 열 (세로로 긴 시계열) */
+.cmp-curve { margin-top: 12px; } .cmp-curve svg { max-width: 100%; height: auto; display: block; }   /* 학습 기록 둘: 곡선 겹쳐 보기 */
+.img-acts { margin-top: 10px; }   /* 모델 정보: 그림 저장 */

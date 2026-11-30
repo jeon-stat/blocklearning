@@ -1110,6 +1110,12 @@ function alignToParent(g0, ids, opts) {
 const LOOSE = ["입력이 연결되지 않음", "출력까지 이어지지 않음", "합칠 입력이 2개 이상"];   // 아직 선을 안 이은 것
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmtShape = (s) => (!s ? "" : `(${s.join(", ")})`);
+function bigNum(n) {                                  // 큰 수를 짧게 (곱셈·덧셈 수): 9,999 · 12.3K · 1.92M · 3.40G
+  n = Number(n) || 0;
+  if (n < 1e4) return n.toLocaleString();
+  const [d, u] = n >= 1e9 ? [1e9, "G"] : n >= 1e6 ? [1e6, "M"] : [1e3, "K"], v = n / d;
+  return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)}${u}`;
+}
 // 이미지면 기본 Conv를 Conv2D로
 // 넣는 자리의 모양(rank: 2 줄 · 3 그림, 모르면 데이터 종류)에 맞춰 1D ↔ 2D 층을 바꿈
 function forInput(n, input, rank) {
@@ -1129,7 +1135,7 @@ const makeOf = (id) => PALETTE[id].make();
 
 function mount(els, opts) {
   // els: {canvas, palette, settings}; opts: {onChange(graph), getSummary(), getInput(), onHint(msg), onHistory(canUndo, canRedo)}
-  let graph = { version: 2, nodes: [{ id: "input", type: "input" }] }, sel = new Set(), selEdge = null, shapes = {}, issues = {}, L = null;
+  let graph = { version: 2, nodes: [{ id: "input", type: "input" }] }, sel = new Set(), selEdge = null, shapes = {}, issues = {}, costs = {}, L = null;
   let dropEdge = null, clip = null, edgeStyle = "ortho", flowDir = "v", autoWrap = false;
   let zoom = 1;                                      // 판만 확대·축소 (페이지 전체가 아니라): SVG 크기만 바꾸고 좌표(viewBox)는 그대로
   // 자동 줄바꿈 길이: 보이는 판의 흐름 방향 길이 (판 좌표로)
@@ -1157,6 +1163,7 @@ function mount(els, opts) {
   function redo() { const p = hist.redo(graph); if (p) { graph = p; sel = new Set(); selEdge = null; draw(); emit(); } return !!p; }
   function decorate(checked) {
     shapes = (checked && checked.shapes) || {};
+    costs = (checked && checked.costs) || {};              // 블록마다 곱셈·덧셈·파라미터 (설정 칸에 보임)
     issues = {};
     for (const i of (checked && checked.issues) || []) (issues[i.node] = issues[i.node] || []).push(i);
     draw();
@@ -1342,8 +1349,9 @@ function mount(els, opts) {
     const btns = look + (isOutput ? "" : `<div class="acts"><button data-a="copy">복사</button><button data-a="dup">복제</button>`) + (isOutput ? "" :
       `<button data-a="del" class="danger">삭제</button>` + (b.type === "repeat" ? `<button data-a="unwrap">묶음 풀기</button>` : "") +
       `<button data-a="wrap-res">Residual로 감싸기</button><button data-a="wrap-rep">Repeat로 감싸기</button><button data-a="split">갈래로 나누기</button></div>`);
-    const bad = issues[b.id] || [];
-    els.settings.innerHTML = `<h4>${esc(label(b, summary))}</h4><p class="muted">${esc(T.desc || (b.type === "repeat" ? "안의 층을 여러 번 쌓음 (가중치는 따로)" : ""))}</p>${f}${btns}` +
+    const bad = issues[b.id] || [], cost = costs[b.id];
+    const costLine = cost && (cost.macs || cost.params) ? `<p class="muted cost">파라미터 ${cost.params.toLocaleString()} · 곱셈·덧셈 ${bigNum(cost.macs)}</p>` : "";
+    els.settings.innerHTML = `<h4>${esc(label(b, summary))}</h4><p class="muted">${esc(T.desc || (b.type === "repeat" ? "안의 층을 여러 번 쌓음 (가중치는 따로)" : ""))}</p>${costLine}${f}${btns}` +
       sizeFields(ids) +
       bad.map((i) => `<p class="err">${esc(i.message)}<br>→ ${esc(i.hint)}</p>`).join("") +
       (isOutput ? `<p class="muted">분류·회귀는 ① 과제에서 고릅니다. 출력 개수는 데이터에 맞춰 정해집니다.</p>` : "") + KEYS;
@@ -1917,7 +1925,7 @@ function mount(els, opts) {
     zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomReset: () => setZoom(1), zoomFit: () => fitZoom(false), zoomOpen: () => fitZoom(true), getZoom: () => zoom };
 }
 
-const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,
+const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, bigNum, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,
   singleEntryExit, wrapResidual, wrapRepeat, unwrap, splitBranch, copyNodes, pasteAfter, setParam, newId, findNode, history, clone };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof window !== "undefined") window.StudioGraph = API;

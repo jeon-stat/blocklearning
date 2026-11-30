@@ -451,8 +451,14 @@ class Studio:
         if isinstance(graph, dict):
             self.graph = graph                           # 하던 작업은 문제가 있어도 기억 (새로 고쳐도 남게)
         if c.ok:
-            from blocklearning.analysis import model_panel
+            from blocklearning.analysis import model_cost, model_panel
             out["panel"] = model_panel(build_graph_model(graph, d.length, d.n_out, image=d.image))
+            try:                                          # 곱셈·덧셈·중간 값 (웹과 같은 계산). 못 세도 검사는 그대로
+                cost = model_cost(graph, d.length, d.n_out, d.image)
+                out["panel"].update(macs=cost["macs"], act_mb=cost["act_mb"])
+                out["costs"] = cost["nodes"]
+            except Exception:
+                pass
         return out
 
     def api_train(self, b: dict) -> dict:
@@ -654,7 +660,7 @@ class Studio:
 
     def runs_view(self) -> list:
         key = self.data_key()
-        keep = ("metric_name", "test_metric", "train_metric", "epochs_done", "mae")
+        keep = ("metric_name", "test_metric", "train_metric", "epochs_done", "mae", "curve")   # curve: 기록 둘 비교에서 곡선 겹쳐 보기
         return [{"n": r["n"], "time": r["time"], "graph": r["graph"], "settings": r["settings"],
                  "results": {k: r["results"].get(k) for k in keep}, "data_ok": r.get("data_key") == key,
                  "weights": r["n"] in self.run_weights, "current": r["n"] == self.current_run} for r in self.runs]

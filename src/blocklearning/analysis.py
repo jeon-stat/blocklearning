@@ -13,6 +13,51 @@ def model_panel(model) -> dict:
     return {"ok": True, "params": params, "frozen": frozen, "mb": (params + frozen) * 4 / 1e6, "message": "", "warnings": []}
 
 
+ATTN_MATMUL = ("mha", "nonlocal", "cross_attn")          # 위치끼리 곱하는 어텐션: Q·Kᵀ와 가중치·V 곱셈 (길이²)
+
+
+def model_cost(graph: dict, length: int, n_out: int, image: tuple = None) -> dict:
+    """샘플 하나가 모델을 지날 때의 계산량 (설치형·웹이 같게, torch 없이 codegen의 층 계획에서).
+    macs = 곱셈·덧셈 수 (가중치가 있는 층의 곱셈 + 어텐션의 위치끼리 곱셈; 활성화·정규화의 원소별 계산은 뺀 어림),
+    act_mb = 층마다 나오는 값의 합 (float32, 학습 때 거꾸로 계산하려고 붙잡아 두는 중간 값의 어림),
+    nodes = 블록(노드 id)마다 {macs, params} (Repeat 안은 반복한 만큼 더함)."""
+    from blocklearning import codegen
+    from blocklearning.blocks import RNN_TYPES
+    plan = codegen.make_plan(graph, length, n_out, image)
+    prod = lambda t: int(np.prod(t)) if len(t) else 1
+    total, acts, nodes = 0, 0, {}
+    for s in plan.steps:
+        out, ins = tuple(s.out_shape), tuple(s.in_shape)
+        acts += prod(out)
+        macs = params = 0
+        for spec in codegen.param_specs(s):
+            shape, kind = spec[1], spec[2]                 # (이름, 모양, 종류[, 초기화])
+            if kind not in ("weight", "frozen"):
+                continue
+            params += prod(shape) if kind == "weight" else 0
+            if len(shape) < 2:
+                continue                                   # bias·정규화 배율은 곱셈 수가 작아 뺌
+            if s.type in ("dense", "output"):
+                pos = 1                                    # 입력 전체를 펼쳐 한 번
+            elif s.type in RNN_TYPES:
+                pos = ins[1] if len(ins) > 1 else 1        # 시점마다 (입력·이전 상태 → 문)
+            elif s.type in ("conv_t", "conv_t2d"):
+                pos = prod(ins[1:])                        # 들어온 칸마다 커널을 펼침
+            else:                                          # 합성곱·어텐션 투영 등: 나가는 칸(채널 빼고)마다
+                pos = max(1, prod(out) // shape[0]) if out and prod(out) % shape[0] == 0 else max(1, prod(out[1:]))
+            macs += prod(shape) * pos
+        if s.type in ATTN_MATMUL and len(ins) >= 2:
+            C, Lq = ins[0], prod(ins[1:])
+            Lk = prod(s.in_shapes[1][1:]) if s.type == "cross_attn" and len(s.in_shapes) > 1 else Lq
+            macs += 2 * Lq * Lk * C
+        total += macs
+        if s.node:
+            n = nodes.setdefault(s.node, {"macs": 0, "params": 0})
+            n["macs"] += macs
+            n["params"] += params
+    return {"macs": int(total), "act_mb": acts * 4 / 1e6, "nodes": nodes}
+
+
 def _thin(a: np.ndarray) -> list:
     if a.ndim == 2 and a.shape[1] > MAX_POINTS:
         idx = np.round(np.linspace(0, a.shape[1] - 1, MAX_POINTS)).astype(int)
