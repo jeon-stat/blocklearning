@@ -6,7 +6,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <!-- 보안 정책: 스크립트는 이 사이트·고정 버전 CDN·구글 로그인에서만, 통신은 구글 API·CDN에서만 (조작된 코드가 데이터를 낯선 곳으로 못 보내게).
      'unsafe-eval'은 TF.js가 시작할 때 Function("return this")를 써서 필요 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://accounts.google.com 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; frame-src https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://accounts.google.com 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob: https://blocklearning.goatcounter.com; style-src 'self' 'unsafe-inline' https://accounts.google.com https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; frame-src https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>BlockLearning — 블록으로 딥러닝 모델 만들기</title>
 <meta name="description" content="블록을 이어 딥러닝 모델을 만들고 학습하는 무료 웹 도구. 설치 없이 브라우저에서 그림·소리·표·시계열 데이터로 분류·회귀·생성 모델을 만들고, PyTorch·TensorFlow 코드로 내보냅니다.">
@@ -30,5 +30,6 @@
 <p id="boot" style="padding: 24px">준비 중…</p>
 <noscript><div style="padding: 0 24px 24px"><h1>BlockLearning</h1><p>블록을 이어 딥러닝 모델을 만들고 학습하는 무료 웹 도구. 설치 없이 브라우저에서 그림·소리·표·시계열 데이터로 분류·회귀·생성 모델을 만들고, PyTorch·TensorFlow 코드로 내보냅니다.</p><p>이 페이지는 JavaScript가 켜져 있어야 동작합니다.</p><p><a href="guide.html">사용 설명서</a> · <a href="privacy.html">개인정보처리방침</a></p></div></noscript>
 <script src="src/blocklearning/static/boot.js"></script>
+<script src="count.js" defer></script>
 </body>
 </html>
