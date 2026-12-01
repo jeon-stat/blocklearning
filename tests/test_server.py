@@ -167,6 +167,20 @@ def test_binds_localhost_only(server):
     assert server.server_address[0] == "127.0.0.1"
 
 
+def test_does_not_share_port_with_another_program():
+    """다른 프로그램이 SO_REUSEADDR로 듣고 있는 포트에 겹쳐 앉지 않음 (윈도우에서는 겹쳐 앉아 그 프로그램이 대신 응답했음)."""
+    import socket
+    other = socket.socket()
+    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    other.bind(("127.0.0.1", 0))
+    other.listen()
+    try:
+        with pytest.raises(OSError):
+            make_server(other.getsockname()[1]).server_close()
+    finally:
+        other.close()
+
+
 def test_cli_parses_port():
     assert cli.main(["--port", "0", "--no-browser", "--dry-run"]) == 0
 

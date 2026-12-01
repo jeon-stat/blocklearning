@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import mimetypes
+import os
 import re
 import secrets
 from http.cookies import SimpleCookie
@@ -34,6 +35,7 @@ DENIED_PAGE = """<!doctype html><meta charset="utf-8"><title>BlockLearning</titl
 
 class StudioServer(Studio, ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = os.name != "nt"   # 윈도우의 SO_REUSEADDR는 다른 프로그램이 쓰는 포트에도 겹쳐 앉게 함 → 끄고 다음 포트로
     EXTRA_ROUTES = {"/api/projects": "api_projects"}
 
     def __init__(self, port: int, static_dir: Path, token: str, upload_dir: Path = UPLOAD_DIR,
