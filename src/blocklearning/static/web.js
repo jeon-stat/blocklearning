@@ -339,6 +339,7 @@ async function loadTrained(r) {                        // {response, state, plan
   W.trained = { net, plan: r.plan, graph: r.response.graph, settings: r.response.train_settings || {}, results: r.response.results || {} };
 }
 async function projectOpen(body) {
+  await ensureExample(W.mod.project_example(body.path));  // 예시 데이터로 만든 프로젝트: 그 예시 파일부터 받기 (파일 가져오기·열기)
   const r = wrapped(W.mod.record_open(W.studio, body.path, body.data_path || ""));
   W.openedName = r.name || "";
   W.data = null;
