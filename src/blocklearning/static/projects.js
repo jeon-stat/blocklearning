@@ -328,6 +328,27 @@ function openVideo() {
   d.hidden = false;
   d.querySelector("video").play().catch(() => {});
 }
+// 처음 온 사람에게 한 번만: 짧은 인사와 사용 설명서 바로가기
+const WELCOMED = "blocklearning-welcomed";
+function welcome() {
+  try { if (localStorage.getItem(WELCOMED)) return; localStorage.setItem(WELCOMED, "1"); } catch (e) { return; }
+  const d = document.createElement("div");
+  d.id = "welcome-dialog";
+  d.className = "dialog";
+  d.innerHTML = `<div class="dialog-box welcome-box" role="dialog" aria-label="환영합니다">
+    <div class="dialog-head"><b>반갑습니다!</b><button class="x" aria-label="닫기">×</button></div>
+    <p>BlockLearning은 코딩 없이 블록을 이어 딥러닝 모델을 만들고 학습해 볼 수 있는 곳이에요. 처음이시라면 사용 설명서와 함께 시작해 보세요.</p>
+    <div class="welcome-cta"><button class="primary" id="welcome-guide">사용 설명서 보기 ↗</button><button id="welcome-close">둘러보기</button></div></div>`;
+  document.body.appendChild(d);
+  const close = () => { d.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  d.querySelector(".x").onclick = close;
+  $("welcome-close").onclick = close;
+  $("welcome-guide").onclick = () => { $("home-guide").click(); close(); };
+  d.onclick = (e) => { if (e.target === d) close(); };
+  document.addEventListener("keydown", onKey);
+  $("welcome-guide").focus();
+}
 async function render() {
   ensureHome();
   document.querySelectorAll("#step-home .tab").forEach((b) => b.classList.toggle("active", b.dataset.kind === tab));
@@ -454,11 +475,13 @@ async function init() {
   const last = recall();
   tab = last ? last.kind : "local";
   home();
+  welcome();
 }
 
 // 설치형: 화면을 새로 고쳐도 서버에 남은 작업은 그대로 (app.js가 이어서 보임). 그 작업이 저장한 프로젝트면 계속 거기에 저장
 async function resume() {
   home();
+  welcome();
   try {
     await WEBB().ready;
     const r = await WEBB().current();

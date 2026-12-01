@@ -547,6 +547,9 @@ body.app > .message.ok { border-left-color: var(--ok); }
 /* 첫 화면: 소개 + 기능 + 프로젝트 */
 main > #step-home { background: transparent; border: none; box-shadow: none; padding: 4px 0 24px; max-width: 1180px; }
 .hero-cta { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.welcome-box { width: min(420px, 100%); }
+.welcome-box p { margin: 0; line-height: 1.6; word-break: keep-all; }
+.welcome-cta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .video-box { width: min(1120px, 100%); }
 .video-box video { display: block; width: 100%; max-height: calc(100vh - 110px); aspect-ratio: 16 / 10; border-radius: 8px; background: #0f172a; }
 .fi { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: var(--bg); color: var(--muted); }

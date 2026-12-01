@@ -134,6 +134,19 @@ def test_label_use_opens_studio_like_web():
     assert "st.dataName = r.label_name" in app and "autoName" in projects
 
 
+def test_welcome_once_with_guide_button():
+    """처음 온 사람에게만 (이 브라우저에서 한 번) 인사 창: 사용 설명서 바로가기. 다른 할 일(?label=, 새로 고친 뒤 할 일)이 있으면 띄우지 않음."""
+    projects = (STATIC / "projects.js").read_text(encoding="utf-8")
+    w = projects[projects.index("function welcome()"):projects.index("async function render()")]
+    assert 'localStorage.getItem(WELCOMED)' in w and 'localStorage.setItem(WELCOMED, "1")' in w
+    assert 'id="welcome-guide"' in w and '$("home-guide").click()' in w and 'e.key === "Escape"' in w
+    init = projects[projects.index("async function init()"):]
+    init = init[:init.index("\n}\n")]
+    assert init.endswith("home();\n  welcome();")                                              # 웹: 첫 화면으로 갈 때만 (맨 끝)
+    assert "welcome();" in projects[projects.index("async function resume()"):]               # 설치형: 첫 화면으로 갈 때만
+    assert ".welcome-box" in (STATIC / "style.css").read_text(encoding="utf-8")
+
+
 def test_audio_job_hides_team_filters_and_keeps_record_bar_still():
     """소리 작업: 묶기·나눠 하기가 없으니 묶음·작업자·충돌 거르기와 작업자 표시를 숨김. 녹음 중 도구 줄이 밀리지 않게
     단추 최소 폭과 소리 크기 막대 자리(보이지 않게)를 늘 둠. 재생선은 흰 테두리로 어떤 바탕에서도 보임."""
