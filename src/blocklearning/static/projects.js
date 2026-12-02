@@ -328,10 +328,10 @@ function openVideo() {
   d.hidden = false;
   d.querySelector("video").play().catch(() => {});
 }
-// 처음 온 사람에게 한 번만: 짧은 인사와 사용 설명서 바로가기
+// 탭을 새로 열 때마다 한 번: 짧은 인사와 사용 설명서 바로가기 (새로 고침에는 다시 띄우지 않음)
 const WELCOMED = "blocklearning-welcomed";
 function welcome() {
-  try { if (localStorage.getItem(WELCOMED)) return; localStorage.setItem(WELCOMED, "1"); } catch (e) { return; }
+  try { if (sessionStorage.getItem(WELCOMED)) return; sessionStorage.setItem(WELCOMED, "1"); } catch (e) { return; }
   const d = document.createElement("div");
   d.id = "welcome-dialog";
   d.className = "dialog";

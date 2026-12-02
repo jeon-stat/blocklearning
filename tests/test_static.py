@@ -135,10 +135,10 @@ def test_label_use_opens_studio_like_web():
 
 
 def test_welcome_once_with_guide_button():
-    """처음 온 사람에게만 (이 브라우저에서 한 번) 인사 창: 사용 설명서 바로가기. 다른 할 일(?label=, 새로 고친 뒤 할 일)이 있으면 띄우지 않음."""
+    """탭을 새로 열 때마다 한 번 (새로 고침에는 안 뜸) 인사 창: 사용 설명서 바로가기. 다른 할 일(?label=, 새로 고친 뒤 할 일)이 있으면 띄우지 않음."""
     projects = (STATIC / "projects.js").read_text(encoding="utf-8")
     w = projects[projects.index("function welcome()"):projects.index("async function render()")]
-    assert 'localStorage.getItem(WELCOMED)' in w and 'localStorage.setItem(WELCOMED, "1")' in w
+    assert 'sessionStorage.getItem(WELCOMED)' in w and 'sessionStorage.setItem(WELCOMED, "1")' in w and "localStorage" not in w
     assert 'id="welcome-guide"' in w and '$("home-guide").click()' in w and 'e.key === "Escape"' in w
     init = projects[projects.index("async function init()"):]
     init = init[:init.index("\n}\n")]
