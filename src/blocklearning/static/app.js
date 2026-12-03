@@ -694,6 +694,8 @@ function clearPredictView() {                            // 추론 결과는 그
   $("predict-result").hidden = true;
   for (const id of ["predict-cards", "predict-table", "predict-gallery", "predict-note", "predict-issues", "gen-out"]) if ($(id)) $(id).innerHTML = "";
   clearInfer();
+  if (st.pad) st.pad.clear();                                // 그림판의 그림도 그 모델의 것
+  if ($("draw-top")) $("draw-top").innerHTML = "";
   $("gen-judge").hidden = true;
   st.predictCsv = st.genCsv = null;
   st.genSeed = 0;
@@ -2201,6 +2203,7 @@ async function runPredict(body, pick) {                   // pick: 결과에서 
     const r = await api("/api/predict", body);
     st.predictCsv = r.csv;
     renderPredict(r, pick);
+    return r;
   } catch (e) {
     $("predict-note").textContent = "";
     showError(e);
@@ -2306,6 +2309,27 @@ function renderPredict(r, pick) {
   if (r.rows.length) pickInfer((at || r.rows[0]).index);
 }
 $("btn-predict-example").onclick = () => { st.recs = []; runPredict({ example_new: true }); };
+// ⑤ 그려서 추론: 그림판의 획 → 모델 입력 크기의 그림 (draw.js, 데이터셋마다 굵기·여백·흑백) → 그림 바이트로 추론 (웹·설치형 같은 predict.read_new).
+// 손을 뗄 때마다 다시 추론 (잠깐 사이에 이어 그리면 묶어서, 추론 중에 그리면 끝난 뒤 한 번 더). 결과는 그림 한 줄을 고침
+const DRAW_WAIT = 250;
+let drawTimer = null, drawBusy = false, drawAgain = false;
+async function drawPredict() {
+  if (drawBusy) { drawAgain = true; return; }
+  const im = st.summary && st.summary.image;
+  const img = im && st.pad && DLDraw.image(st.pad.strokes(), im[0], im[1], DLDraw.preset(st.summary.example));
+  if (!img) return;
+  drawBusy = true;
+  let r = null;
+  try { r = await runPredict({ images: [img] }); } finally { drawBusy = false; }
+  if (!st.pad.strokes().length) return clearPredictView();  // 추론하는 사이에 지웠음
+  const top = r && r.rows && r.rows[0] && r.rows[0].probs;     // 그림판 옆 1·2·3위 (아래 목록과 같은 막대)
+  if (top) $("draw-top").innerHTML = probRows(top);
+  if (drawAgain) { drawAgain = false; drawPredict(); }
+}
+if (window.DLDraw && $("draw-pad")) {
+  st.pad = DLDraw.pad($("draw-pad"), { start: () => clearTimeout(drawTimer), end: () => { clearTimeout(drawTimer); drawTimer = setTimeout(drawPredict, DRAW_WAIT); } });
+  $("btn-draw-clear").onclick = () => { clearTimeout(drawTimer); drawAgain = false; clearPredictView(); };
+}
 $("btn-predict-audio").onclick = () => (pathVal("predict-audio") ? (st.recs = [], runPredict({ audio_folder: pathVal("predict-audio") })) : showMessage("소리 폴더 경로를 넣으세요"));
 // ⑤ 듣고 추론: 누르면 멈출 때까지 마이크를 열어 두고, 소리가 날 때마다 그 토막(길이 + 0.4초)을 가장 큰 구간으로 맞춰
 // 지금까지의 녹음·파일(새것이 위, 최대 MAX_CLIPS개)과 함께 추론. 녹음은 저장하지 않음
@@ -2496,9 +2520,12 @@ function inferWho(a) {
   const has = a.label !== null && a.label !== undefined;
   return `<b>${esc(a.name)}</b>${has ? ` <span class="muted">정답 ${esc(numOf(a.label))}</span>` : ""}`;
 }
+function probRows(probs) {                                 // 확률 막대 줄들 (1위만 진하게): .pbars 안에
+  return probs.map((q, k) => `<div class="pbar${k === 0 ? " best" : ""}"><span class="pn">${esc(q.name)}</span>` +
+    `<span class="pt"><i style="--w:${(q.p * 100).toFixed(1)}%"></i></span><span class="pp">${pct(q.p)}</span></div>`).join("");
+}
 function inferResult(a) {                                  // 분류: 확률 상위 5개 막대 · 회귀: 예측 값 (정답·오차) · 그 밖: 예측 글자
-  if (a.probs) return `<div class="pbars">${a.probs.map((q, k) => `<div class="pbar${k === 0 ? " best" : ""}"><span class="pn">${esc(q.name)}</span>` +
-    `<span class="pt"><i style="--w:${(q.p * 100).toFixed(1)}%"></i></span><span class="pp">${pct(q.p)}</span></div>`).join("")}</div>`;
+  if (a.probs) return `<div class="pbars">${probRows(a.probs)}</div>`;
   const has = a.label !== null && a.label !== undefined;
   if (typeof a.prediction === "number") {
     const num = (v) => Number(Number(v).toPrecision(4));

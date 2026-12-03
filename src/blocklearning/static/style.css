@@ -1218,6 +1218,40 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 .runs-cost-box { margin-top: 12px; } .runs-cost-box h4 { margin: 0 0 6px; font-size: 13px; }   /* 학습 기록: 시험 성적 대 곱셈·덧셈 */
 .runs-cost-box svg { max-width: 100%; height: auto; display: block; }
 
+/* ============================================================ 홈 '바로 써 보기' · ⑤ 그림판 (2026-12-03)
+   바로 써 보기 칸은 내 프로젝트 칸과 같은 모양 (과제 · 입력 방법 / 이름 · 시험 성적). PC는 한 줄에 넷 (좁으면 둘씩), 폰은 옆으로 미는 한 줄 */
+.home-samples { margin: 0 0 22px; }
+#step-home .sec-n { font: 12px var(--mono); color: var(--muted); }
+#home-samples { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+@media (max-width: 1100px) { #home-samples { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#home-samples .proj-card { padding: 10px 14px 12px; gap: 4px; }
+#home-samples .proj-card:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#home-samples .pc-top { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0; }
+#home-samples .pk { flex: 1; min-width: 0; font: 11px var(--mono); letter-spacing: .04em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#home-samples .pc-main { display: flex; align-items: baseline; gap: 12px; }
+#home-samples .pn { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 700; line-height: 1.35; }
+#home-samples .pv { font: 600 22px/1 var(--mono); letter-spacing: -0.03em; white-space: nowrap; }
+@media (max-width: 640px) {
+  #home-samples { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  #home-samples::-webkit-scrollbar { display: none; }
+  #home-samples .proj-card { flex: 0 0 78%; min-width: 0; scroll-snap-align: start; }
+}
+/* 그림판 | 지금 1·2·3위 (그리는 손을 떼지 않고 보이게: PC는 옆, 폰은 바로 아래) · [지우기] */
+.draw-row { align-items: stretch; flex-wrap: nowrap; }
+.draw-pad { display: block; flex: none; width: 240px; height: 240px; background: #fff; border: 1px solid var(--ink); cursor: crosshair;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* 그리는 동안 화면이 밀리지 않게 */
+.draw-side { flex: 0 1 300px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+.draw-side > button { align-self: flex-start; }
+.draw-top { min-height: 86px; align-content: start; gap: 10px 12px; font-size: 15px; grid-template-columns: minmax(48px, max-content) minmax(0, 1fr) 64px; }   /* 결과가 없을 때도 세 줄 자리 (지우기가 오르내리지 않게) */
+.draw-top .pbar .pn { max-width: 140px; }
+.draw-top .pbar .pt { height: 14px; }
+@media (max-width: 640px) {
+  #predict-inputs .draw-row { flex-direction: column; gap: 8px; }
+  #predict-inputs .draw-row > .draw-pad { width: min(100%, max(240px, calc(100svh - 360px))); height: auto; aspect-ratio: 1; align-self: center; }   /* 낮은 폰에서도 1·2·3위가 첫 화면에 */
+  .draw-side { flex: none; }
+  .draw-side > button { align-self: stretch; }
+}
+
 /* ============================================================ 폰: 블록 편집기 (2026-12-03)
    손가락 조작은 (pointer: coarse)·(any-pointer: coarse), 폰 배치는 (max-width: 640px) 안에만 — PC 마우스 화면은 그대로 */
 @media (any-pointer: coarse) {

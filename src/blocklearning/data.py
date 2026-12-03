@@ -1536,6 +1536,10 @@ PLATE_FEATURES = ["X 최소", "X 최대", "Y 최소", "Y 최대", "면적 (픽�
 PLATE_FAULTS = ["페이스트리", "Z 긁힘", "K 긁힘", "얼룩", "오염", "돌기", "기타 결함"]
 
 
+DOODLES = ["사과", "바나나", "해", "자동차", "비행기", "우산", "시계", "편지 봉투", "사다리", "무지개", "티셔츠", "왕관", "돛단배",
+           "꽃", "전구", "피자", "나비", "물고기", "집", "문"]       # 낙서 20종: npz의 y 번호 차례 (doodles.SOURCE.txt)
+
+
 # 종류 → (파일, (X, y) 만들기, 클래스 이름(회귀는 None), 열 이름 만들기, 그림 (H, W))
 EXAMPLES = {
     "ecg": ("ecg_mitdb", lambda z: (_float(z["X"]), z["y"].astype(np.int64)), ["정상", "이상"], None, None),
@@ -1550,6 +1554,7 @@ EXAMPLES = {
     "steelblast": ("steelblast", lambda z: (_float(z["X"]) / 255.0, z["y"].astype(np.int64)), ["양호", "불량"], None, (64, 64)),
     "pneumonia": ("pneumonia28", lambda z: (_float(z["X"]) / 255.0, z["y"].astype(np.int64)), ["정상", "폐렴"], None, (28, 28)),
     "digits": ("digits32", lambda z: (_float(z["X"]), z["y"].astype(np.int64)), [str(i) for i in range(10)], None, (32, 32)),
+    "doodles": ("doodles", lambda z: (_float(z["X"]) / 255.0, z["y"].astype(np.int64)), DOODLES, None, (28, 28)),
 }
 FC_EXAMPLES = {"steel_power": ("steel_power", "전력 사용량 (kWh)", 168, 24, 1, "2018-01-01T00", 3600)}
 # 종류 → (파일, 열 이름, 입력·예측 길이, 간격, 첫 시각, 시점 간격 (초)): series_new는 series 바로 뒤에 이어짐

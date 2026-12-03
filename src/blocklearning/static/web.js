@@ -534,6 +534,13 @@ async function openRecord(project, data) {
   return api("/api/project/open", { path: "/work/open.blocklearning", data_path: data && data.length ? "/work/open.zip" : "" });
 }
 
+// 홈 '바로 써 보기': 학습된 모델 파일을 누를 때만 받아 엶 (예시 데이터도 그때 받음)
+async function openSample(item) {
+  const res = await fetch(BASE + "samples/" + encodeURIComponent(item.file), { cache: "no-cache" });
+  if (!res.ok) throw { message: `모델을 받지 못함: ${item.name}`, hint: "인터넷 연결을 확인하고 다시 누르세요" };
+  return openRecord(new Uint8Array(await res.arrayBuffer()));
+}
+
 // ------------------------------------------------------------ api: 화면이 부르는 곳
 async function api(path, body) {
   await ready;
@@ -787,6 +794,6 @@ function afterApp() {
 window.DLS_WEB = { api, afterApp, ready, writeFiles, recordBytes, openRecord, pick, pickInto, putInto, unzipFiles, keepAwake, noDir,
   labelFileUrl, labelWork, labelData, labelOpen, labelOpenBundle,
   onChange: (f) => listeners.push(f), hasData: () => !!(W.studio && W.studio.data), openedName: () => W.openedName || "",
-  download,
+  download, openSample, samples: BASE + "samples/",
   pickProject: async () => { const f = await pick({ accept: ".blocklearning,.dlstudio,.zip" }); return f.length ? writeFiles(f) : null; } };
 })();

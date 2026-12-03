@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from blocklearning.core import Studio, UserError, _clean, _jsonable, _path  # noqa: F401  (UserError는 예전 import 자리)
 from blocklearning.data import DataError
-from blocklearning.myprojects import PROJECTS_DIR, Library
+from blocklearning.myprojects import PROJECTS_DIR, SAMPLES_DIR, Library
 
 STATIC_DIR = Path(__file__).parent / "static"
 UPLOAD_DIR = Path.home() / ".blocklearning" / "uploads"      # 브라우저로 고른 파일을 두는 곳 (서버에서 실행하면 서버 쪽)
@@ -137,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._file("label.html")
         if path.startswith("/static/"):
             return self._file(path[len("/static/"):])
+        if path.startswith("/samples/"):                         # 홈 '바로 써 보기' 목록 (index.json)
+            return self._file(path[len("/samples/"):], SAMPLES_DIR)
         self._error(404, "없는 주소")
 
     def _label_file(self, name: str) -> None:
@@ -169,8 +171,8 @@ class Handler(BaseHTTPRequestHandler):
         disp = f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
         self._send(200, Path(p).read_bytes(), "application/octet-stream", {"Content-Disposition": disp})
 
-    def _file(self, rel: str) -> None:
-        root = self.server.static_dir
+    def _file(self, rel: str, root: Optional[Path] = None) -> None:
+        root = Path(root).resolve() if root is not None else self.server.static_dir
         p = (root / rel).resolve()
         if root not in p.parents or not p.is_file():          # static 폴더 밖(..)은 거절
             return self._error(404, "없는 파일")

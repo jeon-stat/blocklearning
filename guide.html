@@ -342,6 +342,31 @@
         <li><span class="ui">▶ 사용 영상</span>: 처음부터 끝까지 한 번 해 보는 짧은 영상.</li>
       </ul>
 
+      <h3 id="try">바로 써 보기: 학습된 모델</h3>
+      <figure class="wide"><img src="docs/guide/draw.webp" alt="폰 첫 화면의 바로 써 보기 줄과, 낙서 맞히기 그림판에 그린 동그라미와 해, 그림판 아래의 1·2·3위" width="800" height="562" loading="lazy"><figcaption>왼쪽부터: 첫 화면의 바로 써 보기 줄 · 낙서 맞히기에 동그라미를 그리면 '시계' · 둘레에 빛줄기를 그으면 '해'</figcaption></figure>
+      <p>첫 화면의 <span class="ui">바로 써 보기</span> 줄에는 미리 학습해 둔 모델 4개가 있습니다. 칸을 한 번 누르면 데이터·모델·학습을 건너뛰고 <span class="ui">⑤ 추론</span>이 바로 열립니다. 칸 위쪽은 과제와 써 보는 방법, 오른쪽 큰 숫자는 그 모델의 test 정확도입니다. 처음 들어왔을 때 나오는 환영 창의 <span class="ui">바로 써 보기</span>는 낙서 맞히기를 엽니다.</p>
+      <div class="table-wrap"><table class="compare">
+        <thead><tr><th>모델</th><th>써 보는 법</th></tr></thead>
+        <tbody>
+          <tr><th>낙서 맞히기</th><td>그림판에 사과·해·집·물고기 등 20가지 중 하나를 그립니다 (<a href="#draw">그려서 추론</a>).</td></tr>
+          <tr><th>손글씨 숫자</th><td>그림판에 0–9를 하나 씁니다.</td></tr>
+          <tr><th>말소리 4단어</th><td><span class="ui">● 듣고 추론</span>을 누르고 yes·no·left·right를 영어로 말합니다 (<a href="#audio-mic">마이크로 바로 추론</a>).</td></tr>
+          <tr><th>심전도 정상·이상</th><td><span class="ui">예시 새 데이터 10개로 추론</span>. 학습에 쓰지 않은 박동 10개를 맞혀 봅니다.</td></tr>
+        </tbody>
+      </table></div>
+      <p>모두 ②의 <span class="ui">예시 데이터로 시작</span>에 있는 공개 데이터로 학습했습니다.</p>
+      <ul>
+        <li><b>낙서 20종:</b> 28×28, 주제마다 1,800장 — <a href="https://github.com/googlecreativelab/quickdraw-dataset">Quick, Draw!</a> (Google), <b>CC BY 4.0</b></li>
+        <li><b>손글씨 숫자:</b> 32×32 — <a href="https://archive.ics.uci.edu/dataset/80">UCI Optical Recognition of Handwritten Digits</a>, <b>CC BY 4.0</b></li>
+        <li><b>영어 단어 4개:</b> <a href="https://arxiv.org/abs/1804.03209">Speech Commands v0.02</a> (Google), <b>CC BY 4.0</b> (<a href="#audio">소리 데이터</a>)</li>
+        <li><b>심전도 박동:</b> <a href="https://physionet.org/content/mitdb/1.0.0/">MIT-BIH Arrhythmia Database</a> (PhysioNet), <b>ODC-By 1.0</b>, 진단용 아님</li>
+      </ul>
+      <ul>
+        <li><b>저장:</b> 연 것만으로는 <span class="ui">내 프로젝트</span>에 쌓이지 않습니다. 블록을 바꾸거나 다시 학습하면 그때 그 이름으로 내 프로젝트에 저장됩니다.</li>
+        <li><b>둘러보기:</b> 왼쪽 단계 줄로 ③ 모델(어떤 블록으로 만들었나)과 ④ 학습(학습 곡선, 혼동 행렬)을 볼 수 있습니다.</li>
+        <li><b>이 데이터로 직접 만들기:</b> ⑤ 아래의 <span class="ui">이 데이터로 직접 만들기</span>를 누르면 같은 예시 데이터, 같은 블록과 학습 설정으로 새 프로젝트를 만들고 <span class="ui">③ 모델</span>을 엽니다. 가중치는 처음부터 다시 배우므로 ④에서 <span class="ui">학습 시작</span>을 누르세요. 블록을 바꿔 보고 학습한 모델과 성적을 비교해 보면 좋습니다. 폰에서는 짧게 해 볼 수 있도록 epoch를 5로 줄여 시작합니다 (④에서 늘릴 수 있음).</li>
+      </ul>
+
       <h3>① 과제: 무엇을 할지 고르기</h3>
       <figure><img src="docs/guide/task.webp" alt="과제 고르기 화면" width="800" height="500" loading="lazy"><figcaption>큰 틀 → 데이터 종류 → 대표 모델 순서로 고릅니다</figcaption></figure>
       <ul>
@@ -400,6 +425,7 @@
       <figure><img src="docs/guide/predict.webp" alt="추론 화면: 왼쪽 샘플 목록, 오른쪽 추론 과정" width="800" height="562" loading="lazy"><figcaption>왼쪽에서 샘플을 고르면 오른쪽에 그 샘플이 모델을 지나는 과정이 나옵니다</figcaption></figure>
       <ul>
         <li>예시 데이터면 <span class="ui">예시 새 데이터 10개로 추론</span>을 누릅니다. 학습에 쓰지 않은 데이터로 추론하고 정답과 비교합니다.</li>
+        <li id="draw"><b>그려서 추론:</b> 그림 분류 모델은 ⑤ 맨 위에 흰 그림판이 나옵니다. 마우스나 손가락으로 그리면, 손을 뗄 때마다 그때까지의 그림으로 다시 추론해 그림판 옆(폰은 바로 아래)에 1·2·3위와 확률을 보여 줍니다. 동그라미 하나에는 '시계'였다가 둘레에 빛줄기를 그으면 '해'로 바뀌는 것처럼, 그리는 도중 답이 바뀌는 것을 볼 수 있습니다. 아래 목록과 추론 과정의 <b>어디를 봤나</b>(입력 그림 위에 빨갛게 칠한 곳 = 예측을 크게 바꾸는 곳)도 함께 바뀝니다. <span class="ui">지우기</span>로 다시 그립니다. 그림은 모델 입력 크기(낙서 28×28 등)로 줄여 넣고, 브라우저 밖으로 보내지 않습니다. 내 그림 데이터로 학습한 모델에는 흰 바탕에 검은 선으로 넣으므로, 검은 바탕에 흰 선 같은 다른 모양으로 학습했다면 잘 맞지 않을 수 있습니다.</li>
         <li><b>소리:</b> <span class="ui">● 듣고 추론</span>을 누르고 마이크에 말하면 소리가 날 때마다 바로 추론합니다. 소리 파일을 하나 이상 고르거나 소리 폴더를 골라 추론할 수도 있습니다. 자세한 것은 <a href="#audio-mic">마이크로 바로 추론</a>.</li>
         <li>내 데이터는 학습 때와 같은 모양의 CSV나 폴더를 고릅니다. CSV는 학습에 쓴 파일과 열이 같으면 그대로 넣으면 됩니다. '안 씀'으로 둔 열도 그대로 두고, 정답 열은 있어도 없어도 됩니다. 머리줄이 있으면 열 이름으로 맞추므로 열 순서가 달라도 되고, 입력 열만 있는 CSV도 받습니다. 학습 때와 같은 방법으로 빈 칸을 채우고 글자 열을 바꾼 뒤 같은 정규화를 거쳐 추론합니다. 정답이 있으면 맞았는지 표시합니다.</li>
         <li><b>목록:</b> 분류·회귀는 왼쪽에 샘플마다 예측이 나옵니다. 분류의 막대는 확신도이고, 정답이 있으면 ✓·✗로 맞았는지 보입니다.</li>
@@ -712,6 +738,7 @@ c101.csv,  이상</code></pre>
         <li>학습하는 동안은 화면이 꺼지지 않습니다 (화면이 꺼지면 폰 브라우저가 학습을 멈추기 때문). 끝나거나 멈추면 원래대로 돌아갑니다. 다른 앱으로 가면 학습이 멈출 수 있으니 학습 중에는 브라우저를 앞에 두세요.</li>
         <li>폰은 PC보다 학습이 느립니다. 예시 데이터나 작은 데이터로 해 보고, 큰 데이터는 PC(또는 <a href="#install">설치형</a>)에서 하세요.</li>
         <li>그림 과제의 ⑤에는 <span class="ui">그림 고르고 추론</span>(사진첩에서 여러 장, 또는 zip)과 <span class="ui">사진 찍고 추론</span>(카메라로 한 장)이 있습니다.</li>
+        <li>그림 분류 모델의 ⑤ 그림판에는 손가락으로 그립니다. 그리는 동안 화면이 밀리지 않고, 1·2·3위가 그림판 바로 아래에 나와 손을 떼자마자 답을 봅니다 (<a href="#draw">그려서 추론</a>). 첫 화면의 <a href="#try">바로 써 보기</a> 줄은 옆으로 밀어 넘깁니다.</li>
       </ul>
 
       <h3>폴더 대신 zip</h3>

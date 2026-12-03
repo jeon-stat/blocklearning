@@ -14,6 +14,7 @@ const SAVE_DELAY = 1500;
 const GUIDE_URL = "https://blocklearning.co.kr/guide.html";   // 사용 설명서 (설치형은 웹 주소로)
 
 let cur = null, dirty = false, dataDirty = false, timer = null, saving = null, tab = "local", quietUntil = 0;
+let sample = null;                                     // 연 '바로 써 보기' 모델 {name, file, …} (바뀌면 내 프로젝트로 저장하고 비움)
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -109,14 +110,17 @@ function status(text, bad = false) {
 }
 function showCurrent() {
   const b = $("btn-projects");
-  const named = cur && st.step !== "home";                // 홈에서는 '열린 프로젝트'를 따로 보이지 않음
-  if (b) b.textContent = named ? cur.name : "내 프로젝트";
-  if (b) b.title = named ? `${cur.name} — ${store(cur.kind).label}에 저장 (누르면 첫 화면)` : "첫 화면: 프로젝트 목록";
+  const named = (cur || sample) && st.step !== "home";     // 홈에서는 '열린 프로젝트'를 따로 보이지 않음
+  if (b) b.textContent = named ? (cur || sample).name : "내 프로젝트";
+  if (b) b.title = named && cur ? `${cur.name} — ${store(cur.kind).label}에 저장 (누르면 첫 화면)` : named ? sample.name : "첫 화면: 프로젝트 목록";
+  const own = $("btn-own");                                // ⑤ [이 데이터로 직접 만들기]: 바로 써 보기 모델일 때만
+  if (own) own.hidden = !sample || !!cur;
 }
 
 // ------------------------------------------------------------ 자동 저장
 function onChange(kind) {
   if (kind === "model" && Date.now() < quietUntil) return;   // 연 직후 화면이 다시 검사하는 것은 바뀜이 아님
+  if (kind === "model" && sample && !cur && sig(st.graph) === sample.sig) return;   // 바로 써 보기: 블록이 그대로면 (검사가 늦게 끝나도) 바뀜이 아님
   dirty = true;
   if (kind === "data") dataDirty = true;
   clearTimeout(timer);
@@ -142,13 +146,14 @@ async function saveNow() {
           remember(); showCurrent();
         }
       }
-      const name = cur ? cur.name : await uniqueName(kind, autoName());
+      const name = cur ? cur.name : await uniqueName(kind, sample ? sample.name : autoName());   // 바로 써 보기 모델을 바꿈: 그 이름으로
       const rec = WEBB().recordBytes(name, { dataCopy: wantData });
       if (!rec) { status(""); return; }                // 아직 모델이 없음: 데이터 사본은 다음 저장 때 (표시를 지우지 않음)
       status("저장 중…");
       if (!cur) {                                      // 처음 저장할 수 있을 때 프로젝트를 만듦 (빈 프로젝트가 생기지 않게)
         const p = await store(kind).create(name);
         cur = { kind, id: p.id, name: p.name };
+        sample = null;
         remember(); showCurrent();
       }
       await store(cur.kind).save(cur.id, Object.assign(wantData ? rec : { project: rec.project }, { meta: metaText(), steps: stepsText() }));
@@ -180,6 +185,7 @@ async function openProject(kind, p) {
     }
     const r = await WEBB().openRecord(rec.project, rec.data);
     cur = { kind, id: p.id, name: p.name };
+    sample = null;
     remember(); showCurrent();
     quietUntil = Date.now() + 3000;
     applyOpened(r);                                           // app.js
@@ -192,6 +198,7 @@ async function openProject(kind, p) {
 async function startFresh(then) {                        // 새 프로젝트: 지금 작업이 있으면 저장하고 깨끗한 화면으로 (새로 고침)
   await saveNow();
   cur = null;
+  sample = null;
   if (WEBB().hasData()) {
     try { sessionStorage.setItem(START, then); } catch (e) { /* 없음 */ }
     forget();
@@ -205,8 +212,28 @@ async function startFresh(then) {                        // 새 프로젝트: �
   status("");
   afterStart(then);
 }
-async function afterStart() {
-  go("task");
+async function afterStart(then) {
+  const m = /^sample:(.*)$/.exec(then || "");
+  let o = null;
+  try { o = m && JSON.parse(m[1]); } catch (e) { o = null; }
+  if (!o) return go("task");
+  // [이 데이터로 직접 만들기]: 같은 과제·같은 예시 데이터에 그 모델과 같은 블록·학습 설정 (가중치는 새로), ③ 모델부터
+  for (let i = 0; i < 80 && !(st.catalog && st.catalog.length); i++) await new Promise((r) => setTimeout(r, 250));
+  const fam = st.catalog.find((f) => f.id === o.family), sub = fam && fam.subtasks.find((s) => s.id === o.subtask);
+  if (sub) await chooseTemplate(fam, sub, sub.templates.find((t) => t.id === o.template) || sub.templates[0]);
+  go("data");
+  if (!(await loadData(Object.assign(dataOptions(), { example: o.example })))) return;
+  if (o.graph) { if (st.ed) setGraph(o.graph); else { st.pendingGraph = o.graph; st.fitPending = true; } }
+  if (o.settings) applySettings(o.settings);
+  go("model");
+}
+function ownStart() {                                     // ⑤ [이 데이터로 직접 만들기]
+  if (!sample || !st.summary) return;
+  const sel = sample.selection || {}, settings = Object.assign({}, sample.settings);
+  settings.keep_best = !!settings.keep_best;                  // 없으면 끈 채 학습한 것 (화면 기본값을 따르지 않게)
+  if (settings.epochs && (phoneW() || matchMedia("(pointer: coarse)").matches)) settings.epochs = Math.min(settings.epochs, 5);   // 폰: 짧게
+  startFresh("sample:" + JSON.stringify({ example: st.summary.example || st.dataSrc, family: sel.family || (st.fam && st.fam.id),
+    subtask: sel.subtask || (st.sub && st.sub.id), template: sel.template, graph: sample.graph, settings }));
 }
 async function importFile() {
   const path = await WEBB().pickProject();
@@ -218,6 +245,7 @@ async function importFile() {
     const name = WEBB().openedName() || path.split("/").pop().replace(/\.(blocklearning|dlstudio)$/i, "");
     const p = await store(kind).create(name);
     cur = { kind, id: p.id, name: p.name };
+    sample = null;
     remember(); showCurrent();
     applyOpened(r);
     dirty = true; dataDirty = true;
@@ -262,6 +290,10 @@ function ensureHome() {
         <button class="lg" id="home-guide">사용 설명서 ↗</button>
       </div>
     </div>
+    <div class="home-samples">
+      <div class="sec-head"><h2>바로 써 보기</h2><span class="grow"></span><span id="home-samples-n" class="sec-n"></span></div>
+      <div id="home-samples" class="proj-cards"></div>
+    </div>
     <div class="home-projects">
       <div class="sec-head">
         <h2>내 프로젝트</h2>
@@ -281,6 +313,16 @@ function ensureHome() {
   $("home-guide").onclick = () => window.open(PC() ? GUIDE_URL : "guide.html", "_blank", "noopener");
   $("home-import").onclick = importFile;
   $("home-export").onclick = exportFile;
+  const pickSample = (e) => {                             // 바로 써 보기: 한 번 누르면 바로 엶
+    const card = e.target.closest("[data-file]");
+    if (!card || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    const item = (samples || []).find((x) => x.file === card.dataset.file);
+    if (item) openSample(item);
+  };
+  $("home-samples").onclick = pickSample;
+  $("home-samples").onkeydown = pickSample;
+  if ($("btn-own")) $("btn-own").onclick = ownStart;
   $("home-list").onclick = async (e) => {
     const card = e.target.closest("[data-id]");
     if (!card) return;
@@ -308,6 +350,42 @@ function ensureHome() {
       }
     } catch (err) { showError(err.message !== undefined ? err : { message: String(err) }); }
   };
+}
+// ------------------------------------------------------------ 홈 '바로 써 보기': 학습된 모델 (samples/index.json, 웹·설치형이 같은 파일)
+let samples = null, samplesLoading = null;
+function loadSamples() {
+  if (samples) return Promise.resolve(samples);
+  if (!samplesLoading) samplesLoading = fetch(WEBB().samples + "index.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : { samples: [] })).then((j) => (samples = j.samples || []))
+    .catch(() => { samplesLoading = null; return []; });
+  return samplesLoading;
+}
+const scoreText = (x) => (x.metric === "r2" ? x.score.toFixed(3) : `${(x.score * 100).toFixed(1)}%`);
+async function renderSamples() {
+  const list = await loadSamples(), el = $("home-samples");
+  if (!el) return;
+  $("home-samples-n").textContent = String(list.length);
+  el.innerHTML = list.map((x) => `<div class="proj-card" role="button" tabindex="0" data-file="${esc(x.file)}">
+    <div class="pc-top"><span class="pk">${esc(x.task)}</span><span class="badge">${esc(x.input)}</span></div>
+    <div class="pc-main"><span class="pn">${esc(x.name)}</span><span class="pv">${esc(scoreText(x))}</span></div></div>`).join("");
+}
+// 바로 써 보기 모델 열기: ⑤ 추론으로 바로. 연 것만으로는 내 프로젝트에 쌓지 않음 (블록·학습 등이 바뀌면 saveNow가 그 이름으로 새로 만듦)
+async function openSample(item) {
+  if (sample && sample.file === item.file && !cur && WEBB().hasData()) return go("predict");   // 이미 연 모델
+  await saveNow();
+  status("여는 중…");
+  try {
+    const r = await WEBB().openSample(item);
+    cur = null;
+    sample = Object.assign({}, item, { sig: sig(r.graph), graph: r.graph, settings: r.train_settings, selection: r.selection });
+    quietUntil = Date.now() + 3000;
+    applyOpened(r);                                           // app.js
+    dirty = false; dataDirty = false;
+    status("");
+    go("predict");
+    const ex = $("btn-predict-example");                      // 입력이 '예시'인 모델: 열자마자 예시 새 데이터로 추론 (빈 ⑤ 대신 결과부터)
+    if (item.input === "예시" && ex && !ex.closest("[hidden]")) ex.click();
+  } catch (e) { status("열지 못함", true); showError(e.message !== undefined ? e : { message: String(e) }); }
 }
 // 사용 영상 창: 누를 때만 받아 재생, 닫으면 멈춤
 function openVideo() {
@@ -337,20 +415,26 @@ function welcome() {
   d.className = "dialog";
   d.innerHTML = `<div class="dialog-box welcome-box" role="dialog" aria-label="환영합니다">
     <div class="dialog-head"><b>반갑습니다!</b><button class="x" aria-label="닫기">×</button></div>
-    <p>BlockLearning은 코딩 없이 블록을 이어 딥러닝 모델을 만들고 학습해 볼 수 있는 곳이에요. 처음이시라면 사용 설명서와 함께 시작해 보세요.</p>
-    <div class="welcome-cta"><button class="primary" id="welcome-guide">사용 설명서 보기 ↗</button><button id="welcome-close">둘러보기</button></div></div>`;
+    <p>BlockLearning은 코딩 없이 블록을 이어 딥러닝 모델을 만들고 학습해 볼 수 있는 곳이에요. 처음이시라면 학습된 모델을 바로 써 보거나 사용 설명서와 함께 시작해 보세요.</p>
+    <div class="welcome-cta"><button class="primary" id="welcome-try">바로 써 보기</button><button id="welcome-guide">사용 설명서 보기 ↗</button><button id="welcome-close">둘러보기</button></div></div>`;
   document.body.appendChild(d);
   const close = () => { d.remove(); document.removeEventListener("keydown", onKey); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   d.querySelector(".x").onclick = close;
   $("welcome-close").onclick = close;
   $("welcome-guide").onclick = () => { $("home-guide").click(); close(); };
+  $("welcome-try").onclick = async () => {                 // 바로 써 보기 목록의 첫 모델
+    close();
+    const list = await loadSamples();
+    if (list.length) openSample(list[0]);
+  };
   d.onclick = (e) => { if (e.target === d) close(); };
   document.addEventListener("keydown", onKey);
-  $("welcome-guide").focus();
+  $("welcome-try").focus();
 }
 async function render() {
   ensureHome();
+  renderSamples();
   document.querySelectorAll("#step-home .tab").forEach((b) => b.classList.toggle("active", b.dataset.kind === tab));
   $("home-export").hidden = !canExport();
   const where = $("home-where"), list = $("home-list"), last = recall();

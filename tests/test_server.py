@@ -128,6 +128,23 @@ def test_my_projects_autosave_list_open(server, tmp_path):
     _call(server, "/api/projects/remove", {"id": p["id"]})
     assert not (tmp_path / "projects" / f"{p['id']}.blocklearning").exists()
     assert [i["id"] for i in _call(server, "/api/projects/list", {})[1]["items"]] == [q["id"]]
+
+
+def test_samples_list_and_open_without_saving(server, tmp_path):
+    """홈 '바로 써 보기' (설치형): /samples/index.json 목록, 카드 → 학습된 모델이 열리고 ⑤ 추론. 내 프로젝트에는 넣지 않음."""
+    code, idx = _call(server, "/samples/index.json")
+    assert code == 200 and idx["samples"][0]["file"] == "doodles.blocklearning"
+    _call(server, "/api/projects/create", {"name": "앞의 것"})
+    code, o = _call(server, "/api/projects/sample", {"file": "doodles.blocklearning"})
+    assert code == 200 and o["trained"] is True and "draw" in o["predict_kinds"] and len(o["runs"]) == 1
+    lst = _call(server, "/api/projects/list", {})[1]
+    assert lst["current"] is None and [i["name"] for i in lst["items"]] == ["앞의 것"]
+    code, p = _call(server, "/api/predict", {"example_new": True})
+    assert code == 200 and len(p["rows"]) == 10
+    for bad in ("../index.json", "x.blocklearning", ""):
+        assert _call(server, "/api/projects/sample", {"file": bad})[0] == 400
+    for path in ("/samples/../server.py", "/samples/nope.json"):
+        assert _call(server, path)[0] == 404
     for bad in ("../x", "p", "pABC123", 5):                       # 폴더 밖 파일·이상한 번호는 거절
         assert _call(server, "/api/projects/open", {"id": bad})[0] == 400
     assert _call(server, "/api/projects/nope", {})[0] == 400

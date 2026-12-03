@@ -287,6 +287,7 @@
       <div id="gen-judge" class="cards" hidden></div>
     </div>
     <div id="predict-inputs">
+      <div class="row draw-row" data-kind="draw"><canvas id="draw-pad" class="draw-pad" aria-label="그림판"></canvas><div class="draw-side"><div id="draw-top" class="pbars draw-top" aria-live="polite"></div><button id="btn-draw-clear">지우기</button></div></div>
       <div class="row" data-kind="example"><button id="btn-predict-example" class="primary">예시 새 데이터 10개로 추론</button></div>
       <div class="row" data-kind="csv"><input id="predict-path" class="path" placeholder="C:\data\new.csv"><button id="btn-predict-csv" class="primary">CSV로 추론</button></div>
       <div class="row" data-kind="folder"><input id="predict-folder" class="path" placeholder="C:\data\새 그림 폴더"><button id="btn-predict-folder" class="primary">그림 폴더로 추론</button><button id="btn-predict-photo" class="primary" hidden>사진 찍고 추론</button></div>
@@ -310,7 +311,7 @@
       <div class="table-wrap" id="predict-table-wrap"><table class="tab predict-table" id="predict-table"></table></div>
       <div id="infer-panel" class="box infer-detail" hidden></div>
     </div>
-    <div class="next"><button class="primary go back" data-go="train">← 이전: 학습</button></div>
+    <div class="next"><button class="primary go back" data-go="train">← 이전: 학습</button><button id="btn-own" hidden>이 데이터로 직접 만들기</button></div>
   </section>
 
 </main>
@@ -330,6 +331,7 @@
 
 <script src="/static/graph.js"></script>
 <script src="/static/audio.js"></script>
+<script src="/static/draw.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/pc.js"></script>
 <script src="/static/projects.js"></script>

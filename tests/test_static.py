@@ -135,11 +135,14 @@ def test_label_use_opens_studio_like_web():
 
 
 def test_welcome_once_with_guide_button():
-    """탭을 새로 열 때마다 한 번 (새로 고침에는 안 뜸) 인사 창: 사용 설명서 바로가기. 다른 할 일(?label=, 새로 고친 뒤 할 일)이 있으면 띄우지 않음."""
+    """탭을 새로 열 때마다 한 번 (새로 고침에는 안 뜸) 인사 창: 주 단추 [바로 써 보기](첫 학습된 모델) · 사용 설명서 바로가기.
+    다른 할 일(?label=, 새로 고친 뒤 할 일)이 있으면 띄우지 않음."""
     projects = (STATIC / "projects.js").read_text(encoding="utf-8")
     w = projects[projects.index("function welcome()"):projects.index("async function render()")]
     assert 'sessionStorage.getItem(WELCOMED)' in w and 'sessionStorage.setItem(WELCOMED, "1")' in w and "localStorage" not in w
     assert 'id="welcome-guide"' in w and '$("home-guide").click()' in w and 'e.key === "Escape"' in w
+    assert '<button class="primary" id="welcome-try">바로 써 보기</button><button id="welcome-guide">' in w   # 주황은 바로 써 보기 하나
+    assert w.count('class="primary"') == 1 and "openSample(list[0])" in w and '$("welcome-try").focus()' in w
     init = projects[projects.index("async function init()"):]
     init = init[:init.index("\n}\n")]
     assert init.endswith("home();\n  welcome();")                                              # 웹: 첫 화면으로 갈 때만 (맨 끝)
@@ -441,3 +444,48 @@ def test_phone_layout_and_data_prep_touch():
     assert boot.count('"photo.js"') == 2                               # studio·데이터 준비 둘 다
     photo = (STATIC / "photo.js").read_text(encoding="utf-8")
     assert '"from-image"' in photo and "image/jpeg" in photo and 'capture' in photo
+
+
+def test_home_samples_row_and_draw_pad():
+    """홈 '바로 써 보기': [＋ 새 프로젝트] 줄과 '내 프로젝트' 사이, 프로젝트 카드 모양 (한 번 누르면 엶). 목록·파일은 samples/
+    (웹은 카드를 누를 때 받음, 설치형은 /samples/). ⑤ 그림판: draw.js (studio에만), 손가락으로 그려도 화면이 밀리지 않음."""
+    projects = (STATIC / "projects.js").read_text(encoding="utf-8")
+    home = projects[projects.index("function ensureHome()"):]
+    home = home[:home.index("\n}\n")]
+    assert home.index('id="home-samples"') < home.index("내 프로젝트") and "바로 써 보기" in home
+    assert "selectCard" not in projects[projects.index("function renderSamples()"):projects.index("function renderSamples()") + 1500]
+    assert 'samples + "index.json"' in projects and "WEBB().openSample(item)" in projects
+    assert "sig(st.graph) === sample.sig" in projects                       # 열기만 하면 내 프로젝트에 넣지 않음
+    opener = projects[projects.index("async function openSample(item)"):projects.index("function openVideo()")]
+    assert 'item.input === "예시"' in opener and "ex.click()" in opener      # 입력이 '예시'면 열자마자 예시 추론
+    own = projects[projects.index("function ownStart()"):projects.index("async function importFile()")]
+    assert "graph: sample.graph" in own and "Math.min(settings.epochs, 5)" in own    # 같은 블록·설정, 폰은 epoch 5까지
+    after = projects[projects.index("async function afterStart(then)"):projects.index("function ownStart()")]
+    assert "setGraph(o.graph)" in after and "applySettings(o.settings)" in after
+    for f in ("web.js", "pc.js"):
+        assert "openSample" in (STATIC / f).read_text(encoding="utf-8"), f
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"#home-samples \{[^}]*grid-template-columns: repeat\(4", css)          # PC 한 줄에 넷, 좁으면 둘씩 (3+1로 남지 않게)
+    assert re.search(r"max-width: 1100px\) \{ #home-samples \{ grid-template-columns: repeat\(2", css)
+    assert re.search(r"\.draw-pad \{[^}]*touch-action: none", css)
+    sam = css[css.index("= 홈 '바로 써 보기'"):]
+    sam = sam[:sam.index("/* ====")]
+    assert "#home-samples" in sam and ".draw-pad" in sam
+    assert "gradient" not in sam and "box-shadow" not in sam and "border-radius" not in sam and "translateY" not in sam
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<canvas id="draw-pad" class="draw-pad"' in index and '<button id="btn-draw-clear">지우기</button>' in index
+    assert '<button id="btn-own" hidden>이 데이터로 직접 만들기</button>' in index
+    assert index.index("/static/draw.js") < index.index("/static/app.js")
+    boot = (STATIC / "boot.js").read_text(encoding="utf-8")
+    assert '"audio.js", "draw.js", "app.js"' in boot and boot.count('"draw.js"') == 1   # 데이터 준비 페이지에는 필요 없음
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "DLDraw.pad(" in app and "runPredict({ images: [img] })" in app and "DLDraw.preset(st.summary.example)" in app
+    # 그림판 바로 옆(폰은 바로 아래)에 지금 1·2·3위: 아래 목록·추론 과정과 같은 막대 (설명 글 없이 결과만)
+    row = index[index.index('<canvas id="draw-pad"'):index.index('id="btn-draw-clear"')]
+    assert '<div id="draw-top" class="pbars draw-top"' in row
+    assert '$("draw-top").innerHTML = probRows(top)' in app
+    clear = app[app.index("function clearPredictView()"):]
+    assert '$("draw-top").innerHTML = ""' in clear[:clear.index("\n}\n")]                # 모델이 바뀌거나 지우면 함께 비움
+    assert "draw-top" in sam and re.search(r"\.draw-row \{[^}]*flex-direction: column", sam)   # 폰: 그림판 → 1·2·3위 → 지우기
+    new = [l for l in index.splitlines() if "draw" in l or "btn-own" in l] + [projects[projects.index("function renderSamples()"):][:1500]]
+    assert not any(" title=" in l for l in new)                              # 툴팁 없음

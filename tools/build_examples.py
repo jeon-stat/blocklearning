@@ -14,12 +14,16 @@
     optdigits/    UCI Optical Recognition of Handwritten Digits (optdigits-orig.* 풀어 둔 것)    CC BY 4.0
     pneumatic/    Pneumatic Pressure and Electrical Current Time Series in Manufacturing, Mendeley ypzswhhzh9 v3 (zip 그대로)  CC BY 4.0
     speech_commands/  Speech Commands v0.02 테스트 세트 (speech_commands_test_set_v0.02.tar.gz를 푼 것: yes/ no/ left/ right/ _silence_/ …)  CC BY 4.0
+    quickdraw/    Quick, Draw! Dataset (Google) 주제마다 <영어 이름>.npy (numpy_bitmap 앞 4,000장)          CC BY 4.0
+                  + <영어 이름>.ndjson (simplified 앞부분, 같은 차례) — 없으면 doodles가 HTTP Range로 앞부분만 받음
 출처·바꾼 내용은 이름마다 <이름>.SOURCE.txt로 함께 씀.
 """
 from __future__ import annotations
 
+import ast
 import csv
 import io
+import json
 import struct
 import sys
 import zipfile
@@ -501,7 +505,76 @@ speaker는 화자 번호 (파일 이름의 해시를 0부터 다시 매김).
 """, X=X[keep], y=Y[keep], speaker=S[keep], X_new=X[new], y_new=Y[new], speaker_new=S[new], classes=np.array(words), sr=np.int32(8000))
 
 
-BUILD = {"pneumatic": build_pneumatic, "speech_words": build_speech_words, "ecg": build_ecg, "bearing": build_bearing, "hydraulic": build_hydraulic,
+# ---------------------------------------------------------------- 낙서 20종 (Quick, Draw!)
+
+QUICKDRAW = "https://storage.googleapis.com/quickdraw_dataset/full/"
+DOODLES = [("apple", "사과"), ("banana", "바나나"), ("sun", "해"), ("car", "자동차"), ("airplane", "비행기"), ("umbrella", "우산"),
+           ("clock", "시계"), ("envelope", "편지 봉투"), ("ladder", "사다리"), ("rainbow", "무지개"), ("t-shirt", "티셔츠"),
+           ("crown", "왕관"), ("sailboat", "돛단배"), ("flower", "꽃"), ("light bulb", "전구"), ("pizza", "피자"),
+           ("butterfly", "나비"), ("fish", "물고기"), ("house", "집"), ("door", "문")]   # 차례 = 클래스 번호 (data.DOODLES)
+
+
+def _range_get(url: str, a: int, b: int) -> bytes:
+    import urllib.request
+    req = urllib.request.Request(url, headers={"Range": f"bytes={a}-{b}", "User-Agent": "python-urllib"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
+
+def fetch_quickdraw(folder: Path, cat: str, n_rows: int = 4000, nd_bytes: int = 4_000_000) -> None:
+    """주제 하나의 앞부분만 받기: numpy_bitmap 앞 n_rows장 (.npy) + simplified 앞 nd_bytes바이트 (.ndjson, 줄 단위로 자름)."""
+    import urllib.parse
+    folder.mkdir(parents=True, exist_ok=True)
+    q = urllib.parse.quote(cat)
+    f = folder / f"{cat}.npy"
+    if not f.exists():
+        url = QUICKDRAW + f"numpy_bitmap/{q}.npy"
+        head = _range_get(url, 0, 255)
+        assert head[:6] == b"\x93NUMPY", cat
+        hl = int.from_bytes(head[8:10], "little")
+        hdr = ast.literal_eval(head[10:10 + hl].decode("latin1"))
+        assert hdr["descr"] == "|u1" and hdr["shape"][1] == 784, hdr
+        n, off = min(n_rows, hdr["shape"][0]), 10 + hl
+        np.save(f, np.frombuffer(_range_get(url, off, off + n * 784 - 1), np.uint8).reshape(n, 784))
+    g = folder / f"{cat}.ndjson"
+    if not g.exists():
+        b = _range_get(QUICKDRAW + f"simplified/{q}.ndjson", 0, nd_bytes - 1)
+        g.write_bytes(b[: b.rfind(b"\n") + 1])
+
+
+def build_doodles(raw: Path, per: int = 1800):
+    """주제마다 파일 앞에서부터 게임이 알아본(recognized) 그림만 per장 → 28×28 uint8 (잉크 255 · 바탕 0), 밝기 16단계."""
+    folder = raw / "quickdraw"
+    X, y = [], []
+    for k, (c, _) in enumerate(DOODLES):
+        fetch_quickdraw(folder, c)
+        B = np.load(folder / f"{c}.npy")
+        with open(folder / f"{c}.ndjson", encoding="utf-8") as fh:
+            rec = [bool(json.loads(line)["recognized"]) for line in fh]
+        ok = [i for i in range(min(len(B), len(rec))) if rec[i]]
+        assert len(ok) >= per, (c, len(ok))
+        X.append(B[ok[:per]].reshape(-1, 28, 28))
+        y += [k] * per
+    X, y = np.concatenate(X).astype(np.uint8), np.asarray(y, np.int8)
+    step = 17                                            # 밝기 16단계 (0, 17, …, 255): 파일이 약 40% 작아지고 정확도는 같음
+    X = (np.rint(X / step) * step).astype(np.uint8)
+    order = np.random.default_rng(0).permutation(len(y))
+    names = ", ".join(f"{c} {ko}" for c, ko in DOODLES)
+    save("doodles", new_by="y", source=f"""
+낙서 {len(DOODLES)}종 (28×28 흑백) — Quick, Draw! Dataset (Google), CC BY 4.0
+Jongejan J, Rowley H, Kawashima T, Kim J, Fox-Gieg N. The Quick, Draw! - A.I. Experiment (2016). https://quickdraw.withgoogle.com/data
+https://github.com/googlecreativelab/quickdraw-dataset
+원본: {QUICKDRAW}numpy_bitmap/<주제>.npy (28×28, 잉크 255 · 바탕 0)
+   + {QUICKDRAW}simplified/<주제>.ndjson (같은 차례의 획, 'recognized' 값)
+받은 방법: 주제마다 파일 앞부분만 HTTP Range로 받음 (numpy_bitmap 앞 4,000장 + 같은 차례의 simplified 앞 줄들).
+고른 주제 (영어 → 클래스 번호 차례의 한국어 이름): {names}
+바꾼 내용: 주제마다 파일 앞에서부터 게임이 알아본(recognized = true) 그림만 {per:,}장씩 골라 numpy_bitmap 그림을 모음 (uint8, 잉크 255 · 바탕 0).
+밝기를 16단계(0, 17, 34, …, 255)로 반올림함 (파일 크기를 줄이려고; 원래 값과의 차이는 8 이하, 정확도 차이 없음).
+섞음 (numpy seed 0). 그림판 그림은 같은 규칙(획을 0–255로 맞춰 가운데 놓고, 둘레 16 + 선 굵기 16의 여백을 두어 28칸으로 줄임)으로 만듦.
+""", X=X[order], y=y[order])
+
+
+BUILD = {"doodles": build_doodles, "pneumatic": build_pneumatic, "speech_words": build_speech_words, "ecg": build_ecg, "bearing": build_bearing, "hydraulic": build_hydraulic,
          "concrete": build_concrete, "steel_energy": build_steel_energy, "digits": build_digits, "steelblast": build_steelblast,
          "steel_plates": build_steel_plates, "pcb": build_pcb, "pneumonia": build_pneumonia}
 

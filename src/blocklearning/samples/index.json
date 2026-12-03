@@ -1,0 +1,44 @@
+{
+ "samples": [
+  {
+   "id": "doodles",
+   "name": "낙서 맞히기",
+   "task": "이미지 분류",
+   "input": "그리기",
+   "metric": "accuracy",
+   "score": 0.9603,
+   "file": "doodles.blocklearning",
+   "bytes": 478416
+  },
+  {
+   "id": "digits",
+   "name": "손글씨 숫자",
+   "task": "이미지 분류",
+   "input": "그리기",
+   "metric": "accuracy",
+   "score": 0.9893,
+   "file": "digits.blocklearning",
+   "bytes": 672575
+  },
+  {
+   "id": "speech_words",
+   "name": "말소리 4단어",
+   "task": "소리 분류",
+   "input": "마이크",
+   "metric": "accuracy",
+   "score": 0.9302,
+   "file": "speech_words.blocklearning",
+   "bytes": 206243
+  },
+  {
+   "id": "ecg",
+   "name": "심전도 정상·이상",
+   "task": "시계열 분류",
+   "input": "예시",
+   "metric": "accuracy",
+   "score": 0.982,
+   "file": "ecg.blocklearning",
+   "bytes": 135577
+  }
+ ]
+}

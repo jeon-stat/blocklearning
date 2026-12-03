@@ -1,0 +1,11 @@
+낙서 20종 (28×28 흑백) — Quick, Draw! Dataset (Google), CC BY 4.0
+Jongejan J, Rowley H, Kawashima T, Kim J, Fox-Gieg N. The Quick, Draw! - A.I. Experiment (2016). https://quickdraw.withgoogle.com/data
+https://github.com/googlecreativelab/quickdraw-dataset
+원본: https://storage.googleapis.com/quickdraw_dataset/full/numpy_bitmap/<주제>.npy (28×28, 잉크 255 · 바탕 0)
+   + https://storage.googleapis.com/quickdraw_dataset/full/simplified/<주제>.ndjson (같은 차례의 획, 'recognized' 값)
+받은 방법: 주제마다 파일 앞부분만 HTTP Range로 받음 (numpy_bitmap 앞 4,000장 + 같은 차례의 simplified 앞 줄들).
+고른 주제 (영어 → 클래스 번호 차례의 한국어 이름): apple 사과, banana 바나나, sun 해, car 자동차, airplane 비행기, umbrella 우산, clock 시계, envelope 편지 봉투, ladder 사다리, rainbow 무지개, t-shirt 티셔츠, crown 왕관, sailboat 돛단배, flower 꽃, light bulb 전구, pizza 피자, butterfly 나비, fish 물고기, house 집, door 문
+바꾼 내용: 주제마다 파일 앞에서부터 게임이 알아본(recognized = true) 그림만 1,800장씩 골라 numpy_bitmap 그림을 모음 (uint8, 잉크 255 · 바탕 0).
+밝기를 16단계(0, 17, 34, …, 255)로 반올림함 (파일 크기를 줄이려고; 원래 값과의 차이는 8 이하, 정확도 차이 없음).
+섞음 (numpy seed 0). 그림판 그림은 같은 규칙(획을 0–255로 맞춰 가운데 놓고, 둘레 16 + 선 굵기 16의 여백을 두어 28칸으로 줄임)으로 만듦.
+예측 예시용: 샘플 10개는 학습·시험에서 빼 따로 둠 (<이름>_new). ⑤ 예측의 [예시 새 데이터].

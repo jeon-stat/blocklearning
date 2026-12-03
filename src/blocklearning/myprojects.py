@@ -15,7 +15,16 @@ from pathlib import Path
 from blocklearning.core import UserError
 
 PROJECTS_DIR = Path.home() / "BlockLearning" / "projects"
+SAMPLES_DIR = Path(__file__).parent / "samples"       # 홈 '바로 써 보기': 학습된 모델 (index.json + 프로젝트 파일, 웹과 같은 파일)
 ID_RE = re.compile(r"p[a-z0-9]{6,40}")
+
+
+def sample_files() -> set:
+    """'바로 써 보기' 목록(index.json)에 있는 프로젝트 파일 이름."""
+    try:
+        return {str(x["file"]) for x in json.loads((SAMPLES_DIR / "index.json").read_text(encoding="utf-8"))["samples"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
 
 
 class Library:
@@ -44,7 +53,7 @@ class Library:
 
     def call(self, op: str, b: dict) -> dict:
         fn = {"list": self.list, "create": self.create, "save": self.save, "open": self.open,
-              "rename": self.rename, "remove": self.remove, "close": self.close}.get(op)
+              "rename": self.rename, "remove": self.remove, "close": self.close, "sample": self.sample}.get(op)
         if fn is None:
             raise KeyError(op)
         return fn(b)
@@ -94,6 +103,15 @@ class Library:
         r = self.studio.api_project_open({"path": str(path)})
         self.studio.wrote(path)                       # 서버에서 실행할 때 [내려받기]로 받을 수 있게
         self.current = pid
+        return r
+
+    def sample(self, b: dict) -> dict:
+        """'바로 써 보기' 모델 열기: 패키지 안의 프로젝트 파일을 엶. 내 프로젝트에는 아직 넣지 않음 (바뀌면 화면이 새로 만듦)."""
+        name = str(b.get("file") or "")
+        if name not in sample_files():
+            raise UserError("없는 모델", "첫 화면 '바로 써 보기'에서 다시 고르세요")
+        r = self.studio.api_project_open({"path": str(SAMPLES_DIR / name)})
+        self.current = None
         return r
 
     def rename(self, b: dict) -> dict:

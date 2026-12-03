@@ -127,6 +127,8 @@ def read_new(d, b: dict) -> dict:
         else:
             names, X, pcm, labels = A.read_predict_folder(str(b["audio_folder"]), sec, d.classes)
         X = X.astype(np.float64)
+    elif b.get("images") is not None:                           # 그림 바이트 (base64): ⑤ [그려서 추론]의 그림판 (draw.js) 등
+        names, X, labels = _read_b64_images(d, b["images"])
     elif b.get("folder"):
         names, X, labels = _read_images(d, str(b["folder"]))
     elif b.get("series_folder"):
@@ -296,6 +298,48 @@ def _read_csv_values(d, numbered: list) -> tuple:
     return names, X, (labels if has_label else None)
 
 
+def _image_row(im, H: int, W: int, color: bool, Image) -> np.ndarray:
+    """그림 하나 → 학습 때와 같은 값 한 줄: 컬러 모델은 RGB (채널이 먼저), 흑백은 투명한 곳을 흰색으로 채운 흑백, 0–1."""
+    if color:
+        return _pixels01(im, H, Image, True)
+    if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+        rgba = im.convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
+    return np.asarray(im.convert("L").resize((W, H)), dtype=np.float64).reshape(-1) / 255.0
+
+
+MAX_B64_IMAGES = 50        # images로 한 번에 받는 그림 수
+MAX_B64_BYTES = 8_000_000  # 그림 하나의 바이트 상한
+
+
+def _read_b64_images(d, items) -> tuple:
+    """[{name, data: base64 그림 바이트 (png·jpg·pgm 등)}] → (이름, 원래 값, None). 그림 폴더와 같은 규칙 (_image_row)."""
+    import base64
+    import binascii
+    if not d.image:
+        raise _err("이 모델은 그림으로 학습하지 않았음", "학습 때와 같은 모양의 데이터로 추론하세요")
+    if not isinstance(items, list) or not items:
+        raise _err("추론할 그림이 없음", "그림을 그리거나 고르세요")
+    if len(items) > MAX_B64_IMAGES:
+        raise _err(f"그림이 {len(items)}개 (한 번에 {MAX_B64_IMAGES}개까지)", "나눠서 추론하세요")
+    from PIL import Image
+    H, W = d.image
+    color = getattr(d.length, "channels", 1) == 3
+    names, X = [], []
+    for i, it in enumerate(items):
+        name = str((it or {}).get("name") or f"그림 {i + 1}")[:200]
+        try:
+            raw = base64.b64decode(str((it or {}).get("data") or ""), validate=True)
+            if not raw or len(raw) > MAX_B64_BYTES:
+                raise ValueError(len(raw))
+            with Image.open(io.BytesIO(raw)) as im:
+                X.append(_image_row(im, H, W, color, Image))
+        except (binascii.Error, ValueError, OSError):
+            raise _err(f"그림을 읽을 수 없음: {name}", "다시 그리거나 png·jpg 그림을 고르세요") from None
+        names.append(name)
+    return names, np.asarray(X, dtype=np.float64), None
+
+
 def _read_images(d, folder: str) -> tuple:
     if not d.image:
         raise _err("이 모델은 그림으로 학습하지 않았음", "학습 때와 같은 모양의 CSV로 예측하세요")
@@ -313,15 +357,7 @@ def _read_images(d, folder: str) -> tuple:
     for name, f, sub in files:
         try:
             with Image.open(f) as im:
-                if color:                                  # 컬러로 학습한 모델: 학습 때와 같은 RGB (채널이 먼저)
-                    X.append(_pixels01(im, H, Image, True))
-                    names.append(name)
-                    labels.append(sub)
-                    continue
-                if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
-                    rgba = im.convert("RGBA")
-                    im = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
-                X.append(np.asarray(im.convert("L").resize((W, H)), dtype=np.float64).reshape(-1) / 255.0)
+                X.append(_image_row(im, H, W, color, Image))
                 names.append(name)
                 labels.append(sub)
         except Exception:
@@ -516,8 +552,8 @@ def new_data_kinds(d) -> list:
         return ex + ["mic", "audio"]
     if d.source.get("series_folder"):
         return ex + ["series", "csv"]
-    if d.image:
-        return ex + ["folder", "csv"]
+    if d.image:                                             # 그림 분류: 그림판에 그려서 (draw)
+        return ex + (["draw"] if d.task == "classification" else []) + ["folder", "csv"]
     return ex + (["csv", "rows"] if _n_inputs(d) <= 40 else ["csv"])
 
 

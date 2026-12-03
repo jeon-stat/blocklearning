@@ -49,6 +49,8 @@ window.DLS_PC = {
   recordBytes: () => (st.summary && st.graph ? { project: true } : null),   // 저장은 서버가 파일로 (데이터는 경로로)
   openRecord: async (project) => project,                                    // local.load가 이미 열었음
   openedName: () => "",
+  samples: "/samples/",                                                      // 홈 '바로 써 보기' (패키지 안 samples/)
+  openSample: (item) => api("/api/projects/sample", { file: item.file }),   // 서버가 엶 (내 프로젝트에는 아직 넣지 않음)
   pickProject: () => pickUpload({ accept: ".blocklearning,.dlstudio" }, document.getElementById("home-import")),
   api: (path, body) => api(path, body),
   reset: () => api("/api/projects/close", {}),
