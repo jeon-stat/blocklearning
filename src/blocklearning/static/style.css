@@ -1228,6 +1228,7 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   .flow-svg .edge-hit { stroke-width: 24; vector-effect: non-scaling-stroke; }
   .flow-svg .port-hit { fill: transparent; stroke: none; }
   .ctx-menu button { min-height: 44px; }
+  details.keys { display: none; }                           /* 마우스·키보드 조작 방법 (손가락 조작은 설명서 '폰에서 쓰기') */
 }
 @media (any-pointer: coarse), (max-width: 640px) {         /* 놓기·잇기 상태 (손가락으로만 들어감) */
   .canvas.placing .flow-svg .edge { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
@@ -1307,8 +1308,11 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   body.app button, body.lab button, body.app summary, body.lab summary { min-width: 44px; }
   input, select, textarea { font-size: 16px; }
   label.check { min-height: 44px; display: inline-flex; align-items: center; }
-  label.check input { width: 20px; height: 20px; }
+  label.check input, body.app input[type=checkbox], body.lab input[type=checkbox] { width: 20px; height: 20px; }
   select { max-width: 100%; }
+  .next { flex-wrap: wrap; }                                 /* 아래 줄: 가운데 단추(내려받기 등)는 한 줄 다 쓰고 위로, ← 이전·다음 → 은 그 아래 */
+  .next > button:not(.go) { order: -1; flex: 1 1 100%; }
+  .next > button.go { white-space: nowrap; }
   button.x, button.x-small, .dialog-head .x { min-width: 44px; min-height: 44px; }
   /* 대화창: 화면 전체 */
   .dialog { padding: 0; align-items: stretch; }
@@ -1381,7 +1385,8 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   .lab-dhead { flex-wrap: nowrap; }
   .lab-cut-head { flex-wrap: wrap; }
   .shape-tools .tool, .shape-item { min-height: 44px; }
-  .shape-item .x { min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+  .shape-item .x { min-width: 44px; min-height: 44px; margin: -3px -8px -3px 0; display: inline-flex; align-items: center; justify-content: center; }
+  .lab-right:has(> #lab-detail > p.muted:only-child) { display: none; }   /* 아직 고른 샘플이 없으면 빈 크게 보기 칸은 숨김 (카드는 아래) */
   /* 클래스 칩: 화면 아래에 붙음 (그림 보고 아래 칩 누르기 → 다음 샘플) */
   body.lab #lab-work:not([hidden]) #lab-classes:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; flex-wrap: nowrap; overflow-x: auto;
     background: var(--card); border-top: 1px solid var(--ink); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); scrollbar-width: none; }
