@@ -227,3 +227,81 @@ def test_record_open_ignores_paths_outside(tmp_path, data_dir):
     r = json.loads(web.record_open(web.WebStudio(), str(pp), str(tmp_path / "evil.zip")))
     assert r["status"] == 200
     assert not (tmp_path / "escape.txt").exists() and not (tmp_path.parent / "escape.txt").exists()
+
+
+# ---------------------------------------------------------------- 폴더 대신 zip (폰): web.unzip_folder
+def _png(v: int) -> bytes:
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("L", (12, 12), color=v).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def make_zip(entries: dict, cp949: bool = False) -> bytes:
+    """{zip 안 이름: 바이트} → zip 바이트. cp949면 윈도우 한국어 zip처럼 이름을 cp949로, UTF-8 표시 없이."""
+    buf, marks = io.BytesIO(), {}
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for i, (name, data) in enumerate(entries.items()):
+            if cp949 and not name.isascii():
+                raw = name.encode("cp949")
+                ph = (f"Z{i:03d}Z" + "x" * len(raw))[:len(raw)]          # 같은 길이, 서로 겹치지 않는 자리 표시
+                assert len(raw) >= 5
+                marks[ph.encode()] = raw
+                name = ph
+            z.writestr(name, data)
+    out = buf.getvalue()
+    for ph, raw in marks.items():
+        assert out.count(ph) == 2
+        out = out.replace(ph, raw)
+    return out
+
+
+def _class_zip(prefix="", classes=("고양이", "개"), n=5) -> dict:
+    return {f"{prefix}{c}/{i}.png": _png(40 + 150 * k + i) for k, c in enumerate(classes) for i in range(n)}
+
+
+def _unzip(tmp_path, data: bytes, only="", listing=False):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    zp = tmp_path / "in.zip"
+    zp.write_bytes(data)
+    dest = str(tmp_path / "u1" / "동물")
+    return json.loads(web.unzip_folder(str(zp), dest, only, listing)), dest
+
+
+@pytest.mark.parametrize("shape", ["classes", "nested", "split", "cp949"])
+def test_unzip_folder_reads_like_a_folder(tmp_path, shape):
+    pytest.importorskip("PIL")
+    entries = {"classes": _class_zip(), "nested": _class_zip("동물/"), "cp949": _class_zip(),
+               "split": dict(_class_zip("train/"), **_class_zip("test/", n=2))}[shape]
+    junk = {"__MACOSX/고양이/._0.png": b"x", "고양이/.DS_Store": b"x", "Thumbs.db": b"x"}
+    data = make_zip(dict(entries, **junk), cp949=shape == "cp949")
+    if shape == "cp949":                                                       # 이름이 UTF-8 표시 없이 cp949 바이트
+        infos = zipfile.ZipFile(io.BytesIO(data)).infolist()
+        assert not any(i.flag_bits & 0x800 for i in infos) and "고양이/0.png" not in [i.filename for i in infos]
+    r, dest = _unzip(tmp_path, data, listing=True)
+    assert r["status"] == 200, r
+    assert r["body"]["path"] == dest and r["body"]["n"] == len(entries) and not (tmp_path / "in.zip").exists()
+    assert sorted(r["body"]["files"]) == sorted(entries)                          # 한글 이름 그대로, 군더더기 파일 없음
+    s = web.WebStudio()
+    code, body = s.call("POST", "/api/data/load", {"folder": dest, "size": 28})
+    assert code == 200, body
+    assert body["summary"]["classes"] == ["개", "고양이"]
+    assert body["summary"]["n_train"] + body["summary"]["n_test"] == len(entries)
+
+
+def test_unzip_folder_guards(tmp_path, monkeypatch):
+    evil = make_zip({"../밖.txt": b"x", "/abs.txt": b"x", "C:/drive.txt": b"x", "a/../../밖2.txt": b"x", "ok/a.wav": b"RIFF", "ok/b.mp3": b"ID3"})
+    r, dest = _unzip(tmp_path, evil, only=r"\.wav$", listing=True)
+    assert r["status"] == 200 and r["body"]["files"] == ["ok/a.wav"] and r["body"]["n"] == 2   # 소리: wav만 내용, 나머지는 셈만
+    assert (tmp_path / "u1" / "동물" / "ok" / "b.mp3").read_bytes() == b""
+    assert not list(tmp_path.rglob("밖*")) and not list(tmp_path.rglob("abs.txt")) and not list(tmp_path.rglob("drive.txt"))
+    monkeypatch.setattr(web, "ZIP_MAX_FILES", 3)                                   # 한도: 아무것도 쓰지 않고 오류
+    r, dest = _unzip(tmp_path / "b", make_zip({f"c/{i}.txt": b"x" for i in range(4)}))
+    assert r["status"] == 400 and r["body"]["error"]["message"].startswith("zip이 너무 큼") and not (tmp_path / "b" / "u1").exists()
+    monkeypatch.setattr(web, "ZIP_MAX_FILES", 20_000)
+    monkeypatch.setattr(web, "ZIP_MAX_BYTES", 10)
+    r, _ = _unzip(tmp_path / "c", make_zip({"c/big.txt": b"x" * 11}))
+    assert r["status"] == 400 and "폴더를 나눠" in r["body"]["error"]["hint"]
+    (tmp_path / "d").mkdir()
+    r, _ = _unzip(tmp_path / "d", b"not a zip")
+    assert r["status"] == 400 and r["body"]["error"]["message"] == "zip 파일을 열 수 없음"

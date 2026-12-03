@@ -96,6 +96,7 @@ class ImageSource:
 
     def __init__(self, src: dict):
         self.path = str(src["path"])
+        self.photos = bool(src.get("photos"))         # 사진 작업: 빈 폴더로 시작해 화면이 찍은 사진을 넣음 (labeling.add_images)
         self.stat_names = IMAGE_STATS
 
     def guard_root(self) -> str:
@@ -109,23 +110,30 @@ class ImageSource:
         except ImportError:
             raise _err("그림을 읽으려면 Pillow가 필요함", "명령창에서 pip install pillow 를 실행한 뒤 다시 여세요")
 
-    def scan(self) -> tuple:
+    def read(self, name: str, f) -> dict:
+        """그림 하나 → 샘플 (요약값·썸네일). 못 읽으면 error만."""
         Image = self._pil()
+        try:
+            with Image.open(f) as im:
+                w, h = im.size
+                g = _gray01(im, 64, Image)
+                t = _gray01(im, IMG_THUMB, Image)
+            return _sample(f, {"mean": float(g.mean()), "std": float(g.std()), "min": float(g.min()),
+                               "max": float(g.max()), "width": int(w), "height": int(h)},
+                           [round(float(x), 3) for x in t.reshape(-1)], width=int(w), height=int(h))
+        except Exception:
+            return _sample(f, error=f"그림을 읽을 수 없음: {name}")
+
+    def scan(self) -> tuple:
+        self._pil()
+        if self.photos:                               # 사진 작업: 비어 있어도 됨, 하위 폴더는 이름일 뿐 (정답은 작업 파일에)
+            if not Path(self.path).is_dir():
+                raise _err(f"사진 폴더를 찾을 수 없음: {self.path}", "작업 파일 옆의 '<작업 이름>_사진' 폴더를 작업 파일과 함께 두세요")
+            return {n: self.read(n, f) for n, f, _ in image_files(self.path)}, {}
         files = image_files(self.path)
         if not files:
             raise _err(f"그림이 없음: {self.path}", "png·jpg·bmp·gif·tif·webp가 든 폴더를 고르세요")
-        samples = {}
-        for n, f, _ in files:
-            try:
-                with Image.open(f) as im:
-                    w, h = im.size
-                    g = _gray01(im, 64, Image)
-                    t = _gray01(im, IMG_THUMB, Image)
-                samples[n] = _sample(f, {"mean": float(g.mean()), "std": float(g.std()), "min": float(g.min()),
-                                         "max": float(g.max()), "width": int(w), "height": int(h)},
-                                     [round(float(x), 3) for x in t.reshape(-1)], width=int(w), height=int(h))
-            except Exception:
-                samples[n] = _sample(f, error=f"그림을 읽을 수 없음: {n}")
+        samples = {n: self.read(n, f) for n, f, _ in files}
         _, groups, _, _ = class_folders(self.path, lambda f: f.suffix.lower() in IMAGE_EXTS)   # 처음 정답: 클래스 폴더 (train·test 나눔은 합침)
         cls = {f: c for c, fs in groups.items() for f in fs}
         return samples, ({n: cls[f] for n, f, _ in files if f in cls} if len(groups) >= 2 else {})

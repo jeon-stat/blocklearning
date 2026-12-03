@@ -164,6 +164,7 @@ function startTrain(body) {
   const job = { id: "w" + (++W.n), kind: "train", state: "running", progress: [], result: null, error: null, cancelled: false };
   W.jobs[job.id] = job;
   W.running = job;
+  keepAwake(true);
   const onEpoch = (p) => { job.progress.push(p); job.progress.splice(0, Math.max(0, job.progress.length - 100)); return job.cancelled; };
   const dist = plan.steps.find((st) => st.type === "output" && st.cfg.head === "distance");     // 이상 탐지 '정상과의 거리'
   (dist ? E().ensurePretrained(plan, PRETRAINED).then(() => E().fitDistance(plan, data, fitDistance(dist), onEpoch))
@@ -184,7 +185,7 @@ function startTrain(body) {
   }).catch((e) => {
     job.state = job.cancelled ? "cancelled" : "failed";
     job.error = `${e.name || "Error"}: ${e.message || e}`;
-  }).finally(() => { if (W.running === job) W.running = null; });
+  }).finally(() => { if (W.running === job) { W.running = null; keepAwake(false); } });
   return { id: job.id };
 }
 function fitDistance(head) {                           // 정상 특징 → 정상과의 거리 값 (Python anomaly.fit_distance)
@@ -399,7 +400,7 @@ function labelCall(op, body) {
     for (const [name, p] of r.files) download(name, W.py.FS.readFile(p));
     return r;
   } else r = pyCall("POST", "/api/label/" + op, body);
-  if (op === "add_audio" || op === "move_clip") changed("label-data");        // 소리 토막을 더함: 데이터 사본도 바뀜
+  if (op === "add_audio" || op === "move_clip" || op === "add_images") changed("label-data");   // 소리 토막·사진을 더함: 데이터 사본도 바뀜
   else if (!LABEL_READ.has(op)) changed("label");
   return r;
 }
@@ -430,8 +431,12 @@ async function deepSuggest(body) {                      // 딥러닝 제안: 정
   const Xp = f32("X_pred");
   p.destroy();
   const epochs = 40;
-  const { net, result } = await trainOffMain(prep.plan, d, { epochs, lr: 0.003, batch_size: 32, seed: 0 },
-    (pr) => { if (body.onProgress) body.onProgress(`${prep.model} 학습 중… ${pr.epoch}/${epochs}`); return false; });
+  keepAwake(true);
+  let net, result;
+  try {
+    ({ net, result } = await trainOffMain(prep.plan, d, { epochs, lr: 0.003, batch_size: 32, seed: 0 },
+      (pr) => { if (body.onProgress) body.onProgress(`${prep.model} 학습 중… ${pr.epoch}/${epochs}`); return false; }));
+  } finally { if (!W.running) keepAwake(false); }
   let probs;
   const x = E().toInput(Xp, meta.n_pred, net.kind, d.length, d.image, d.channels);
   try {
@@ -568,42 +573,133 @@ async function api(path, body) {
 }
 
 // ------------------------------------------------------------ 파일 고르기 (Pyodide 파일 시스템 /data에 씀)
-function pick(opts) {
+// 폰·태블릿(손가락)은 폴더를 고를 수 없어 폴더 대신 zip 하나를 받아 Python zipfile로 풂 (풀면 그 폴더와 같은 모양). PC는 폴더 그대로.
+const noDir = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+const ZIP_ACCEPT = ".zip,application/zip,application/x-zip-compressed";
+const ZIP_MAX_BYTES = 1e9;                                // web.py ZIP_MAX_BYTES와 같음
+const isZip = (f) => /\.zip$/i.test(f.name);
+const MIME = { wav: "audio/wav", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg",
+  flac: "audio/flac", webm: "audio/webm", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", bmp: "image/bmp", gif: "image/gif", webp: "image/webp", csv: "text/csv" };
+function pick(opts) {                                     // opts.dir: 폴더 (폰이면 zip, opts.zipAccept·opts.files로 그림·CSV 여러 개도)
   return new Promise((resolve) => {
     const inp = document.createElement("input");
     inp.type = "file";
-    if (opts.accept) inp.accept = opts.accept;
-    if (opts.dir) { inp.webkitdirectory = true; inp.multiple = true; }
+    if (opts.dir && noDir()) { inp.accept = opts.zipAccept || ZIP_ACCEPT; inp.multiple = !!opts.files; }
+    else {
+      if (opts.accept) inp.accept = opts.accept;
+      if (opts.dir) { inp.webkitdirectory = true; inp.multiple = true; }
+    }
     inp.onchange = () => resolve(Array.from(inp.files || []));
     inp.click();
   });
 }
-async function writeFiles(files, opts = {}) {           // → Pyodide 안의 경로 (폴더면 폴더 경로). opts.only: 이 파일만 내용을 씀 (나머지는 빈 파일 — 수만 셈)
+function tooBig() {
+  return { message: `zip이 너무 큼 (파일 20,000개, 푼 크기 ${ZIP_MAX_BYTES / 1e9} GB까지)`, hint: "폴더를 나눠 zip 여러 개로" };
+}
+async function unzipInto(root, f, only, listing) {      // zip → `${root}/<zip 이름>` 폴더 (web.unzip_folder) → {path, n, files?}
+  if (f.size > ZIP_MAX_BYTES) throw tooBig();
+  const stem = f.name.replace(/\.zip$/i, "").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim() || "zip";
+  const tmp = `${root}/__in.zip`;
+  W.py.FS.mkdirTree(root);
+  W.py.FS.writeFile(tmp, new Uint8Array(await f.arrayBuffer()));
+  try { return wrapped(W.mod.unzip_folder(tmp, `${root}/${stem}`, only ? only.source : "", !!listing)); }
+  finally { try { W.py.FS.unlink(tmp); } catch (e) { /* 다 풀면 Python이 지움 */ } }
+}
+// 고른 파일 → Pyodide 안 → {path: 경로 (폴더면 폴더), shown: 칸에 보일 이름}
+// opts.only: 이 파일만 내용을 씀 (나머지는 빈 파일 — 수만 셈), opts.unzip: zip 하나면 풀어 폴더로, opts.asFolder: 여러 파일을 한 폴더에
+async function writePicked(files, opts = {}) {
   await ready;
   const root = `/data/u${++W.n}`;
+  if (opts.unzip && files.length === 1 && !files[0].webkitRelativePath && isZip(files[0])) {
+    if (opts.onZip) opts.onZip();
+    const r = await unzipInto(root, files[0], opts.only);
+    return { path: r.path, shown: `${files[0].name} (파일 ${r.n}개)` };
+  }
+  const flat = !!opts.asFolder && !files[0].webkitRelativePath;   // ⑤ 그림·CSV를 여러 개 고름 → '고른 파일' 폴더 하나
+  const base = flat ? `${root}/고른 파일` : root, used = new Set();
   let top = null, i = 0;
   for (const f of files) {
-    const rel = f.webkitRelativePath || f.name;
-    const p = `${root}/${rel}`;
+    let rel = f.webkitRelativePath || f.name;
+    if (flat) {                                           // 같은 이름(폰 카메라의 image.jpg 등)은 뒤에 번호
+      const m = rel.match(/^(.*?)(\.[^.]*)?$/);
+      for (let k = 2; used.has(rel.toLowerCase()); k++) rel = `${m[1]}_${k}${m[2] || ""}`;
+      used.add(rel.toLowerCase());
+    }
+    const p = `${base}/${rel}`;
     if (opts.onStep) opts.onStep(++i, files.length);
     W.py.FS.mkdirTree(p.slice(0, p.lastIndexOf("/")));
     W.py.FS.writeFile(p, !opts.only || opts.only.test(f.name) ? new Uint8Array(await f.arrayBuffer()) : new Uint8Array(0));
     if (f.webkitRelativePath) top = rel.split("/")[0];
   }
-  return top ? `${root}/${top}` : `${root}/${files[0].name}`;
+  if (flat) return { path: base, shown: `고른 파일 (파일 ${files.length}개)` };
+  return top ? { path: `${root}/${top}`, shown: `${top} (파일 ${files.length}개)` } : { path: `${root}/${files[0].name}`, shown: files[0].name };
+}
+async function writeFiles(files, opts = {}) {           // → Pyodide 안의 경로 (폴더면 폴더 경로)
+  return (await writePicked(files, opts)).path;
+}
+function showErr(e) {                                   // 고르기 중 오류 → 그 페이지의 오류 알림
+  const m = e && e.message !== undefined && !(e instanceof Error) ? e : pyError(e);
+  if (window.DLLabel && window.DLLabel.showError) window.DLLabel.showError(m);
+  else if (typeof window.showMessage === "function") window.showMessage(m.message, m.hint || "", m.detail || "");
+  else console.error(m);
 }
 async function pickInto(inputId, opts, btn) {
   const files = await pick(opts);
   if (!files.length) return false;
+  return putInto(inputId, files, opts, btn);
+}
+// 파일(고른 것, 또는 화면이 만든 File — 예: 줄인 사진) → 경로 칸 (app.js의 pathVal이 읽는 dataset.path). opts는 pick과 같음
+async function putInto(inputId, files, opts = {}, btn) {
   const label = btn ? btn.textContent : "";
-  let p;
-  try { p = await writeFiles(files, { only: opts.only, onStep: (i, n) => { if (btn && n > 1) btn.textContent = `읽는 중 ${i}/${n}`; } }); }
+  let r;
+  try {
+    r = await writePicked(files, { only: opts.only, unzip: !!opts.dir, asFolder: !!opts.asFolder,
+      onZip: () => { if (btn) btn.textContent = "읽는 중"; },
+      onStep: (i, n) => { if (btn && n > 1) btn.textContent = `읽는 중 ${i}/${n}`; } });
+  } catch (e) { showErr(e); return false; }
   finally { if (btn) btn.textContent = label; }
   const el = document.getElementById(inputId);
-  el.dataset.path = p;                                  // app.js의 pathVal이 읽는 실제 위치
-  el.value = opts.dir ? files[0].webkitRelativePath.split("/")[0] + ` (파일 ${files.length}개)` : files[0].name;
+  el.dataset.path = r.path;
+  el.value = r.shown;
   return true;
 }
+// 데이터 준비의 소리(브라우저가 디코딩): zip → [{file, rel}] (rel = 폴더를 고른 것과 같은 'zip 이름/…', file.webkitRelativePath도 같게)
+// opts.only(정규식): 이 이름만 돌려줌
+async function unzipFiles(file, opts = {}) {
+  await ready;
+  const root = `/data/z${++W.n}`;
+  try {
+    const r = await unzipInto(root, file, opts.only || null, true), top = r.path.split("/").pop();
+    return r.files.map((rel) => {
+      const name = rel.split("/").pop();
+      const f = new File([W.py.FS.readFile(`${r.path}/${rel}`)], name, { type: MIME[(name.split(".").pop() || "").toLowerCase()] || "" });
+      Object.defineProperty(f, "webkitRelativePath", { value: `${top}/${rel}` });
+      return { file: f, rel: `${top}/${rel}` };
+    });
+  } finally { W.py.pyimport("shutil").rmtree(root, true); }
+}
+
+// ------------------------------------------------------------ 학습 중 화면 켜 두기 (폰은 화면이 꺼지면 브라우저가 학습을 멈춤)
+// 지원하지 않는 브라우저·절전 모드면 조용히 넘어감. 화면이 가려지면 브라우저가 놓고, 다시 보이면 다시 잡음
+let wakeLock = null, wakeAsk = null, wakeWant = false;
+async function keepAwake(on) {
+  wakeWant = !!on;
+  if (!wakeWant) {
+    const l = wakeLock;
+    wakeLock = null;
+    if (l) { try { await l.release(); } catch (e) { /* 이미 놓음 */ } }
+    return;
+  }
+  if (wakeLock || wakeAsk || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  try {
+    wakeAsk = navigator.wakeLock.request("screen");
+    const l = await wakeAsk;
+    l.addEventListener("release", () => { if (wakeLock === l) wakeLock = null; });
+    if (wakeWant) wakeLock = l; else await l.release();      // 잡는 동안 학습이 끝남
+  } catch (e) { /* 안 됨: 넘어감 */ }
+  finally { wakeAsk = null; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wakeWant) keepAwake(true); });
 
 // app.js를 불러온 뒤: 경로 칸을 '고르기'로, 열기는 파일 고르기로, 라벨링 단추는 안내로
 function afterApp() {
@@ -614,11 +710,12 @@ function afterApp() {
     el.readOnly = true;
     el.placeholder = /label-file$/.test(id) ? "정답 표 CSV·엑셀 (선택) — 단추로 고르기" : "단추로 고르세요 (브라우저 안에서만 읽음)";
   }
-  const wrapBtn = (btnId, inputId, opts, label) => {
+  const phone = noDir();                                 // 폰·태블릿: 폴더 대신 zip (단추 이름도)
+  const wrapBtn = (btnId, inputId, opts, label, phoneLabel) => {
     const b = $(btnId);
     if (!b) return;
     const orig = b.onclick;
-    if (label) b.textContent = label;
+    if (label) b.textContent = phone && phoneLabel ? phoneLabel : label;
     b.onclick = async (ev) => { if (await pickInto(inputId, opts, b)) orig && orig.call(b, ev); };
   };
   const csvLoad = $("btn-csv") && $("btn-csv").onclick;
@@ -639,13 +736,13 @@ function afterApp() {
       csvLoad.call($("btn-csv"));
     });
   }
-  wrapBtn("btn-folder", "folder-path", { dir: true }, "이미지 폴더 고르기");
+  wrapBtn("btn-folder", "folder-path", { dir: true }, "이미지 폴더 고르기", "이미지 zip 고르기");
   wrapBtn("btn-predict-csv", "predict-path", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, "CSV 파일 고르고 추론");      // ⑤ 추론
-  wrapBtn("btn-predict-folder", "predict-folder", { dir: true }, "그림 폴더 고르고 추론");
-  wrapBtn("btn-predict-series", "predict-series", { dir: true }, "폴더 고르고 추론");
-  wrapBtn("btn-series-scan", "series-path", { dir: true }, "폴더 고르기");
-  wrapBtn("btn-audio", "audio-path", { dir: true, only: /\.wav$/i }, "소리 폴더 고르기");          // 소리: wav만 읽음 (나머지는 수만 셈)
-  wrapBtn("btn-predict-audio", "predict-audio", { dir: true, only: /\.wav$/i }, "소리 폴더 고르고 추론");
+  wrapBtn("btn-predict-folder", "predict-folder", { dir: true, files: true, zipAccept: "image/*,.zip", asFolder: true }, "그림 폴더 고르고 추론", "그림 고르고 추론");
+  wrapBtn("btn-predict-series", "predict-series", { dir: true, files: true, zipAccept: ".csv,.zip", asFolder: true }, "폴더 고르고 추론", "파일 고르고 추론");
+  wrapBtn("btn-series-scan", "series-path", { dir: true }, "폴더 고르기", "zip 고르기");
+  wrapBtn("btn-audio", "audio-path", { dir: true, only: /\.wav$/i }, "소리 폴더 고르기", "소리 zip 고르기");          // 소리: wav만 읽음 (나머지는 수만 셈)
+  wrapBtn("btn-predict-audio", "predict-audio", { dir: true, only: /\.wav$/i }, "소리 폴더 고르고 추론", "소리 zip 고르고 추론");
   for (const id of ["series-label-file", "folder-label-file"]) {   // 정답 표 (선택): 시계열 폴더·이미지 폴더
     const lf = $(id);
     if (!lf) continue;
@@ -663,7 +760,7 @@ function afterApp() {
   document.body.classList.add("web");
 }
 
-window.DLS_WEB = { api, afterApp, ready, writeFiles, recordBytes, openRecord, pick, pickInto,
+window.DLS_WEB = { api, afterApp, ready, writeFiles, recordBytes, openRecord, pick, pickInto, putInto, unzipFiles, keepAwake, noDir,
   labelFileUrl, labelWork, labelData, labelOpen, labelOpenBundle,
   onChange: (f) => listeners.push(f), hasData: () => !!(W.studio && W.studio.data), openedName: () => W.openedName || "",
   download,

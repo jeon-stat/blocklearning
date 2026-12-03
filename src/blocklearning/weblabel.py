@@ -43,12 +43,15 @@ def _new_root() -> str:
 
 @_wrap
 def new_job(studio: Studio, body_json: str) -> dict:
-    """새 라벨링 작업: 고른 데이터(/data/u<번호>/...) 옆에 작업 파일을 두고 만듦. 소리 작업은 새 자리에 빈 토막 폴더로."""
+    """새 라벨링 작업: 고른 데이터(/data/u<번호>/...) 옆에 작업 파일을 두고 만듦. 소리 작업·사진 작업(그림 작업인데
+    데이터 경로가 없거나 photos)은 새 자리에 빈 폴더로."""
     b = json.loads(body_json)
-    if b.get("kind") == "audio_folder":
+    photos = b.get("kind") == "image_folder" and (bool(b.get("photos")) or not str(b.get("path") or "").strip())
+    if b.get("kind") == "audio_folder" or photos:
         root = _new_root()
-        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(b.get("name") or "")).strip(" .")[:60] or "소리"
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(b.get("name") or "")).strip(" .")[:60] or ("사진" if photos else "소리")
         b["path"] = f"{web.DATA_DIR}/{root}/{name}"
+        b["photos"] = photos
     else:
         root = _root(b.get("path"))
     b["file"] = f"{web.DATA_DIR}/{root}/{WORK}"
@@ -120,7 +123,7 @@ def _unpack(studio: Studio, data_path: str, work: str) -> str:
     if not m:
         raise UserError("라벨링 작업의 데이터 자리를 알 수 없음", "작업을 다시 만드세요")
     meta["source"]["path"] = base + (m.group(2) or "")
-    if meta["source"].get("kind") == "audio_folder":       # 토막이 하나도 없던 소리 작업: 빈 폴더는 zip에 없음
+    if meta["source"].get("kind") == "audio_folder" or meta["source"].get("photos"):   # 토막·사진이 하나도 없던 작업: 빈 폴더는 zip에 없음
         os.makedirs(meta["source"]["path"], exist_ok=True)
     file = f"{base}/{WORK}"
     with open(file, "w", encoding="utf-8") as f:

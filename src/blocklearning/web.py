@@ -461,3 +461,88 @@ def loss_setup(studio: Studio, settings_json: str) -> dict:
     K = len(d.classes) if d.task in ("classification", "segmentation") else 0
     cw = losses.class_weights(d.y_train, K).tolist() if K and any(t.get("balance") for t in spec) else None
     return {"spec": [dict(t, label=losses.label(t)) for t in spec], "class_weights": cw}
+
+
+# ---------------------------------------------------------------- zip 하나 = 폴더 하나 (폰은 폴더를 고를 수 없음)
+ZIP_MAX_FILES = 20_000
+ZIP_MAX_BYTES = 1_000_000_000
+
+
+def _zip_entry_name(info: zipfile.ZipInfo) -> str:
+    """zip 안의 이름. UTF-8 표시가 없으면 zipfile이 cp437로 읽은 것을 UTF-8, 안 되면 cp949로 다시 읽음 (윈도우 한국어 zip)."""
+    name = info.filename
+    if info.flag_bits & 0x800:
+        return name
+    try:
+        raw = name.encode("cp437")
+    except UnicodeEncodeError:
+        return name
+    for enc in ("utf-8", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    return name
+
+
+def _zip_parts(name: str):
+    """zip 안의 경로 → 안전한 경로 조각들. 폴더 항목·숨김 파일(._*, .DS_Store)·__MACOSX·Thumbs.db·절대 경로·..는 None."""
+    name = name.replace("\\", "/")
+    if name.endswith("/") or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+        return None
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." or p.startswith(".") or p == "__MACOSX" or p.lower() in ("thumbs.db", "desktop.ini") for p in parts):
+        return None
+    return parts
+
+
+@_wrap
+def unzip_folder(zip_path: str, dest: str, only: str = "", listing: bool = False) -> dict:
+    """zip을 dest 폴더에 풂 (폴더를 고른 것과 같은 모양: 겹 폴더·train/test 나눔은 읽는 쪽 규칙 그대로).
+    only(정규식, 대소문자 무시)가 있으면 맞는 파일만 내용을 쓰고 나머지는 빈 파일 (폴더 고르기와 같은 셈법).
+    한도: 파일 ZIP_MAX_FILES개, 푼 크기 ZIP_MAX_BYTES (넘으면 아무것도 쓰지 않음). zip 파일은 다 풀면 지움.
+    → {path: dest, n: 파일 수, files: [상대 경로] (listing일 때, only에 맞는 것만)}."""
+    keep = re.compile(only, re.I) if only else None
+    try:
+        z = zipfile.ZipFile(zip_path)
+    except (zipfile.BadZipFile, OSError):
+        raise UserError("zip 파일을 열 수 없음", "zip으로 압축한 파일인지 확인하세요") from None
+    with z:
+        todo, total = [], 0
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            parts = _zip_parts(_zip_entry_name(info))
+            if parts is None:
+                continue
+            full = keep is None or bool(keep.search(parts[-1]))
+            todo.append((info, parts, full))
+            total += info.file_size if full else 0
+            if len(todo) > ZIP_MAX_FILES or total > ZIP_MAX_BYTES:
+                raise UserError(f"zip이 너무 큼 (파일 {ZIP_MAX_FILES:,}개, 푼 크기 {ZIP_MAX_BYTES // 1_000_000_000} GB까지)",
+                                "폴더를 나눠 zip 여러 개로")
+        if not todo:
+            raise UserError("zip 안에 파일이 없음", "데이터 폴더를 zip으로 압축해 고르세요")
+        base = os.path.normpath(dest)
+        out = []
+        for info, parts, full in todo:
+            target = os.path.normpath(os.path.join(base, *parts))
+            if not target.startswith(base + os.sep):
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            try:
+                data = z.read(info) if full else b""
+            except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError):
+                raise UserError(f"zip 안의 파일을 풀 수 없음: {'/'.join(parts)}", "암호가 없는 보통 zip으로 다시 압축하세요") from None
+            with open(target, "wb") as f:
+                f.write(data)
+            if full:
+                out.append("/".join(parts))
+    try:
+        os.remove(zip_path)
+    except OSError:
+        pass
+    r = {"path": dest, "n": len(todo)}
+    if listing:
+        r["files"] = out
+    return r

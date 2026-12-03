@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import io
 import json
 import os
 import re
@@ -37,6 +38,9 @@ BY = ("manual", "rule", "import", "model")
 CLUSTER_K = (2, 20)        # 묶음 수 범위
 NO_LABEL = "_정답없음"      # 소리 내보내기: 정답 없는 토막의 폴더
 AUDIO_SUFFIX = "_소리"      # 설치형 소리 작업: 작업 파일 옆 '<작업 이름>_소리' 폴더에 토막
+PHOTO_SUFFIX = "_사진"      # 사진 작업(그림 없이 시작해 찍어 넣음): 작업 파일 옆 '<작업 이름>_사진' 폴더
+PHOTO_MAX_BYTES = 20_000_000   # 사진 한 장의 최대 크기 (화면은 긴 변 1024px JPEG로 줄여 보냄)
+PHOTO_FORMATS = {"JPEG": ".jpg", "PNG": ".png", "BMP": ".bmp", "GIF": ".gif", "TIFF": ".tif", "WEBP": ".webp"}
 OPS = {"<": np.less, "<=": np.less_equal, ">": np.greater, ">=": np.greater_equal, "==": np.isclose}
 
 
@@ -259,11 +263,19 @@ class LabelProject:
     @classmethod
     def new(cls, data_path: str, column: str, classes: list, file: str, kind: str = "series_folder",
             schema: str = "class", id_col: Optional[str] = None, purpose: str = "general",
-            columns: Optional[list] = None, seconds=None) -> "LabelProject":
+            columns: Optional[list] = None, seconds=None, photos: bool = False) -> "LabelProject":
         """새 작업. kind: series_folder | image_folder | table | audio_folder, schema: class | number (회귀) | segments (구간).
         purpose "anomaly"(이상 탐지)면 클래스를 정상·이상으로 둠 (정상 후보 찾기·정상만 내보내기).
-        audio_folder는 빈 토막 폴더로 시작 (data_path가 비면 작업 파일 옆 '<작업 이름>_소리'), 토막은 add_clips로 넣음."""
+        audio_folder는 빈 토막 폴더로 시작 (data_path가 비면 작업 파일 옆 '<작업 이름>_소리'), 토막은 add_clips로 넣음.
+        image_folder에 data_path가 없거나 photos면 사진 작업: 빈 폴더로 시작 (data_path가 비면 작업 파일 옆 '<작업 이름>_사진'),
+        사진은 add_images로 넣음."""
         audio = kind == "audio_folder"
+        photos = kind == "image_folder" and (bool(photos) or not str(data_path or "").strip())
+        if photos:
+            data_path = str(data_path or Path(file).with_name(Path(file).name.replace(".dllabel", "") + PHOTO_SUFFIX))
+            d = Path(data_path)
+            if d.exists() and (not d.is_dir() or any(d.iterdir())):
+                raise _err(f"사진 폴더가 이미 있음: {data_path}", "다른 작업 파일 이름을 고르세요 (작업 파일 옆에 '<이름>_사진' 폴더를 만듭니다)")
         if audio:
             from blocklearning.audio import check_seconds
             if schema != "class" or purpose != "general":
@@ -296,14 +308,17 @@ class LabelProject:
             src["columns"] = [column] + list(dict.fromkeys(extra))
         if audio:
             src = {"kind": kind, "path": str(data_path), "seconds": seconds}
+        if photos:
+            src["photos"] = True
         _guard_outside(file, make_source(src).guard_root(), "작업 파일")
         if Path(file).exists():
             raise _err(f"작업 파일이 이미 있음: {file}", "이어서 하려면 '작업 파일 열기'를 쓰고, 새로 하려면 다른 경로를 고르세요")
-        if audio:
+        if audio or photos:
             try:
                 Path(data_path).mkdir(parents=True, exist_ok=True)
             except OSError as e:
-                raise _err(f"소리 폴더를 만들 수 없음: {data_path} ({type(e).__name__})", "쓸 수 있는 폴더의 경로로 작업 파일을 만드세요")
+                what = "소리" if audio else "사진"
+                raise _err(f"{what} 폴더를 만들 수 없음: {data_path} ({type(e).__name__})", "쓸 수 있는 폴더의 경로로 작업 파일을 만드세요")
         meta = {"format": FORMAT, "version": VERSION, "source": src, "purpose": purpose,
                 "schema": {"kind": schema, "classes": [{"name": n, "color": COLORS[i]} for i, n in enumerate(names)]},
                 "items": {}, "updated": ""}
@@ -1505,18 +1520,18 @@ class LabelProject:
         if self.source.kind != "audio_folder":
             raise _err("소리 작업이 아님", "")
 
-    def _clip_name(self, name, number: bool, taken: set) -> str:
-        """화면이 준 이름 ('하위폴더/이름' 또는 '이름') → 폴더 안의 겹치지 않는 상대 이름 'sub/stem.wav'.
-        number면 끝에 _0001부터 빈 번호 (녹음)."""
+    def _clip_name(self, name, number: bool, taken: set, ext: str = ".wav", default: str = "소리") -> str:
+        """화면이 준 이름 ('하위폴더/이름' 또는 '이름') → 폴더 안의 겹치지 않는 상대 이름 'sub/stem.wav' (사진은 ext가 그림 형식).
+        number면 끝에 _0001부터 빈 번호 (녹음·사진)."""
         parts = [p for p in re.split(r"[\\/]+", str(name or "")) if p not in ("", ".", "..")][-2:]
         parts = [re.sub(r'[<>:"|?*\x00-\x1f]', "_", p).strip(" .")[:80] or "_" for p in parts]
         stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", parts[-1]) if parts else ""
-        stem = stem or "소리"
+        stem = stem or default
         sub = parts[0] + "/" if len(parts) == 2 else ""
         i = 0
         while True:
             i += 1
-            cand = f"{sub}{stem}_{i:04d}.wav" if number else f"{sub}{stem}.wav" if i == 1 else f"{sub}{stem}_{i}.wav"
+            cand = f"{sub}{stem}_{i:04d}{ext}" if number else f"{sub}{stem}{ext}" if i == 1 else f"{sub}{stem}_{i}{ext}"
             if cand.lower() not in taken:
                 taken.add(cand.lower())
                 return cand
@@ -1616,9 +1631,75 @@ class LabelProject:
         self._save()
         return {"start": start}
 
+    # ------------------------------------------------------------ 사진 작업: 찍은 사진 넣기
+    def _is_photos(self) -> bool:
+        return self.source.kind == "image_folder" and bool(getattr(self.source, "photos", False))
+
+    def add_images(self, images: list) -> dict:
+        """사진 넣기 [{name, b64, label?, by?, number?}] → 작업 폴더에 받은 바이트 그대로 '<하위 폴더>/<이름>(_0001).<형식>'.
+        add_clips와 같은 규칙: 모두 검사한 뒤 씀 (하나라도 틀리면 아무것도 안 씀), label이 있으면 정답으로 (by "manual"이면
+        사람·확인됨, 아니면 가져옴·확인 안 함, 클래스 정답 작업만), 클래스 목록에 없으면 더함 (9개까지). 되돌리기 기록에는
+        넣지 않음. 사진 작업(그림 없이 시작한 작업)에서만 (고른 그림 폴더는 바꾸지 않음). → {added: [이름]}."""
+        import base64
+        import binascii
+        if not self._is_photos():
+            raise _err("사진 작업이 아님", "사진으로 시작한 작업에서만 사진을 더할 수 있습니다")
+        if not isinstance(images, list) or not images:
+            raise _err("넣을 사진이 없음", "사진을 찍거나 고르세요")
+        Image = self.source._pil()
+        root = Path(self.source.path)
+        stem = lambda n: re.sub(r"\.[A-Za-z0-9]{1,5}$", "", n).lower()   # 형식이 달라도 이름(확장자 뺀 것)은 겹치지 않게 (YOLO 내보내기)
+        taken = {stem(n) for n in list(self.samples) + list(self._hidden)}
+        if root.is_dir():
+            taken |= {stem(str(p.relative_to(root)).replace("\\", "/")) for p in root.rglob("*") if p.is_file()}
+        ready = []
+        for c in images:
+            c = c if isinstance(c, dict) else {}
+            try:
+                raw = base64.b64decode(str(c.get("b64") or ""), validate=True)
+            except (binascii.Error, ValueError):
+                raw = b""
+            if not raw:
+                raise _err(f"빈 사진: {c.get('name')}", "다시 찍거나 고르세요")
+            if len(raw) > PHOTO_MAX_BYTES:
+                raise _err(f"사진이 너무 큼: {c.get('name')} ({len(raw) / 1e6:.0f} MB)", f"한 장에 {PHOTO_MAX_BYTES // 1_000_000} MB까지")
+            try:
+                with Image.open(io.BytesIO(raw)) as im:
+                    fmt = im.format
+                    im.verify()
+            except Exception:
+                fmt = None
+            if fmt not in PHOTO_FORMATS:
+                raise _err(f"그림으로 읽을 수 없음: {c.get('name')}", "jpg·png 사진을 고르세요")
+            lab = c.get("label") if isinstance(c.get("label"), str) and c.get("label").strip() else None
+            ready.append((self._clip_name(c.get("name"), bool(c.get("number")), taken, "", "사진") + PHOTO_FORMATS[fmt], raw,
+                          lab.strip() if lab and self.schema == "class" else None, "manual" if c.get("by") == "manual" else "import"))
+        try:
+            for n, raw, _, _ in ready:
+                f = root / n
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(raw)
+        except OSError as e:
+            raise _err(f"사진을 쓸 수 없음: {root} ({type(e).__name__})", "쓸 수 있는 폴더에 작업을 만드세요")
+        known = [c["name"] for c in self.classes]
+        for lab in dict.fromkeys(r[2] for r in ready if r[2]):
+            if lab not in known and len(self.classes) < MAX_CLASSES:
+                self.classes.append({"name": lab, "color": COLORS[len(self.classes) % len(COLORS)]})
+                known.append(lab)
+        for n, _, lab, by in ready:
+            self.samples[n] = self.source.read(n, root / n)
+            if lab in known:
+                it = {"label": lab, "by": by, "confirmed": by == "manual", "note": ""}
+                if self.who:
+                    it["who"] = self.who
+                self.meta["items"][n] = it
+        self._save()
+        return {"added": [r[0] for r in ready]}
+
     def remove_samples(self, names: list) -> int:
-        """소리 토막 지우기: 작업에서만 빼고 (removed 표시, 파일은 둠) 되돌리기로 살릴 수 있음. 지운 수."""
-        self._need_audio()
+        """소리 토막·사진 지우기: 작업에서만 빼고 (removed 표시, 파일은 둠) 되돌리기로 살릴 수 있음. 지운 수."""
+        if not self._is_photos():
+            self._need_audio()
         todo = [n for n in dict.fromkeys(names) if self._need(n)]
 
         def run():

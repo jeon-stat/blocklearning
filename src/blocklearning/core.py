@@ -213,14 +213,15 @@ class Studio:
         if op == "new":
             kind = str(b.get("kind") or "series_folder")
             file = _path(b.get("file"))
-            if kind == "audio_folder" and not file:            # 소리: 브라우저가 고른 파일이라 데이터 경로가 없음 → 기본 자리
-                file = _audio_job_file(str(b.get("name") or ""))
+            photos = kind == "image_folder" and (bool(b.get("photos")) or not str(b.get("path") or "").strip())
+            if (kind == "audio_folder" or photos) and not file:   # 소리·사진: 브라우저가 고른·찍은 것이라 데이터 경로가 없음 → 기본 자리
+                file = _audio_job_file(str(b.get("name") or ""), "사진" if photos else "소리")
             self.label = LabelProject.new(_path(b.get("path")), str(b.get("column", "")), list(b.get("classes") or []),
                                           file, kind=kind,
                                           schema=str(b.get("schema") or "class"), id_col=b.get("id_col") or None,
                                           purpose=str(b.get("purpose") or "general"),
                                           columns=[str(c) for c in (b.get("columns") or []) if isinstance(c, str)],
-                                          seconds=b.get("seconds"))
+                                          seconds=b.get("seconds"), photos=photos)
             self.label.who = self.label_who
             return self.label.state()
         if op == "open":
@@ -307,6 +308,9 @@ class Studio:
             return self._label_use(p, bool(b.get("confirmed_only")), _path(b.get("file")) or None)
         if op == "add_audio":                              # 소리 작업: 바꾼 토막·녹음 넣기
             r = p.add_clips(b.get("clips"))                # 먼저 넣고 상태를 (dict 인자 순서 주의)
+            return dict(p.state(), **r)
+        if op == "add_images":                             # 사진 작업: 찍은·고른 사진 넣기
+            r = p.add_images(b.get("images"))
             return dict(p.state(), **r)
         if op == "move_clip":                              # 소리 작업: 자른 토막을 원본 안에서 옮김
             r = p.move_clip(str(b.get("name", "")), b.get("start"))
@@ -1032,14 +1036,15 @@ def graph_name(kind: str) -> str:
 MAX_SAMPLES = 24          # 틀린 샘플 모아 보기에서 한 번에 보이는 수
 
 
-def _audio_job_file(name: str) -> str:
-    """설치형 소리 작업의 기본 작업 파일: ~/BlockLearning/데이터 준비/<이름>.dllabel (작업 파일·'<이름>_소리' 폴더가 없는 이름)."""
-    from blocklearning.labeling import AUDIO_SUFFIX
+def _audio_job_file(name: str, default: str = "소리") -> str:
+    """설치형 소리·사진 작업의 기본 작업 파일: ~/BlockLearning/데이터 준비/<이름>.dllabel
+    (작업 파일·'<이름>_소리'·'<이름>_사진' 폴더가 없는 이름)."""
+    from blocklearning.labeling import AUDIO_SUFFIX, PHOTO_SUFFIX
     base = Path.home() / "BlockLearning" / "데이터 준비"
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:60] or "소리"
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:60] or default
     for i in range(1, 1000):
         s = stem if i == 1 else f"{stem} {i}"
-        if not (base / f"{s}.dllabel").exists() and not (base / f"{s}{AUDIO_SUFFIX}").exists():
+        if not (base / f"{s}.dllabel").exists() and not any((base / f"{s}{x}").exists() for x in (AUDIO_SUFFIX, PHOTO_SUFFIX)):
             return str(base / f"{s}.dllabel")
     raise UserError("작업 파일 이름을 정할 수 없음", "작업 파일 경로를 넣으세요")
 

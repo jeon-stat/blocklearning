@@ -1,6 +1,7 @@
 """웹 라벨링: 브라우저 보관함용 작업(정답 JSON) + 데이터 사본(zip)으로 저장 → 다시 열기 → studio 학습 데이터로."""
 import io
 import json
+import re
 import zipfile
 
 import numpy as np
@@ -91,3 +92,30 @@ def test_bad_inputs(fs):
     with zipfile.ZipFile(junk, "w") as z:
         z.writestr("x.txt", "x")
     assert json.loads(weblabel.open_bundle(s, str(junk)))["status"] == 400
+
+
+def test_photo_job_save_reopen_use(fs):
+    """폰 카메라: 그림 없이 시작한 그림 작업 → 사진 넣기 → 보관함 모양으로 저장·다시 열기 → studio 학습 데이터."""
+    pytest.importorskip("PIL")
+    from tests.test_labeling import _shots
+    s = web.WebStudio()
+    st = _wrapped(weblabel.new_job(s, json.dumps({"kind": "image_folder", "classes": ["빨강"], "name": "색 사진"})))
+    assert re.search(r"/L[0-9]+/색 사진$", st["source"]["path"]) and st["source"]["photos"] is True and st["counts"]["total"] == 0
+    s0 = web.WebStudio()                                            # 사진 없이 저장·다시 열기 (빈 폴더는 zip에 없음)
+    (fs / "e.zip").write_bytes(weblabel.data_bytes(s))
+    assert _wrapped(weblabel.open_job(s0, str(fs / "e.zip"), weblabel.work_text(s)))["counts"]["total"] == 0
+    code, r = s.call("POST", "/api/label/add_images", {"images": _shots()})
+    assert code == 200, r
+    assert json.loads(weblabel.summary(s))["text"] == "이미지 · 클래스 정답"
+    work, data = weblabel.work_text(s), weblabel.data_bytes(s)
+    names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    assert len(names) == 12 and all(n.startswith("색 사진/") for n in names)
+    dz = fs / "d.zip"
+    dz.write_bytes(data)
+    s2 = web.WebStudio()
+    st = _wrapped(weblabel.open_job(s2, str(dz), work))
+    assert st["counts"]["total"] == 12 and st["counts"]["manual"] == 12
+    assert weblabel.file_path(s2, "초록/photo_0001.jpg").endswith(".jpg")
+    s3 = web.WebStudio()
+    r = _wrapped(weblabel.use_job(s3, str(dz), work, False))
+    assert r["summary"]["classes"] == ["빨강", "초록", "파랑"] and r["summary"]["n_train"] + r["summary"]["n_test"] == 12

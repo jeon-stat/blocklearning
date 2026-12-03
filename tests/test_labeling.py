@@ -667,3 +667,85 @@ def test_relabel_same_class_clears_conflict(tmp_path):
     p.merge(str(tmp_path / "o.dllabel"))
     p.set_labels(["c00.csv"], "정상")                                          # 내 것으로 다시 붙임 = 결정
     assert p.state()["counts"]["conflict"] == 0
+
+
+# ---------------------------------------------------------------- 사진 작업: 그림 없이 시작해 찍은 사진을 넣음 (폰 카메라)
+def _photo(color, size=(40, 30), fmt="JPEG") -> str:
+    import base64
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", size, color=color).save(buf, format=fmt)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+PHOTO_CLASSES = (("빨강", (220, 30, 30)), ("초록", (30, 200, 40)), ("파랑", (20, 40, 210)))
+
+
+def _shots(n=4, by="manual"):
+    return [{"name": f"{c}/photo.jpg", "number": True, "label": c, "by": by, "b64": _photo(tuple(v + i for v in rgb))}
+            for c, rgb in PHOTO_CLASSES for i in range(n)]
+
+
+def test_photo_job_add_images_reopen_and_use(tmp_path):
+    pytest.importorskip("PIL")
+    from blocklearning.core import Studio
+    from blocklearning.data import IMAGE_EXTS, class_folders
+    s = Studio()
+    work = tmp_path / "색.dllabel"
+    code, st = s.call("POST", "/api/label/new", {"kind": "image_folder", "schema": "class", "classes": ["빨강"], "file": str(work)})
+    assert code == 200, st
+    folder = tmp_path / "색_사진"
+    assert folder.is_dir() and st["source"] == {"kind": "image_folder", "path": str(folder), "column": "", "photos": True}
+    assert st["counts"]["total"] == 0
+    code, st = s.call("POST", "/api/label/add_images", {"images": _shots()})
+    assert code == 200, st
+    assert st["counts"]["total"] == 12 and st["counts"]["manual"] == 12 and st["counts"]["unconfirmed"] == 0
+    assert [c["name"] for c in st["classes"]] == ["빨강", "초록", "파랑"]                # 없던 클래스는 더함
+    assert st["added"][:2] == ["빨강/photo_0001.jpg", "빨강/photo_0002.jpg"]
+    assert sorted(p.name for p in (folder / "초록").iterdir()) == [f"photo_{i:04d}.jpg" for i in range(1, 5)]
+    raw = __import__("base64").b64decode(_shots()[0]["b64"])
+    assert (folder / "빨강" / "photo_0001.jpg").read_bytes() == raw                       # 받은 바이트 그대로
+    it = s.call("POST", "/api/label/items", {"size": 60})[1]["items"][0]
+    assert len(it["thumb"]) == 24 * 24 and it["stats"]["width"] == 40 and it["label"] == "빨강"
+    code, st = s.call("POST", "/api/label/add_images", {"images": [{"name": "빨강/photo.jpg", "number": True, "b64": _photo((1, 2, 3), fmt="PNG")}]})
+    assert code == 200 and st["added"] == ["빨강/photo_0005.png"] and st["counts"]["unlabeled"] == 1   # 정답 없이, 형식대로
+    # 클래스 폴더로 읽힘 (작업 폴더 = 클래스 폴더)
+    _, groups, _, _ = class_folders(str(folder), lambda f: f.suffix.lower() in IMAGE_EXTS)
+    assert sorted(groups) == ["빨강", "초록", "파랑"] and len(groups["초록"]) == 4
+    # 다시 열기 · 지우기
+    p = LabelProject.open(str(work))
+    assert p.state()["counts"]["total"] == 13 and p.state()["source"]["photos"] is True
+    assert p.remove_samples(["빨강/photo_0005.png"]) == 1 and p.state()["counts"]["total"] == 12
+    p.undo()
+    assert p.state()["counts"]["total"] == 13
+    # 학습 데이터로 쓰기
+    code, r = s.call("POST", "/api/label/use", {})
+    assert code == 200, r
+    assert r["summary"]["classes"] == ["빨강", "초록", "파랑"] and r["summary"]["n_train"] + r["summary"]["n_test"] == 12
+
+
+def test_photo_job_errors(tmp_path):
+    pytest.importorskip("PIL")
+    from blocklearning.core import Studio, _audio_job_file
+    from blocklearning.labeling import PHOTO_SUFFIX
+    p = LabelProject.new("", "", ["a"], str(tmp_path / "p.dllabel"), kind="image_folder")
+    good = {"name": "a/x.jpg", "label": "a", "b64": _photo((9, 9, 9))}
+    for bad in ([], [good, {"name": "a/y.jpg", "b64": "bm90IGFuIGltYWdl"}], [good, {"name": "a/z.jpg", "b64": "!!"}]):
+        with pytest.raises(DataError):
+            p.add_images(bad)
+    assert p.state()["counts"]["total"] == 0 and not any((tmp_path / "p_사진").rglob("*.*"))   # 하나라도 틀리면 아무것도 안 씀
+    assert p.add_images([good, dict(good)])["added"] == ["a/x.jpg", "a/x_2.jpg"]                 # 같은 이름은 번호
+    assert p.add_images([{"name": "../../밖/x.jpg", "b64": _photo((1, 1, 1))}])["added"] == ["밖/x.jpg"]
+    assert not (tmp_path.parent / "밖").exists()
+    root = _images(tmp_path)                                         # 고른 그림 폴더 작업은 바꾸지 않음
+    q = LabelProject.new(str(root), "", [], str(tmp_path / "i.dllabel"), kind="image_folder")
+    with pytest.raises(DataError, match="사진 작업이 아님"):
+        q.add_images([good])
+    (tmp_path / "q_사진").mkdir()
+    (tmp_path / "q_사진" / "x.png").write_bytes(b"x")
+    with pytest.raises(DataError, match="사진 폴더가 이미 있음"):
+        LabelProject.new("", "", ["a"], str(tmp_path / "q.dllabel"), kind="image_folder")
+    with pytest.raises(DataError, match="클래스가 없음"):
+        LabelProject.new("", "", [], str(tmp_path / "r.dllabel"), kind="image_folder")
+    assert PHOTO_SUFFIX == "_사진" and _audio_job_file("", "사진").endswith("사진.dllabel")
