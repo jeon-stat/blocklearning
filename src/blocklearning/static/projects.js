@@ -370,8 +370,22 @@ async function renderSamples() {
     <div class="pc-main"><span class="pn">${esc(x.name)}</span><span class="pv">${esc(scoreText(x))}</span></div></div>`).join("");
 }
 // 바로 써 보기 모델 열기: ⑤ 추론으로 바로. 연 것만으로는 내 프로젝트에 쌓지 않음 (블록·학습 등이 바뀌면 saveNow가 그 이름으로 새로 만듦)
+// 처음 온 사람은 여기서 실행기·모델·예시 데이터를 받느라 오래 걸림: 누른 카드에 받는 중 줄을 보이고, 끝날 때까지 다른 카드는 막음
+let sampleOpening = false;
 async function openSample(item) {
   if (sample && sample.file === item.file && !cur && WEBB().hasData()) return go("predict");   // 이미 연 모델
+  if (sampleOpening) return;
+  sampleOpening = true;
+  const box = $("home-samples"), card = box && box.querySelector(`[data-file="${CSS.escape(item.file)}"]`);
+  if (box) box.classList.add("busy");
+  if (card) { card.classList.add("opening"); card.setAttribute("aria-busy", "true"); }
+  try { await openSampleNow(item); } finally {
+    sampleOpening = false;
+    if (box) box.classList.remove("busy");
+    if (card) { card.classList.remove("opening"); card.removeAttribute("aria-busy"); }
+  }
+}
+async function openSampleNow(item) {
   await saveNow();
   status("여는 중…");
   try {

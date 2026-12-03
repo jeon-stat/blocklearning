@@ -695,6 +695,7 @@ function clearPredictView() {                            // 추론 결과는 그
   for (const id of ["predict-cards", "predict-table", "predict-gallery", "predict-note", "predict-issues", "gen-out"]) if ($(id)) $(id).innerHTML = "";
   clearInfer();
   if (st.pad) st.pad.clear();                                // 그림판의 그림도 그 모델의 것
+  if ($("draw-box")) $("draw-box").classList.remove("inked"); // 빈 그림판: 안내 글이 다시 보임
   if ($("draw-top")) $("draw-top").innerHTML = "";
   if ($("draw-classes")) drawClasses();
   $("gen-judge").hidden = true;
@@ -2188,6 +2189,9 @@ function renderPredictStep() {
   if (gen && !guard && !$("gen-out").innerHTML) makeGen();
   document.querySelectorAll("#predict-inputs [data-kind]").forEach((el) => (el.hidden = !kinds.includes(el.dataset.kind)));
   if (kinds.includes("draw")) drawClasses();
+  const other = $("predict-other"), fold = kinds.includes("draw");   // 그림판이 있으면 다른 입력은 접어 둠 (그림판만 먼저 보이게)
+  if (other.classList.contains("fold") !== fold) { other.classList.toggle("fold", fold); other.open = !fold; }
+  other.hidden = !kinds.some((k) => k !== "draw");
   if (s && kinds.includes("rows") && st.predictFormFor !== s) {
     st.predictFormFor = s;
     const means = s.feature_means || [];
@@ -2340,7 +2344,7 @@ function drawClasses(best) {                             // 그림판 옆: 이 �
   }
 }
 if (window.DLDraw && $("draw-pad")) {
-  st.pad = DLDraw.pad($("draw-pad"), { start: () => clearTimeout(drawTimer), end: () => { clearTimeout(drawTimer); drawTimer = setTimeout(drawPredict, DRAW_WAIT); } });
+  st.pad = DLDraw.pad($("draw-pad"), { start: () => { clearTimeout(drawTimer); $("draw-box").classList.add("inked"); }, end: () => { clearTimeout(drawTimer); drawTimer = setTimeout(drawPredict, DRAW_WAIT); } });
   $("btn-draw-clear").onclick = () => { clearTimeout(drawTimer); drawAgain = false; clearPredictView(); };
 }
 $("btn-predict-audio").onclick = () => (pathVal("predict-audio") ? (st.recs = [], runPredict({ audio_folder: pathVal("predict-audio") })) : showMessage("소리 폴더 경로를 넣으세요"));

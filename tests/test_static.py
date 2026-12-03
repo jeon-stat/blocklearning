@@ -488,11 +488,28 @@ def test_home_samples_row_and_draw_pad():
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "DLDraw.pad(" in app and "runPredict({ images: [img] })" in app and "DLDraw.preset(st.summary.example)" in app
     # 그림판 바로 옆(폰은 바로 아래)에 지금 1·2·3위: 아래 목록·추론 과정과 같은 막대 (설명 글 없이 결과만)
-    row = index[index.index('<canvas id="draw-pad"'):index.index('id="btn-draw-clear"')]
+    row = index[index.index('<canvas id="draw-pad"'):index.index('id="draw-classes"')]
     assert '<div id="draw-top" class="pbars draw-top"' in row
     assert '$("draw-top").innerHTML = probRows(top)' in app
     clear = app[app.index("function clearPredictView()"):]
-    assert '$("draw-top").innerHTML = ""' in clear[:clear.index("\n}\n")]                # 모델이 바뀌거나 지우면 함께 비움
-    assert "draw-top" in sam and re.search(r"\.draw-row \{[^}]*flex-direction: column", sam)   # 폰: 그림판 → 1·2·3위 → 지우기
+    clear = clear[:clear.index("\n}\n")]
+    assert '$("draw-top").innerHTML = ""' in clear                                     # 모델이 바뀌거나 지우면 함께 비움
+    assert "draw-top" in sam and re.search(r"\.draw-row \{[^}]*flex-direction: column", sam)   # 폰: 그림판 → 지우기 → 1·2·3위
+    # 그림판 바로 밑에 [지우기], 빈 그림판에만 안내 글 (2026-12-03 사용자 결정: 처음 손을 대면 사라지고, 지우면 다시)
+    box = index[index.index('<div id="draw-box" class="draw-box">'):index.index('<div class="draw-side">')]
+    assert box.index('id="draw-pad"') < box.index('class="draw-hint"') < box.index('id="btn-draw-clear"')
+    assert '$("draw-box").classList.add("inked")' in app and '$("draw-box").classList.remove("inked")' in clear
+    assert re.search(r"\.draw-box\.inked \.draw-hint \{ display: none", sam) and re.search(r"\.draw-hint \{[^}]*pointer-events: none", sam)
+    # 그림판이 있는 모델은 다른 입력(예시·CSV·그림 폴더·사진)을 접어 둠: 모든 다른 입력 줄이 접는 칸 안에
+    other = index[index.index('<details id="predict-other"'):]
+    assert index.index('class="row draw-row"') < index.index('<details id="predict-other"')
+    for k in ("example", "csv", "folder", "mic", "audio", "series", "rows"):
+        assert f'data-kind="{k}"' in other, k
+    assert 'other.classList.toggle("fold", fold); other.open = !fold;' in app
+    # 바로 써 보기 카드: 받는 동안 그 카드에 받는 중 줄, 다른 카드는 막음 (폰은 '여는 중…' 글이 숨어 있음)
+    op = projects[projects.index("async function openSample(item)"):projects.index("async function openSampleNow(item)")]
+    assert 'card.classList.add("opening")' in op and "if (sampleOpening) return;" in op and "finally" in op
+    assert re.search(r"#home-samples\.busy \.proj-card:not\(\.opening\) \{[^}]*pointer-events: none", sam)
+    assert "#home-samples .proj-card.opening::after" in sam
     new = [l for l in index.splitlines() if "draw" in l or "btn-own" in l] + [projects[projects.index("function renderSamples()"):][:1500]]
     assert not any(" title=" in l for l in new)                              # 툴팁 없음
