@@ -1233,9 +1233,11 @@ async function pollJob(id, onTick) {
     await new Promise((r) => setTimeout(r, 700));
   }
 }
+// 좁은 화면(≤900, 한 줄 배치)의 그래프 폭: 칸 폭만큼 그려 글자 크기를 그대로 (줄여 그리면 11px 글자가 6px). PC는 560 그대로
+const narrowW = (el) => (innerWidth <= 900 ? Math.max(300, Math.min(560, (el && el.clientWidth) || innerWidth - 72)) : 560);
 function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성적 (0~100% 또는 R² 0~1), 오른쪽 축 = loss (가장 큰 값 기준)
   const loss = progress.map((p) => p.loss), vloss = progress.map((p) => p.val_loss), hasVal = vloss.some((v) => v !== undefined && v !== null);
-  const W = 560, H = 220, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
+  const W = narrowW($("curve")), H = 220, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
   const n = progress.length, map = metricName === "map50", auc = metricName === "auc", recon = metricName === "recon";
   const acc = metricName !== "r2" && metricName !== "mean" && !auc && !recon;
   const mmax = recon && progress.length ? Math.max(1e-12, ...progress.map((p) => p.test_metric)) : 1;   // 복원 오차: 가장 큰 값 기준 (곡선이 없으면 0~1)
@@ -1276,7 +1278,14 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
     s += `<text x="${lx + 24}" y="16" font-size="12" fill="${color}">${text}</text>`;
     lx += 24 + [...text].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 12 : 7), 0) + 18;
   }
+  $("curve").setAttribute("viewBox", `0 0 ${W} ${H}`);
   $("curve").innerHTML = s;
+}
+function showCurve() {                                    // 좁은 화면: [학습 시작]을 누르면 곡선이 보이게 (위에 붙은 시작·멈추기 줄 아래로)
+  if (innerWidth > 900) return;
+  const box = $("curve").closest(".box"), main = box.closest("main"), head = $("train-run");
+  const stuck = head && getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0;
+  main.scrollBy({ top: box.getBoundingClientRect().top - main.getBoundingClientRect().top - stuck - 8, behavior: "smooth" });
 }
 async function runTrain(resume) {                           // resume: 지금 모델의 가중치에서 이어 학습
   if (!st.summary) return showMessage("데이터가 없음", "② 데이터 단계에서 먼저 불러오세요");
@@ -1289,6 +1298,7 @@ async function runTrain(resume) {                           // resume: 지금 �
   st.training = true;
   const epochs = trainSettings().epochs;
   trainBusy(true);
+  showCurve();
   $("btn-train").disabled = $("btn-train-more").disabled = true;   // 두 번 눌러 두 학습이 돌지 않게
   try {
     const { id } = await api("/api/train", { graph, settings: trainSettings(), ...(resume ? { resume: true } : {}) });
@@ -1542,7 +1552,7 @@ function aeVerdict(r) {
 }
 function aeHist(r, th) {                                   // 점수 분포: 정상(초록)·이상(빨강) 막대, 기준값 세로선
   const all = r.scores.concat(r.train_scores), sorted = all.slice().sort((a, b) => a - b);
-  const hi = Math.max(sorted[Math.floor(sorted.length * 0.99)] || 1, th * 1.2), nb = 30, W = 560, Hh = 150, B = 22;
+  const hi = Math.max(sorted[Math.floor(sorted.length * 0.99)] || 1, th * 1.2), nb = 30, W = narrowW($("ae-hist")), Hh = 150, B = 22;
   const lo0 = Math.min(sorted[Math.floor(sorted.length * 0.01)] || 0, th);
   const logx = lo0 > 0 && hi / lo0 > 20;                   // 점수가 여러 자릿수에 걸치면 로그 눈금 (정상이 맨 왼쪽 한 칸에 몰리지 않게)
   const lo = logx ? Math.max(lo0, hi * 1e-4) : 0;
@@ -1866,7 +1876,7 @@ function renderRuns() {
   st.cmp = (st.cmp || []).filter((n) => runs.some((r) => r.n === n));
   $("runs").innerHTML = `<table class="tab runs"><tr><th title="둘을 고르면 비교">비교</th><th>#</th><th>언제</th><th>모델</th><th>Epochs</th><th>Learning rate</th><th>test</th><th>train</th><th></th></tr>` +
     runs.slice().reverse().map((r) => `<tr class="${r.current ? "cur" : ""}${r.data_ok ? "" : " other"}">` +
-      `<td><input type="checkbox" data-cmp="${r.n}"${st.cmp.includes(r.n) ? " checked" : ""} aria-label="${r.n}번 비교"></td><td>${r.n}</td><td>${esc(when(r.time))}</td><td>${esc(modelName(r.graph))}</td>` +
+      `<td><label class="cmp-hit"><input type="checkbox" data-cmp="${r.n}"${st.cmp.includes(r.n) ? " checked" : ""} aria-label="${r.n}번 비교"></label></td><td>${r.n}</td><td>${esc(when(r.time))}</td><td>${esc(modelName(r.graph))}</td>` +
       `<td>${r.results.epochs_done ?? "-"}</td><td>${r.settings.lr ?? "-"}</td>` +
       `<td><b>${f(r, r.results.test_metric)}</b>${best && best.n === r.n && ok.length > 1 ? ' <span class="best" title="test 성적이 가장 좋음">★ 최고</span>' : ""}</td>` +
       `<td>${f(r, r.results.train_metric)}</td><td class="acts-cell">` +

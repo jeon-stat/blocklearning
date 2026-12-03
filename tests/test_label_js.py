@@ -122,3 +122,27 @@ def test_circle_helpers():
       L.circleR(0, 0, 1, 1, 1), L.moveShape(["circle", 0.9, 0.2, 0.1, "a"], 0.3, -0.5)];""")
     assert r[0] == "circle" and abs(r[1] - 0.1) < 1e-9 and abs(r[2] - 0.05) < 1e-9 and r[3] == 1
     assert r[4] == ["circle", 1, 0, 0.1, "a"]
+
+
+def test_touch_helpers():
+    """폰: 좌우로 밀기 = 다음·이전 (옆으로 60px 넘게, 세로보다 확실히), 두 손가락 확대 (차트 보기·그림 배율)."""
+    assert _run("return [L.swipeDir(-80, 10), L.swipeDir(80, -10), L.swipeDir(50, 0), L.swipeDir(70, 60), L.swipeDir(0, 200)];") == [1, -1, 0, 0, 0]
+    v = _run("return [L.pinchView([0, 100], 0.5, 0.5, 2, 100), L.pinchView([0, 100], 0.5, 0.5, 100, 100), L.pinchView([40, 60], 0.5, 0.5, 0.1, 100), L.pinchView([0, 100], 0, 0, 2, 100)];")
+    assert v[0] == [25, 75]                                            # 가운데를 두고 두 배
+    assert v[1] == [46, 54]                                            # 너무 좁게는 안 됨 (8칸)
+    assert v[2] == [0, 100]                                            # 오므리면 전체까지만
+    assert v[3] == [0, 50]                                             # 왼쪽 끝을 잡고 벌리면 왼쪽 끝 그대로
+    z = _run("return [L.pinchZoom({k: 1, x: 0, y: 0}, [100, 100], [100, 100], 2, 300, 200), L.pinchZoom({k: 1, x: 0, y: 0}, [0, 0], [0, 0], 0.5, 300, 200),"
+             " L.pinchZoom({k: 2, x: 0, y: 0}, [0, 0], [0, 0], 100, 300, 200), L.pinchZoom({k: 1, x: 0, y: 0}, [10, 10], [300, 200], 2, 300, 200)];")
+    assert z[0] == {"k": 2, "x": -100, "y": -100}                       # 두 손가락 가운데 아래 자리가 그대로
+    assert z[1] is None                                                 # 1배 이하 = 확대 없음
+    assert z[2]["k"] == 8                                               # 최대 8배
+    assert z[3] == {"k": 2, "x": 0, "y": 0}                             # 그림이 칸 밖으로 빠져 빈 곳이 보이지 않게
+
+
+def test_photo_fit_size():
+    """사진은 긴 변 1024px로 줄이고 (늘리지는 않음) 비율은 그대로."""
+    code = f"const P = require({json.dumps(str(STATIC / 'photo.js'))}); process.stdout.write(JSON.stringify([P.fitSize(4000, 3000), P.fitSize(3000, 4000), P.fitSize(800, 600), P.fitSize(2048, 1024, 512)]));"
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [[1024, 768], [768, 1024], [800, 600], [512, 256]]

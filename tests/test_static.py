@@ -418,3 +418,26 @@ def test_phone_editor_touch_is_separate_from_mouse():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     model = html[html.index('id="step-model"'):html.index('id="step-train"')]
     assert 'id="dock-palette"' in model and 'id="dock-side"' in model and 'data-go="train"' in model
+
+
+def test_phone_layout_and_data_prep_touch():
+    """폰 배치·데이터 준비 손가락: 마우스 동작은 그대로, 손가락은 pointerType이 mouse가 아닐 때만. 사진 찍기는 photo.js 하나로."""
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert "= 폰: 배치 (" in css and "= 폰: 데이터 준비 (" in css
+    assert css.index("폰: 블록 편집기") < css.index("= 폰: 배치 (") < css.index("= 폰: 데이터 준비 (")   # 미디어 쿼리 안 검사(위 시험) 범위
+    assert "#train-run { display: contents" in css                    # PC: 시작·멈추기 줄은 예전 그대로
+    js = (STATIC / "label.js").read_text(encoding="utf-8")
+    for ev in ("svg.onmousedown", "svg.ondblclick", '$("lab-classes").ondblclick', '$("lab-grid").onclick'):
+        assert ev in js, ev                                           # 마우스 동작은 그대로
+    assert js.count('e.pointerType === "mouse"') >= 4 and "longPress(" in js and "swipeDir(" in js
+    assert "DLS_WEB.unzipFiles" in js                                  # 폰: 소리 폴더 대신 zip
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'id="train-run"' in html and 'id="btn-predict-photo"' in html
+    lab = (STATIC / "label.html").read_text(encoding="utf-8")
+    for i in ("lab-photo-start", "lab-cam", "lab-add-photo", "lab-photo-class"):
+        assert f'id="{i}"' in lab, i
+    assert '/static/photo.js' in lab
+    boot = (STATIC / "boot.js").read_text(encoding="utf-8")
+    assert boot.count('"photo.js"') == 2                               # studio·데이터 준비 둘 다
+    photo = (STATIC / "photo.js").read_text(encoding="utf-8")
+    assert '"from-image"' in photo and "image/jpeg" in photo and 'capture' in photo

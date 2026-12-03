@@ -40,7 +40,7 @@
     </div>
     <div class="row" id="lab-path-row">
       <input id="lab-folder" class="path" placeholder="C:\data\사이클 (샘플마다 CSV 하나)">
-      <button id="lab-scan">살펴보기</button>
+      <button id="lab-scan">살펴보기</button><button id="lab-photo-start" hidden>● 사진으로 시작</button>
     </div>
     <div id="lab-audio-src" class="lab-audio-src" hidden>
       <button id="lab-audio-dir">소리 폴더 고르기</button><button id="lab-audio-files">소리 파일 고르기</button><button id="lab-audio-rec">● 녹음으로 시작</button>
@@ -74,6 +74,8 @@
   <section id="lab-work" class="panel" hidden>
     <div class="row lab-tools">
       <span id="lab-title" class="lab-title"></span>
+      <button id="lab-cam" hidden>● 찍기</button><button id="lab-add-photo" hidden>+ 사진 더하기</button>
+      <label class="inline" id="lab-photo-class-box" hidden>넣을 클래스 <select id="lab-photo-class"></select></label>
       <label class="inline" id="lab-rec-class-box" hidden>녹음할 클래스 <select id="lab-rec-class"></select></label>
       <button id="lab-rec" class="rec" hidden>● 녹음 <kbd>R</kbd></button><span id="lab-rec-meter" class="rec-meter" hidden><i></i></span>
       <button id="lab-add-audio" hidden>+ 소리 더하기</button>
@@ -177,6 +179,7 @@
   </section>
 </main>
 
+<script src="/static/photo.js"></script>
 <script src="/static/audio.js"></script>
 <script src="/static/label.js"></script>
 </body>

@@ -209,6 +209,10 @@ function setup() {
   $("lab-boxes-yolo").placeholder = "단추로 고르기";
   yb.textContent = "YOLO 폴더 골라 가져오기";
   yb.onclick = async () => { if (await W().pickInto("lab-boxes-yolo", { dir: true })) yOrig(); };
+  if (W().noDir()) {                                     // 폰·태블릿: 폴더 대신 zip (풀면 그 폴더와 같음)
+    yb.textContent = "YOLO zip 골라 가져오기";
+    for (const id of ["lab-audio-dir", "lab-add-dir"]) $(id).textContent = "소리 zip 고르기";
+  }
   $("lab-use").onclick = async () => {
     if (!cur) return;
     await saveNow();

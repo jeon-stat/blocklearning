@@ -1277,3 +1277,134 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
     padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); gap: 4px; }
   #step-model .viewopt-box label { min-height: 44px; }
 }
+
+/* ============================================================ 폰: 배치 (2026-12-03)
+   폭 640px 이하(폰)에서만 바뀌는 배치와 손가락용 크기. PC 화면은 그대로 */
+@media (max-width: 1000px) {
+  body.app { height: 100vh; height: 100dvh; }               /* 폰 주소창이 줄었다 늘었다 해도 아래가 가려지지 않게 */
+  .dialog-box { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
+}
+@media (pointer: coarse) {
+  kbd { display: none; }                                     /* 단축키 표시 (손가락 기기엔 키보드가 없음) */
+  #dropzone { display: none !important; }                     /* 끌어 놓기 칸 (폰은 끌어 놓기 없음) */
+}
+@media (max-width: 640px) {
+  /* 위쪽 막대: 상표 + [데이터 준비][내려받기] / 프로젝트 이름 / 단계 다섯 칸 (가로로 밀지 않음) */
+  body.app .brand { height: 52px; }
+  body.app .files button { min-height: 44px; padding: 0 12px; }
+  .proj-switch { min-height: 44px; padding: 0 12px; }
+  .proj-switch .proj-btn { min-height: 44px; }
+  .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; }
+  .step.home-step { display: none; }                         /* 첫 화면은 위의 프로젝트 이름·상표로 */
+  .step { width: auto; min-width: 0; min-height: 44px; padding: 0 4px; gap: 4px; justify-content: center; }
+  .step:last-child { border-right: none; }
+  .step .n { width: 20px; height: 44px; border-right: none; }
+  .step .sl { font-size: 13px; white-space: nowrap; }
+  /* 공통: 누르는 것은 44px, 입력 글자 16px (iPhone이 칸을 누를 때 화면을 확대하지 않게) */
+  body.app button, body.lab button, body.app select, body.lab select, body.app summary, body.lab summary,
+  body.app input:not([type=checkbox]):not([type=radio]):not([type=range]), body.lab input:not([type=checkbox]):not([type=radio]):not([type=range]),
+  body.lab .btn-link, body.app .src-card .btn-link { min-height: 44px; }
+  body.app button, body.lab button, body.app summary, body.lab summary { min-width: 44px; }
+  input, select, textarea { font-size: 16px; }
+  label.check { min-height: 44px; display: inline-flex; align-items: center; }
+  label.check input { width: 20px; height: 20px; }
+  select { max-width: 100%; }
+  button.x, button.x-small, .dialog-head .x { min-width: 44px; min-height: 44px; }
+  /* 대화창: 화면 전체 */
+  .dialog { padding: 0; align-items: stretch; }
+  .dialog-box { width: 100%; height: 100vh; height: 100dvh; max-height: none; border: none; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .dialog-head { gap: 8px; }
+  .dialog-head b { white-space: nowrap; }
+  .dialog-box .code { flex: 1; min-height: 0; }
+  /* ② 데이터: 끌어 놓기 칸 없이, 단추는 한 줄 다 쓰고 빈 경로 칸은 숨김 (고른 뒤엔 이름이 보임) */
+  .src-row { flex-wrap: wrap; }
+  .src-row > button { flex: 1 1 100%; }
+  .src-row > .grow { display: none; }
+  .src-row > input.path:placeholder-shown { display: none; }
+  .src-row label.inline { flex: 1 1 40%; }
+  .src-row label.inline select { flex: 1; }
+  .role-box .role, .csv-pick .role { min-height: 44px; }
+  .src-row:has(#folder-label-file), .src-row:has(#series-label-file) { order: 2; }   /* 정답 표(선택)는 불러오기 단추 아래 */
+  .src-card { min-height: 0; }
+  /* ④ 학습: 시작·멈추기 줄을 위에 붙여 곡선을 보며 멈출 수 있게 */
+  #train-run { display: block; position: sticky; top: -8px; z-index: 5; margin: 0 -12px; padding: 0 12px; background: var(--card); border-bottom: 1px solid var(--line); }
+  #train-run > .row { margin: 0; padding: 6px 0; }
+  #train-run > .train-bar { margin: 0 0 6px; }
+  #epochs { width: 72px; }
+  /* ⑤ 추론: 단추는 한 줄 다 쓰고, 결과 목록은 페이지 스크롤 하나로 */
+  #predict-inputs .row > .path + button, #predict-inputs .row > button { flex: 1 1 100%; min-width: 0; }
+  #predict-inputs .row > .path:placeholder-shown { display: none; }
+  .infer-list { max-height: none; }
+  .loss-term .lopt, label.chk { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; }
+  .cmp-hit { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -8px 0; }
+  /* 홈 */
+  .hero-cta button.lg { min-height: 44px; }
+  #home-list .pa button.icon { min-height: 44px; width: 44px; }
+}
+@media (min-width: 641px) { #train-run { display: contents; } }   /* PC: 감싼 칸 없이 그대로 */
+
+/* ============================================================ 폰: 데이터 준비 (2026-12-03)
+   손가락 조작은 (pointer: coarse), 폰 배치는 (max-width: 640px) 안에만 — PC 화면은 그대로 */
+@media (pointer: coarse) {
+  .lab-card, .lab-classes .lab-chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }   /* 길게 누르기 = 고르기·이름 바꾸기 */
+  #lab-boxsvg { touch-action: none; }                        /* 그림 위 손가락은 label.js가 받음 (그리기·두 손가락 확대) */
+  .lab-boxwrap { overflow: hidden; }
+  .lab-bigimg, .lab-spec, .lab-wave, .lab-row { touch-action: pan-y; }   /* 옆으로 밀기 = 이전·다음 */
+}
+@media (max-width: 640px) {
+  body.lab .files button, body.lab .btn-link { min-height: 44px; padding: 0 10px; font-size: 13px; }
+  body.lab > .message { top: 8px; bottom: auto; left: 8px; right: 8px; width: auto; max-width: none; }   /* 아래 클래스 막대를 가리지 않게 */
+  /* 처음 화면: 고르기 칸은 한 줄씩, 단추는 한 줄 다 씀 */
+  #lab-start .row > label { flex: 1 1 100%; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; }
+  #lab-jobs .pa button, #lab-jobs .pa button.icon { min-height: 44px; min-width: 44px; }
+  #lab-start .row > label > select { flex: 1; min-width: 0; }
+  #lab-path-row > button, .lab-audio-src > button { flex: 1 1 100%; }
+  #lab-path-row > input.path:placeholder-shown { display: none; }
+  #lab-start .grid4 { grid-template-columns: 1fr; }
+  #lab-start .grid4 label.wide { grid-column: auto; }
+  /* 작업 화면: 도구 줄·거르기는 한 줄 가로 밀기 (주 단추를 앞쪽에) */
+  .lab-tools, .lab-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 4px 0; }
+  .lab-tools::-webkit-scrollbar, .lab-filters::-webkit-scrollbar { display: none; }
+  .lab-tools > *, .lab-filters > * { flex: none; }
+  .lab-tools > .lab-title { order: -3; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #lab-cam, #lab-rec { order: -2; }
+  #lab-use { order: -1; }
+  .lab-tools .lab-who { margin-left: 0; }
+  .lab-filters label { white-space: nowrap; }
+  /* 크게 보기 먼저, 카드는 두 줄 */
+  .lab-layout { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+  .lab-left, .lab-right { min-width: 0; }
+  .lab-right { order: -1; position: static; }
+  .lab-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab-grid > p { grid-column: 1 / -1; }
+  .lab-notefld textarea { font-size: 16px; }
+  .lab-dhead { flex-wrap: nowrap; }
+  .lab-cut-head { flex-wrap: wrap; }
+  .shape-tools .tool, .shape-item { min-height: 44px; }
+  .shape-item .x { min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+  /* 클래스 칩: 화면 아래에 붙음 (그림 보고 아래 칩 누르기 → 다음 샘플) */
+  body.lab #lab-work:not([hidden]) #lab-classes:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; flex-wrap: nowrap; overflow-x: auto;
+    background: var(--card); border-top: 1px solid var(--ink); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); scrollbar-width: none; }
+  body.lab #lab-classes::-webkit-scrollbar { display: none; }
+  body.lab #lab-classes .lab-chip { flex: none; min-height: 44px; }
+  body.lab:has(#lab-work:not([hidden]) #lab-classes:not([hidden])) > main { padding-bottom: 72px; }
+}
+/* 사진 작업: 카메라 (전체 화면 겹침). 사진 작업에서만 열림 */
+@media all {
+  .cam { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: #000; color: #fff; }
+  .cam video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
+  .cam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .cam-flash.on { animation: cam-flash 80ms linear; }
+  @keyframes cam-flash { from { opacity: .9; } to { opacity: 0; } }
+  .cam-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; }
+  .cam-top button { min-width: 44px; min-height: 44px; background: rgba(17, 17, 17, .55); color: #fff; border: 1px solid #fff; font-size: 18px; }
+  .cam-bottom { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 8px calc(14px + env(safe-area-inset-bottom)); background: var(--ink); border-top: 1px solid #fff; }
+  .cam-chips { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .cam-chips .lab-chip { flex: none; min-height: 44px; color: var(--ink); }
+  .cam-chips .lab-chip.on { background: var(--ink); color: #fff; border-color: #fff; }
+  .cam-chips .lab-chip .n { font-family: var(--mono); }
+  .cam-shot { width: 64px; height: 64px; min-height: 64px; padding: 0; background: var(--sig); border: 3px solid #fff; }
+  .cam-shot:hover:not(:disabled) { background: var(--sig); border-color: #fff; }
+  .cam-shot:active { transform: scale(.94); }
+  body.cam-open { overflow: hidden; }
+}

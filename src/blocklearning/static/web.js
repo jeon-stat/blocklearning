@@ -738,7 +738,21 @@ function afterApp() {
   }
   wrapBtn("btn-folder", "folder-path", { dir: true }, "이미지 폴더 고르기", "이미지 zip 고르기");
   wrapBtn("btn-predict-csv", "predict-path", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, "CSV 파일 고르고 추론");      // ⑤ 추론
+  const predictFolder = $("btn-predict-folder") && $("btn-predict-folder").onclick;
   wrapBtn("btn-predict-folder", "predict-folder", { dir: true, files: true, zipAccept: "image/*,.zip", asFolder: true }, "그림 폴더 고르고 추론", "그림 고르고 추론");
+  const shot = $("btn-predict-photo");                    // 폰: 사진 찍고 추론 (찍은 사진을 줄여 모아 둔 사진들과 함께 그림 폴더 추론으로 — 결과 목록에 한 줄씩 늘어남)
+  if (shot && phone && predictFolder && window.DLPhoto) {
+    shot.hidden = false;
+    let shots = [], k = 0;
+    shot.onclick = async (ev) => {
+      const files = await DLPhoto.pickPhotos({ camera: true });
+      if (!files.length) return;
+      let f;
+      try { f = new File([await DLPhoto.shrink(files[0])], `사진 ${++k}.jpg`, { type: "image/jpeg" }); } catch (e) { return showErr(e); }
+      shots = [f].concat(shots).slice(0, 50);              // 최근 50장까지 (소리 녹음 추론과 같은 한도)
+      if (await putInto("predict-folder", shots.slice().reverse(), { asFolder: true }, shot)) predictFolder.call(shot, ev);
+    };
+  }
   wrapBtn("btn-predict-series", "predict-series", { dir: true, files: true, zipAccept: ".csv,.zip", asFolder: true }, "폴더 고르고 추론", "파일 고르고 추론");
   wrapBtn("btn-series-scan", "series-path", { dir: true }, "폴더 고르기", "zip 고르기");
   wrapBtn("btn-audio", "audio-path", { dir: true, only: /\.wav$/i }, "소리 폴더 고르기", "소리 zip 고르기");          // 소리: wav만 읽음 (나머지는 수만 셈)

@@ -73,12 +73,28 @@ function closePoly(pts, eps = 1e-3) {                   // 그리던 다각형 �
   if (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) <= eps) out.pop();
   return out.length >= 3 ? out : null;
 }
+function swipeDir(dx, dy) {                             // 손가락으로 민 거리 → 다음(1)·이전(-1)·아님(0): 옆으로 60px 넘게, 세로보다 확실히 많이
+  return Math.abs(dx) >= 60 && Math.abs(dx) > 1.5 * Math.abs(dy) ? (dx < 0 ? 1 : -1) : 0;
+}
+function pinchView(v0, f0, f1, k, n, minW = 8) {          // 차트 두 손가락: 시작 보기 [a, b], 시작·지금 가운데(가로 비율 0–1), 벌린 배율 k → 새 보기
+  const w0 = v0[1] - v0[0], w = Math.min(n, Math.max(Math.min(minW, n), w0 / k));
+  const at = v0[0] + f0 * w0;                            // 처음 두 손가락 가운데 아래 있던 자리가 지금 가운데 아래에
+  const a = Math.min(Math.max(0, at - f1 * w), n - w);
+  return [a, a + w];
+}
+function pinchZoom(z0, c0, c1, k, W, H, kMax = 8) {       // 그림 두 손가락: 시작 {k, x, y}, 시작·지금 가운데(칸 안 px), 벌린 배율 → 새 {k, x, y} (1배면 null)
+  const nk = Math.min(kMax, Math.max(1, z0.k * k));
+  if (nk <= 1.02) return null;
+  const px = (c0[0] - z0.x) / z0.k, py = (c0[1] - z0.y) / z0.k;   // 처음 가운데 아래의 그림 자리
+  const cl = (v, size) => Math.min(0, Math.max(size - size * nk, v));   // 그림이 칸 밖으로 빠져 빈 곳이 보이지 않게
+  return { k: nk, x: cl(c1[0] - px * nk, W), y: cl(c1[1] - py * nk, H) };
+}
 function progressText(c) {
   return `전체 ${c.total} · 정답 ${c.labeled} (사람 ${c.manual} · 규칙 ${c.rule} · 가져옴 ${c.import}` +
     (c.model ? ` · 모델 ${c.model}` : "") + `) · ` +
     `확인 안 함 ${c.unconfirmed} · 정답 없음 ${c.unlabeled}` + (c.error ? ` · 읽기 오류 ${c.error}` : "");
 }
-const API = { rangeSelect, keyAction, progressText, nextAfter, pxToRows, normBox, isDrag, shapeKind, moveShape, closePoly, circleR };
+const API = { rangeSelect, keyAction, progressText, nextAfter, pxToRows, normBox, isDrag, shapeKind, moveShape, closePoly, circleR, swipeDir, pinchView, pinchZoom };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof document === "undefined") return;           // node: 화면 없음
 
@@ -86,6 +102,41 @@ if (typeof document === "undefined") return;           // node: 화면 없음
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const WEB = !!window.DLS_WEB;
+// 손가락 기기 (폰·태블릿): 손가락 동작은 pointerType이 mouse가 아닐 때만 갈라짐 — 마우스·키보드 동작은 그대로
+const COARSE = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+const PHONE = () => innerWidth <= 640;
+const LONG_MS = 500, SLOP = 8;
+const buzz = () => { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(10); };
+let lastTouch = false;                                   // 마지막으로 누른 것이 손가락인지 (손가락 두 번 누르기가 dblclick으로 오는 것을 거름)
+document.addEventListener("pointerdown", (e) => { lastTouch = e.pointerType !== "mouse"; }, true);
+function longPress(el, sel, fire) {                     // el 안의 sel을 손가락으로 길게 누르면 fire(그 요소), 그 뒤 click은 버림
+  let t = null, x0 = 0, y0 = 0, hit = null;
+  const clear = () => { clearTimeout(t); t = null; };
+  el.addEventListener("pointerdown", (e) => {
+    hit = null;
+    clear();
+    if (e.pointerType === "mouse") return;
+    const target = e.target.closest(sel);
+    if (!target || !el.contains(target)) return;
+    x0 = e.clientX; y0 = e.clientY;
+    t = setTimeout(() => { t = null; hit = target; buzz(); fire(target); }, LONG_MS);
+  });
+  el.addEventListener("pointermove", (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > SLOP) clear(); });
+  for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, clear);
+  el.addEventListener("click", (e) => { if (hit) { hit = null; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  el.addEventListener("contextmenu", (e) => { if (lastTouch && e.target.closest(sel)) e.preventDefault(); });   // Android 길게 누르기 메뉴
+}
+const TOUCH = (id) => ({ move: "pointermove", up: "pointerup", cancel: "pointercancel", id });   // 끌기 이벤트 이름 (손가락: 그 손가락만)
+const MOUSE = { move: "mousemove", up: "mouseup", cancel: null, id: null };
+function follow(ev, mv, up) {                            // 끄는 동안 document에서 받기 → 그만두는 함수
+  const own = (f) => (x) => { if (ev.id === null || x.pointerId === ev.id) f(x); };
+  const m = own(mv), u = own((x) => { off(); up(x); }), c = own(() => { off(); up(null); });
+  const off = () => { document.removeEventListener(ev.move, m); document.removeEventListener(ev.up, u); if (ev.cancel) document.removeEventListener(ev.cancel, c); };
+  document.addEventListener(ev.move, m);
+  document.addEventListener(ev.up, u);
+  if (ev.cancel) document.addEventListener(ev.cancel, c);
+  return off;
+}
 const pathOf = (id) => (($(id).dataset.path || $(id).value) || "").trim();   // 웹: 칸에는 고른 이름, 실제 위치는 data-path
 async function api(path, body) {
   if (WEB) return window.DLS_WEB.api(path, body || {});
@@ -173,6 +224,7 @@ function sparks(ts, w, h, color) {                      // 여러 열: 위아래
 }
 // ------------------------------------------------------------ 소리: 스펙트로그램·파형 그림과 듣기 단추 (그리기·재생은 audio.js)
 const isAudioJob = () => !!(S.state && S.state.source.kind === "audio_folder");
+const isPhotoJob = () => !!(S.state && S.state.source.kind === "image_folder" && S.state.source.photos);   // 그림 없이 시작해 찍어 넣는 작업
 const RATE = 8000, TH = 16, TW = 32;                      // 토막 표본화율 · 카드 썸네일 (멜 16칸 × 시간 32칸) = Python audio.SR·THUMB_*
 const clipKey = (n) => "lab/" + n;
 const cssLen = (v) => (typeof v === "number" ? v + "px" : v);
@@ -225,6 +277,8 @@ function kindChanged() {
   $("lab-cut-box").hidden = $("lab-cut-len-box").hidden = true;
   $("lab-scan-info").hidden = false;
   AU.start = null;
+  PH.start = false;
+  $("lab-photo-start").hidden = !(k === "image_folder" && COARSE());
   $("lab-new-box").hidden = true;
 }
 
@@ -235,15 +289,22 @@ const MIC_ERR = { NotAllowedError: ["마이크 권한이 막혀 있습니다", "
   SecurityError: ["마이크 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 마이크를 허용하세요"],
   NotFoundError: ["마이크를 찾지 못했습니다", "마이크를 꽂고 다시 누르세요"],
   NoMediaDevices: ["이 주소에서는 브라우저가 마이크를 열지 않습니다", "localhost나 https 주소로 여세요"] };
-function pickAudioFiles(dir) {
-  return new Promise((resolve) => {
+async function pickAudioFiles(dir) {
+  const zip = dir && WEB && window.DLS_WEB.noDir();
+  const files = await new Promise((resolve) => {
     const inp = document.createElement("input");
     inp.type = "file";
-    inp.multiple = true;
-    if (dir) inp.webkitdirectory = true; else inp.accept = "audio/*,.wav,.mp3,.m4a,.ogg";
+    if (zip) inp.accept = ".zip,application/zip,application/x-zip-compressed";
+    else {
+      inp.multiple = true;
+      if (dir) inp.webkitdirectory = true; else inp.accept = "audio/*,.wav,.mp3,.m4a,.ogg";
+    }
     inp.onchange = () => resolve(Array.from(inp.files || []));
     inp.click();
   });
+  if (!zip || !files.length) return files;
+  try { return (await window.DLS_WEB.unzipFiles(files[0], { only: AUDIO_EXT })).map((x) => x.file); }
+  catch (e) { showError(e); return []; }
 }
 const SPLIT_NAMES = new Set(["train", "training", "test", "testing", "val", "valid", "validation", "dev", "eval", "학습", "훈련", "시험", "검증", "테스트"]);
 function classesFromPaths(items) {                      // 처음 정답 = 클래스 폴더 (Python data.class_folders와 같은 규칙): 고른 폴더 아래 경로로
@@ -360,6 +421,15 @@ $("lab-audio-rec").onclick = () => {                     // 녹음으로 시작:
   $("lab-cut-box").hidden = true;
   $("lab-cut-len-box").hidden = false;
 };
+const PH = { start: false };                              // 사진으로 시작: 그림 없이 클래스만으로 만들고 [● 찍기]로 넣음
+$("lab-photo-start").onclick = () => {
+  PH.start = true;
+  $("lab-folder").value = "사진";                          // 작업 이름 (웹 보관함 이름·설치형 기본 작업 파일 이름)
+  delete $("lab-folder").dataset.path;
+  $("lab-file").value = "";
+  $("lab-new-box").hidden = false;
+  $("lab-scan-info").hidden = true;
+};
 $("lab-cut").onchange = startAudioInfo;
 $("lab-cut-len").onchange = startAudioInfo;
 async function newAudioJob(classes) {
@@ -390,6 +460,8 @@ $("lab-purpose").onchange = () => {                       // 이상 탐지: 클�
   if ($("lab-purpose").value === "anomaly") { $("lab-classes-input").value = "정상, 이상"; if ($("lab-schema").value === "number") $("lab-schema").value = "class"; }
 };
 async function scan(column) {
+  PH.start = false;
+  $("lab-scan-info").hidden = false;
   const path = pathOf("lab-folder");
   if (!path) return showMessage(WEB ? "데이터를 먼저 고르세요" : "경로를 넣으세요", WEB ? "[데이터 고르기]로 폴더(또는 표 CSV)를 고르세요" : "데이터 폴더(또는 표 CSV)의 전체 경로");
   if ($("lab-kind").value === "long_table") return scanLong(path, column);
@@ -441,10 +513,17 @@ function extraSync() {                                  // 기준 열은 '함께
 }
 $("lab-column").onchange = extraSync;
 $("lab-extra-cols").onchange = extraSync;
-$("lab-folder").oninput = () => { $("lab-new-box").hidden = true; $("lab-file").value = ""; delete $("lab-folder").dataset.path; };
+$("lab-folder").oninput = () => { PH.start = false; $("lab-new-box").hidden = true; $("lab-file").value = ""; delete $("lab-folder").dataset.path; };
 $("lab-new").onclick = async () => {
   const classes = $("lab-classes-input").value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
   if ($("lab-kind").value === "audio_folder") return newAudioJob(classes);
+  if ($("lab-kind").value === "image_folder" && PH.start) {
+    try {
+      start(await L("new", { kind: "image_folder", schema: $("lab-schema").value, classes, purpose: $("lab-purpose").value,
+        file: $("lab-file").value.trim(), name: $("lab-folder").value.trim() || "사진" }));
+    } catch (e) { showError(e); }
+    return;
+  }
   try {
     const k = $("lab-kind").value, series = k === "series_folder" || k === "long_table";
     const columns = series ? [...document.querySelectorAll("#lab-extra-cols input:checked")].map((b) => b.value) : [];
@@ -469,7 +548,14 @@ function start(st) {
   if (window.DLAudio) { DLAudio.stop(); DLAudio.clear("lab/"); }   // 다른 작업의 같은 이름 토막을 듣지 않게
   setState(st);
   if (st.missing) showMessage(`작업 파일에 정답이 있지만 폴더에서 사라진 샘플 ${st.missing}개`, "그 정답은 작업 파일에 남아 있고 내보내기에서는 빠집니다");
-  loadItems();
+  loadItems().then(() => { if (PHONE() && !S.cur) openFirst(); });
+}
+function openFirst() {                                   // 폰: 크게 보기가 비지 않게 첫 '정답 없음' 샘플 (없으면 첫 샘플)
+  const it = S.items.find((x) => (x.label === null || x.label === undefined) && !(x.segments || []).length && !(x.boxes || []).length) || S.items[0];
+  if (!it) return;
+  S.cur = it.name; S.sel = new Set([it.name]); S.anchor = it.name;
+  renderGrid();
+  loadDetail(it.name);
 }
 
 // ------------------------------------------------------------ 상태 표시 (진행 막대, 클래스)
@@ -535,7 +621,15 @@ function setState(st) {
   if (au) { $("lab-f-cluster").value = ""; $("lab-f-conflict").checked = false; }   // 숨긴 거르기가 앞 작업 값으로 걸리지 않게
   if (au) for (const id of ["lab-tool-rule", "lab-suggest", "lab-deep", "lab-tool-import", "lab-normal-cand", "lab-export-normal", "lab-tool-column"]) $(id).hidden = true;
   for (const id of ["lab-rec-class-box", "lab-rec", "lab-rec-meter", "lab-add-audio", "lab-export-audio"]) $(id).hidden = !au;
-  $("lab-export-note").hidden = au;                      // 소리는 클래스 폴더 묶음이 본 내보내기 (studio 소리 폴더에는 정답 표 칸이 없음)
+  $("lab-export-note").hidden = au;
+  const ph = !!st.source.photos;                          // 사진 작업: 찍기·사진 더하기
+  for (const id of ["lab-cam", "lab-add-photo", "lab-photo-class-box"]) $(id).hidden = !ph;
+  if (ph) {
+    const pc = $("lab-photo-class"), keepP = pc.value, hadP = pc.options.length;
+    pc.innerHTML = st.classes.map((k) => `<option value="${esc(k.name)}">${esc(k.name)}</option>`).join("") + `<option value="">정답 없음</option>`;
+    pc.value = hadP && [...pc.options].some((o) => o.value === keepP) ? keepP : st.classes.length ? st.classes[0].name : "";
+    if (CAM.box) camChips();
+  }                      // 소리는 클래스 폴더 묶음이 본 내보내기 (studio 소리 폴더에는 정답 표 칸이 없음)
   if (!WEB) $("lab-export-go").textContent = au ? "정답 표 CSV로 저장" : "내보내기";   // 설명 글을 숨기므로 단추 이름으로 (웹은 labels.js가 정함)
   if (!au) { $("lab-add").hidden = true; return; }
   $("lab-title").textContent += ` · ${st.source.seconds}초`;
@@ -555,12 +649,15 @@ $("lab-classes").onclick = async (e) => {
   if (isRegion()) { S.brush = Number(b.dataset.i); if (S.detail) renderDetail(); return; }   // 구간·상자: 붓 고르기
   applyLabel(Number(b.dataset.i));
 };
-$("lab-classes").ondblclick = async (e) => {
-  const b = e.target.closest(".lab-chip[data-i]");
-  if (!b) return;
+async function renameClass(b) {
   const old = S.state.classes[Number(b.dataset.i)].name, nw = prompt(`'${old}'의 새 이름 (붙은 정답도 함께 바뀜)`, old);
   if (nw && nw !== old) try { setState(await L("classes", { op: "rename", name: old, new: nw })); loadItems(); } catch (err) { showError(err); }
+}
+$("lab-classes").ondblclick = (e) => {
+  const b = e.target.closest(".lab-chip[data-i]");
+  if (b) renameClass(b);
 };
+longPress($("lab-classes"), ".lab-chip[data-i]", renameClass);
 
 // ------------------------------------------------------------ 격자
 async function loadItems(find) {                          // find: 그 샘플이 있는 쪽으로 (방금 녹음한 토막)
@@ -587,12 +684,25 @@ function renderGrid() {
       `${it.note ? `<span class="lab-note" title="${esc(it.note)}">✎</span>` : ""}${it.conflict ? `<span class="lab-conf" title="다른 작업자와 정답이 다름">⚠</span>` : ""}</div></div>`;
   }).join("") : `<p class="muted">이 조건에 맞는 샘플이 없습니다.</p>`;
   $("lab-page").textContent = `${S.total}개 · ${S.page + 1} / ${S.pages} 쪽` + (S.sel.size > 1 ? ` · ${S.sel.size}개 고름` : "");
+  if (S.sel.size > 1 && COARSE()) {                       // 손가락: 여러 개 고른 것 모두 풀기 (Esc 대신)
+    $("lab-page").insertAdjacentHTML("beforeend", ` <button id="lab-sel-clear" class="x" aria-label="모두 풀기">✕</button>`);
+    $("lab-sel-clear").onclick = () => { S.sel = new Set(S.cur && names().includes(S.cur) ? [S.cur] : []); S.multi = false; renderGrid(); };
+  }
+  if (!S.sel.size) S.multi = false;
 }
+function toggleSel(n) {
+  S.sel.has(n) ? S.sel.delete(n) : S.sel.add(n);
+  S.anchor = n;
+  if (!S.sel.size) S.multi = false;
+  renderGrid();
+}
+longPress($("lab-grid"), ".lab-card", (c) => { S.multi = true; toggleSel(c.dataset.n); });
 const names = () => S.items.map((x) => x.name);
 $("lab-grid").onclick = (e) => {
   const c = e.target.closest(".lab-card");
   if (!c || e.target.closest(".snd")) return;              // 스피커는 듣기만 (audio.js가 처리)
   const n = c.dataset.n;
+  if (S.multi && !e.shiftKey && !e.ctrlKey && !e.metaKey) return toggleSel(n);   // 손가락으로 여러 개 고르는 중
   if (e.shiftKey && S.anchor) { S.sel = new Set(rangeSelect(names(), S.anchor, n)); }
   else if (e.ctrlKey || e.metaKey) { S.sel.has(n) ? S.sel.delete(n) : S.sel.add(n); S.anchor = n; }
   else { S.sel = new Set([n]); S.anchor = n; }
@@ -604,6 +714,25 @@ $("lab-grid").onclick = (e) => {
 };
 for (const id of ["lab-f-label", "lab-f-by", "lab-f-unconfirmed", "lab-f-error", "lab-sort", "lab-desc", "lab-f-who", "lab-f-conflict"]) $(id).onchange = () => { S.page = 0; loadItems(); };
 $("lab-prev-page").onclick = () => { if (S.page > 0) { S.page--; loadItems(); } };
+(() => {                                                 // 크게 보기를 손가락으로 왼쪽·오른쪽 밀기 = 다음·이전 (클래스·숫자 작업 — 도형·구간은 밀기가 그리기)
+  let sw = null;
+  const box = $("lab-detail");
+  box.addEventListener("pointerdown", (e) => {
+    sw = null;
+    if (e.pointerType === "mouse" || !e.isPrimary || isRegion() || !S.detail) return;
+    const el = e.target.closest(".lab-bigimg, #lab-big, .lab-spec, .lab-wave, .lab-row");
+    if (!el || (el.id === "lab-big" && S.view[1] - S.view[0] < S.detail.values.length - 1.5)) return;   // 확대한 차트는 끌어서 옮김
+    sw = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
+  box.addEventListener("pointerup", (e) => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const d = swipeDir(e.clientX - sw.x, e.clientY - sw.y);
+    sw = null;
+    if (d) move(d);
+  });
+  box.addEventListener("pointercancel", () => { sw = null; });
+  document.addEventListener("pointerdown", (e) => { if (!e.isPrimary) sw = null; }, true);   // 두 손가락 = 확대
+})();
 $("lab-next-page").onclick = () => { if (S.page < S.pages - 1) { S.page++; loadItems(); } };
 
 // ------------------------------------------------------------ 크게 보기 (휠 확대, 끌어서 이동, 두 번 클릭 원래대로)
@@ -625,7 +754,7 @@ function dotR(px = 6) {                                  // 화면에서 px 크�
   return r && r.width ? [(px * 1000) / r.width, (px * 1000) / r.height] : [px * 2, px * 2];
 }
 function boxOverlay() {                                  // 그림 위 도형 (0–1 비율을 viewBox 1000으로)
-  const [rx, ry] = dotR(6), [hx, hy] = dotR(4), [gx, gy] = dotR(12), V = (v) => (v * 1000).toFixed(1);
+  const [rx, ry] = dotR(6), [hx, hy] = dotR(4), [gx, gy] = dotR(COARSE() ? 22 : 12), V = (v) => (v * 1000).toFixed(1);
   const hit = (attr, x, y, title) => `<ellipse ${attr} cx="${V(x)}" cy="${V(y)}" rx="${gx}" ry="${gy}" class="shape-hit"><title>${title}</title></ellipse>`;   // 누르는 범위는 넓게
   const label = (x, y, k, c) => `<text x="${V(x) * 1 + 6}" y="${V(y) * 1 + 28}" font-size="26" fill="${c}" class="shape-text">${esc(k)}</text>`;
   let s = (S.boxes || []).map((sh, i) => {
@@ -682,7 +811,9 @@ function shapeTools() {
     [["box", "상자", "B", '<rect x="4" y="6" width="16" height="12" rx="1.5"/>'], ["poly", "다각형", "P", '<path d="M12 3l8 6-3 11H7L4 9z"/>'],
       ["circle", "원", "R", '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>'],
       ["pt", "점", "O", '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/>']]
-      .map(([id, name, key, d]) => `<button data-tool="${id}" class="tool${t === id ? " on" : ""}" title="${name} (${key})"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${d}</svg>${name}<kbd>${key}</kbd></button>`).join("") + `</div>`;
+      .map(([id, name, key, d]) => `<button data-tool="${id}" class="tool${t === id ? " on" : ""}" title="${name} (${key})"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${d}</svg>${name}<kbd>${key}</kbd></button>`).join("") +
+    (COARSE() ? (S.polyDraft ? `<button data-act="close" class="tool"${S.polyDraft.length < 3 ? " disabled" : ""}>닫기</button><button data-act="undo-pt" class="tool">점 지우기</button>` : "") +
+      `<button data-act="copy-prev" class="tool">이전 그대로</button>` : "") + `</div>`;
 }
 const imgSrc = (name) => (WEB ? `data-lname="${esc(name)}"` : `src="/api/label/file?name=${encodeURIComponent(name)}"`);
 function fillImages() {                                  // 웹: 그림 원본을 브라우저 안에서 읽어 넣음
@@ -773,14 +904,14 @@ function renderDetail() {
     : isSeg() ? `<div class="lab-dlabels"><span class="muted">붓:</span>${S.state.classes.map((k, i) => `<button class="lab-chip${S.brush === i ? " on" : ""}" data-brush="${i}" style="--c:${colorOf(k.name)}"><span class="key">${i + 1}</span>${esc(k.name)}</button>`).join("")}` +
       `<button class="lab-chip${S.brush == null ? " on" : ""}" data-brush="">0 지우개</button>` + (has && !d.confirmed ? `<button id="lab-d-confirm" class="lab-chip">Enter 확인</button>` : "") + `</div>` +
       `<div class="lab-seglist">${(d.segments || []).map(([a, b, c]) => `<span class="lab-tag" style="--c:${colorOf(c)}">${esc(c)} ${Number(a)}–${Number(b)}</span>`).join(" ") || '<span class="muted">구간 없음</span>'}</div>`
-    : isNum() ? `<div class="row lab-dlabels"><input id="lab-d-num" type="number" step="any" value="${has ? esc(d.label) : ""}" placeholder="숫자 정답">` +
+    : isNum() ? `<div class="row lab-dlabels"><input id="lab-d-num" type="number" step="any" inputmode="decimal" enterkeyhint="next" value="${has ? esc(d.label) : ""}" placeholder="숫자 정답">` +
       `<button id="lab-d-num-go" class="primary">넣기 (Enter)</button><button id="lab-d-clear" class="lab-chip">지우기</button>` +
       (has && !d.confirmed ? `<button id="lab-d-confirm" class="lab-chip">확인</button>` : "") + `</div>`
       : `<div class="lab-dlabels">${btns}<button id="lab-d-clear" class="lab-chip">0 지우기</button>` +
       (has && !d.confirmed ? `<button id="lab-d-confirm" class="lab-chip">Enter 확인</button>` : "") + `</div>`) +
     `<div class="muted">정답: ${isBox() ? ((S.boxes || []).length ? `도형 ${S.boxes.length}개` : "도형 없음") : isSeg() ? ((d.segments || []).length ? `구간 ${d.segments.length}개 (${BY_NAME[d.by] || "-"}${d.confirmed ? ", 확인됨" : ", 확인 안 함"})` : "구간 없음")
       : has ? `${esc(labelText(d.label))} (${BY_NAME[d.by] || "-"}${d.confirmed ? ", 확인됨" : ", 확인 안 함"})` : "없음"}</div>` +
-    (d.audio ? `<div class="row"><button id="lab-d-del" class="lab-del">이 소리 지우기</button></div>` : "") +
+    (d.audio || isPhotoJob() ? `<div class="row"><button id="lab-d-del" class="lab-del">${d.audio ? "이 소리 지우기" : "이 사진 지우기"}</button></div>` : "") +
     (d.conflict ? `<div class="lab-conflict">⚠ 충돌: ${esc(d.conflict.who || "다른 작업자")}의 정답은 <b>${esc(conflictText(d.conflict))}</b>` +
       `<div class="row"><button id="lab-res-mine">내 것 유지</button><button id="lab-res-theirs">그쪽 것으로</button></div></div>` : "") +
     (d.who ? `<div class="muted">작업자: ${esc(d.who)}</div>` : "") +
@@ -814,6 +945,11 @@ function renderDetail() {
     renderDetail();
   }));
   $("lab-detail").querySelectorAll("[data-tool]").forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+  $("lab-detail").querySelectorAll(".shape-tools [data-act]").forEach((b) => (b.onclick = () => {   // 손가락: 키 대신 단추 (Enter·Backspace·C)
+    if (b.dataset.act === "close") finishPoly();
+    else if (b.dataset.act === "undo-pt" && S.polyDraft) dropLastVertex();
+    else if (b.dataset.act === "copy-prev") copyPrevShapes();
+  }));
   $("lab-detail").querySelectorAll("[data-shape]").forEach((b) => (b.onclick = (e) => {
     const i = Number(b.dataset.shape);
     if (e.target.closest("[data-del-shape]")) { S.boxes.splice(i, 1); S.boxSel = null; return saveBoxes().then(renderDetail); }
@@ -861,85 +997,193 @@ function finishPoly() {                                   // 그리던 다각형
 function bindBoxes() {                                   // 도형 그리기·고르기·옮기기·크기·꼭짓점 (상자·다각형·원·점)
   const svg = $("lab-boxsvg");
   if (!svg) return;
+  applyImgZoom();
   const pt = (e) => { const r = svg.getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; };
-  const tool = () => S.tool || "box";
   svg.onmousemove = (e) => { if (S.polyDraft) { S.polyHover = pt(e); redrawBoxes(); } };
   svg.onmouseleave = () => { if (S.polyDraft) { S.polyHover = null; redrawBoxes(); } };
-  svg.ondblclick = (e) => { if (S.polyDraft) { e.preventDefault(); finishPoly(); } };
+  svg.ondblclick = (e) => { if (S.polyDraft && !lastTouch) { e.preventDefault(); finishPoly(); } };
   svg.onmousedown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const [px, py] = pt(e), t = e.target.dataset;
-    if (S.polyDraft) {                                    // 다각형 그리는 중: 첫 점 = 닫기, 아니면 꼭짓점 추가
+    shapeDown(e, pt, MOUSE);
+  };
+  svg.onpointerdown = (e) => {                            // 손가락: 한 손가락 = 마우스와 같은 그리기, 두 손가락 = 그림 확대·이동 (그리던 것은 취소)
+    if (e.pointerType === "mouse") return;
+    e.preventDefault();
+    try { svg.setPointerCapture(e.pointerId); } catch (err) { /* 없어도 됨 */ }
+    BZ.pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (BZ.pts.size === 1) BZ.cancel = shapeDown(e, pt, TOUCH(e.pointerId)) || null;
+    else if (BZ.pts.size === 2) { if (BZ.cancel) BZ.cancel(); BZ.cancel = null; startImgPinch(); }
+  };
+}
+// 도형 하나 누르기·끌기 (마우스·손가락 같음). 손가락만 다른 것: 다각형 꼭짓점·점은 뗀 자리에 (대고 끌어 맞춤), 꼭짓점 길게 누르기 = 지우기,
+// 빈 곳 두 번 누르기 = 그림 확대 원래대로. → 그만두는 함수 (두 번째 손가락이 닿으면 하던 것을 되돌림)
+function shapeDown(e, pt, ev) {
+  const touch = ev !== MOUSE, tool = () => S.tool || "box";
+  const [px, py] = pt(e), t = e.target.dataset;
+  const brush = () => S.state.classes[S.brush == null ? 0 : S.brush];
+  if (S.polyDraft) {                                    // 다각형 그리는 중: 첫 점 = 닫기, 아니면 꼭짓점 추가
+    if (!touch) {
       if (t.first && S.polyDraft.length >= 3) return finishPoly();
       S.polyDraft.push([px, py]);
       return redrawBoxes();
     }
-    let mode = null, orig = null, j = null;
-    const sel = S.boxSel != null ? S.boxes[S.boxSel] : null;
-    if (t.v !== undefined && sel && shapeKind(sel) === "poly") {
-      j = Number(t.v);
-      if (e.altKey) {                                     // Alt+꼭짓점: 지우기 (3개는 남김)
-        if (sel[1].length <= 3) return showMessage("다각형은 꼭짓점이 3개 이상이어야 합니다");
-        sel[1].splice(j, 1);
-        return saveBoxes().then(renderDetail);
-      }
-      mode = "vertex";
-    } else if (t.mid !== undefined && sel && shapeKind(sel) === "poly") {   // 변 가운데: 꼭짓점을 넣고 바로 끌기
-      j = Number(t.mid) + 1;
-      sel[1].splice(j, 0, [px, py]);
-      mode = "vertex";
-    } else if (t.h && sel) { mode = "resize"; orig = JSON.parse(JSON.stringify(sel)); }
-    else if (t.i !== undefined) { S.boxSel = Number(t.i); mode = "move"; orig = JSON.parse(JSON.stringify(S.boxes[S.boxSel])); }
-    else if (tool() === "poly") { S.boxSel = null; S.polyDraft = [[px, py]]; S.polyHover = null; return renderDetail(); }
-    else if (tool() === "circle") { S.boxSel = null; mode = "circle"; }
-    else if (tool() === "pt") {
-      const k = S.state.classes[S.brush == null ? 0 : S.brush];
-      if (!k) return showMessage("그릴 클래스가 없습니다", "클래스를 먼저 더하세요");
-      S.boxes = (S.boxes || []).concat([["pt", px, py, k.name]]);
-      S.boxSel = S.boxes.length - 1;
-      return saveBoxes().then(renderDetail);
-    } else { S.boxSel = null; mode = "draw"; }
+    const first = !!t.first && S.polyDraft.length >= 3;
+    S.polyHover = [px, py];                               // 손가락: 대고 있는 동안 고무줄, 떼면 그 자리에 꼭짓점
     redrawBoxes();
     let moved = false;
-    const mv = (ev) => {
-      const [qx, qy] = pt(ev);
-      moved = moved || isDrag(e.clientX, e.clientY, ev.clientX, ev.clientY);
-      if (!moved) return;
-      if (mode === "draw") S.boxDraft = normBox(px, py, qx, qy) || [Math.min(px, qx), Math.min(py, qy), 0, 0];
-      else if (mode === "circle") S.circleDraft = [px, py, circleR(px, py, qx, qy, aspect())];
-      else if (mode === "move") S.boxes[S.boxSel] = moveShape(orig, qx - px, qy - py);
-      else if (mode === "vertex") S.boxes[S.boxSel][1][j] = [qx, qy];
-      else if (shapeKind(orig) === "circle") {               // 원 반지름: 가운데에서 마우스까지
-        const r = circleR(orig[1], orig[2], qx, qy, aspect());
-        if (r >= 0.005) S.boxes[S.boxSel] = ["circle", orig[1], orig[2], r, orig[4]];
-      } else {
-        const [x, y, , , k] = orig, nb = normBox(x, y, qx, qy);
-        if (nb) S.boxes[S.boxSel] = [...nb, k];
-      }
+    return follow(ev, (m) => {
+      moved = moved || Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > SLOP;
+      S.polyHover = pt(m);
       redrawBoxes();
-    };
-    const up = async (ev) => {
-      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
-      if (mode === "draw") {
-        const [qx, qy] = pt(ev), nb = moved ? normBox(px, py, qx, qy) : null;
-        S.boxDraft = null;
-        const k = S.state.classes[S.brush == null ? 0 : S.brush];
-        if (nb && k) { S.boxes = (S.boxes || []).concat([[...nb, k.name]]); S.boxSel = S.boxes.length - 1; await saveBoxes(); }
-        renderDetail();
-      } else if (mode === "circle") {
-        const [qx, qy] = pt(ev), r = moved ? circleR(px, py, qx, qy, aspect()) : 0;
-        S.circleDraft = null;
-        const k = S.state.classes[S.brush == null ? 0 : S.brush];
-        if (!k) showMessage("그릴 클래스가 없습니다", "클래스를 먼저 더하세요");
-        else if (r >= 0.005) { S.boxes = (S.boxes || []).concat([["circle", +px.toFixed(5), +py.toFixed(5), +r.toFixed(5), k.name]]); S.boxSel = S.boxes.length - 1; await saveBoxes(); }
-        renderDetail();
-      } else if (moved || mode === "vertex") { await saveBoxes(); renderDetail(); }
-      else renderDetail();
-    };
-    document.addEventListener("mousemove", mv);
-    document.addEventListener("mouseup", up);
+    }, (u) => {
+      S.polyHover = null;
+      if (!u || !S.polyDraft) return redrawBoxes();
+      if (first && !moved) return finishPoly();
+      S.polyDraft.push(pt(u));
+      renderDetail();
+    });
+  }
+  let mode = null, orig = null, j = null, lp = null, off = () => {};
+  const sel = S.boxSel != null ? S.boxes[S.boxSel] : null;
+  const before = sel ? JSON.parse(JSON.stringify(sel)) : null;   // 두 번째 손가락이 닿으면 되돌릴 모양
+  if (t.v !== undefined && sel && shapeKind(sel) === "poly") {
+    j = Number(t.v);
+    if (e.altKey) {                                     // Alt+꼭짓점: 지우기 (3개는 남김)
+      if (sel[1].length <= 3) return showMessage("다각형은 꼭짓점이 3개 이상이어야 합니다");
+      sel[1].splice(j, 1);
+      return saveBoxes().then(renderDetail);
+    }
+    mode = "vertex";
+    if (touch) lp = setTimeout(() => {                   // 손가락: 꼭짓점 길게 누르기 = 지우기 (3개는 남김)
+      lp = "fired";
+      off();
+      buzz();
+      if (sel[1].length <= 3) return showMessage("다각형은 꼭짓점이 3개 이상이어야 합니다");
+      sel[1].splice(j, 1);
+      saveBoxes().then(renderDetail);
+    }, LONG_MS);
+  } else if (t.mid !== undefined && sel && shapeKind(sel) === "poly") {   // 변 가운데: 꼭짓점을 넣고 바로 끌기
+    j = Number(t.mid) + 1;
+    sel[1].splice(j, 0, [px, py]);
+    mode = "vertex";
+  } else if (t.h && sel) { mode = "resize"; orig = JSON.parse(JSON.stringify(sel)); }
+  else if (t.i !== undefined) { S.boxSel = Number(t.i); mode = "move"; orig = JSON.parse(JSON.stringify(S.boxes[S.boxSel])); }
+  else if (touch && (tool() === "poly" || tool() === "pt")) mode = "tap";   // 손가락: 뗀 자리에 첫 꼭짓점·점
+  else if (tool() === "poly") { S.boxSel = null; S.polyDraft = [[px, py]]; S.polyHover = null; return renderDetail(); }
+  else if (tool() === "circle") { S.boxSel = null; mode = "circle"; }
+  else if (tool() === "pt") {
+    const k = brush();
+    if (!k) return showMessage("그릴 클래스가 없습니다", "클래스를 먼저 더하세요");
+    S.boxes = (S.boxes || []).concat([["pt", px, py, k.name]]);
+    S.boxSel = S.boxes.length - 1;
+    return saveBoxes().then(renderDetail);
+  } else { S.boxSel = null; mode = "draw"; }
+  const selAt = S.boxSel, back = orig || before;
+  redrawBoxes();
+  let moved = false;
+  const mv = (m) => {
+    const [qx, qy] = pt(m);
+    moved = moved || (touch ? Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > SLOP : isDrag(e.clientX, e.clientY, m.clientX, m.clientY));
+    if (!moved) return;
+    if (lp && lp !== "fired") { clearTimeout(lp); lp = null; }
+    if (mode === "tap") return;
+    if (mode === "draw") S.boxDraft = normBox(px, py, qx, qy) || [Math.min(px, qx), Math.min(py, qy), 0, 0];
+    else if (mode === "circle") S.circleDraft = [px, py, circleR(px, py, qx, qy, aspect())];
+    else if (mode === "move") S.boxes[S.boxSel] = moveShape(orig, qx - px, qy - py);
+    else if (mode === "vertex") S.boxes[S.boxSel][1][j] = [qx, qy];
+    else if (shapeKind(orig) === "circle") {               // 원 반지름: 가운데에서 마우스까지
+      const r = circleR(orig[1], orig[2], qx, qy, aspect());
+      if (r >= 0.005) S.boxes[S.boxSel] = ["circle", orig[1], orig[2], r, orig[4]];
+    } else {
+      const [x, y, , , k] = orig, nb = normBox(x, y, qx, qy);
+      if (nb) S.boxes[S.boxSel] = [...nb, k];
+    }
+    redrawBoxes();
   };
+  const up = async (u) => {
+    if (lp && lp !== "fired") clearTimeout(lp);
+    if (!u) {                                             // 취소 (두 번째 손가락·브라우저가 가져감): 하던 것을 되돌림
+      S.boxDraft = null; S.circleDraft = null;
+      if (selAt != null && S.boxes[selAt] && back) S.boxes[selAt] = back;
+      return redrawBoxes();
+    }
+    if (mode === "tap") {
+      const [qx, qy] = pt(u);
+      if (tool() === "poly") { S.boxSel = null; S.polyDraft = [[qx, qy]]; S.polyHover = null; return renderDetail(); }
+      const k = brush();
+      if (!k) return showMessage("그릴 클래스가 없습니다", "클래스를 먼저 더하세요");
+      S.boxes = (S.boxes || []).concat([["pt", qx, qy, k.name]]);
+      S.boxSel = S.boxes.length - 1;
+      return saveBoxes().then(renderDetail);
+    }
+    if (mode === "draw") {
+      const [qx, qy] = pt(u), nb = moved ? normBox(px, py, qx, qy) : null;
+      S.boxDraft = null;
+      const k = brush();
+      if (nb && k) { S.boxes = (S.boxes || []).concat([[...nb, k.name]]); S.boxSel = S.boxes.length - 1; await saveBoxes(); }
+      else if (touch && !moved && doubleTap(u)) S.imgZoom = null;   // 손가락: 빈 곳 두 번 누르기 = 확대 원래대로
+      renderDetail();
+    } else if (mode === "circle") {
+      const [qx, qy] = pt(u), r = moved ? circleR(px, py, qx, qy, aspect()) : 0;
+      S.circleDraft = null;
+      const k = brush();
+      if (!k) showMessage("그릴 클래스가 없습니다", "클래스를 먼저 더하세요");
+      else if (r >= 0.005) { S.boxes = (S.boxes || []).concat([["circle", +px.toFixed(5), +py.toFixed(5), +r.toFixed(5), k.name]]); S.boxSel = S.boxes.length - 1; await saveBoxes(); }
+      else if (touch && !moved && doubleTap(u)) S.imgZoom = null;
+      renderDetail();
+    } else if (moved || mode === "vertex") { await saveBoxes(); renderDetail(); }
+    else { if (touch && doubleTap(u)) S.imgZoom = null; renderDetail(); }   // 도형 위 두 번 누르기도 확대 원래대로
+  };
+  off = follow(ev, mv, up);
+  return () => { off(); up(null); };
+}
+// 그림 칸 확대·이동 (손가락 두 개): 그림과 도형 칸을 함께 옮김 — 도형 자리(pt)는 화면 위치로 재므로 그대로 맞음
+const BZ = { pts: new Map(), cancel: null, pinch: null, tap: null };
+function applyImgZoom() {
+  const w = document.querySelector(".lab-boxwrap");
+  if (!w) return;
+  const z = S.imgZoom, tf = z ? `translate(${z.x}px, ${z.y}px) scale(${z.k})` : "";
+  w.classList.toggle("zoomed", !!z);
+  for (const el of w.querySelectorAll(".lab-boximg, #lab-boxsvg")) { el.style.transformOrigin = "0 0"; el.style.transform = tf; }
+}
+function startImgPinch() {
+  const w = document.querySelector(".lab-boxwrap");
+  if (!w) return;
+  const [a, b] = [...BZ.pts.values()], r = w.getBoundingClientRect();
+  BZ.pinch = { z0: S.imgZoom || { k: 1, x: 0, y: 0 }, d0: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), c0: [(a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top] };
+}
+function doubleTap(u) {                                  // 손가락 두 번 누르기 (300ms·20px 안)
+  const now = Date.now(), last = BZ.tap;
+  BZ.tap = { t: now, x: u.clientX, y: u.clientY };
+  if (last && now - last.t < 300 && Math.hypot(u.clientX - last.x, u.clientY - last.y) < 20) { BZ.tap = null; return true; }
+  return false;
+}
+document.addEventListener("pointermove", (e) => {
+  if (!BZ.pts.has(e.pointerId)) return;
+  BZ.pts.set(e.pointerId, [e.clientX, e.clientY]);
+  const w = document.querySelector(".lab-boxwrap");
+  if (!BZ.pinch || BZ.pts.size < 2 || !w) return;
+  const [a, b] = [...BZ.pts.values()], r = w.getBoundingClientRect(), p = BZ.pinch;
+  S.imgZoom = pinchZoom(p.z0, p.c0, [(a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top], Math.hypot(a[0] - b[0], a[1] - b[1]) / p.d0, r.width, r.height);
+  applyImgZoom();
+});
+for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, (e) => {
+  if (!BZ.pts.delete(e.pointerId)) return;
+  if (BZ.pts.size < 2) BZ.pinch = null;
+  if (!BZ.pts.size) BZ.cancel = null;
+});
+function copyPrevShapes() {                              // 이전 그림의 도형 그대로 (키 C · 손가락은 [이전 그대로])
+  const ns = names(), i = ns.indexOf(S.detail.name);
+  if (i > 0) L("item", { name: ns[i - 1] }).then(async (prev) => {
+    if (!(prev.boxes || []).length) return showMessage("이전 그림에 도형이 없습니다");
+    S.boxes = JSON.parse(JSON.stringify(prev.boxes)); await saveBoxes(); renderDetail();
+  }).catch(showError);
+}
+function dropLastVertex() {                              // 그리는 다각형의 마지막 꼭짓점 지우기 (Backspace · 손가락은 [점 지우기])
+  S.polyDraft.pop();
+  if (!S.polyDraft.length) S.polyDraft = null;
+  renderDetail();
 }
 document.addEventListener("keydown", (e) => {            // 도형 작업 단축키: B 상자 · P 다각형 · R 원 · O 점 · Backspace 마지막 꼭짓점 지우기
   if ($("lab-work").hidden || !isBox() || !S.detail) return;
@@ -949,9 +1193,7 @@ document.addEventListener("keydown", (e) => {            // 도형 작업 단축
   if (tools[k]) { e.preventDefault(); setTool(tools[k]); }
   else if (e.key === "Backspace" && S.polyDraft) {
     e.preventDefault();
-    S.polyDraft.pop();
-    if (!S.polyDraft.length) S.polyDraft = null;
-    renderDetail();
+    dropLastVertex();
   }
 });
 function redrawChart() {                                 // 차트만 바꿈 (메모·체크 상자는 그대로)
@@ -975,40 +1217,81 @@ function bindChart() {
   };
   svg.onmousedown = (e) => {
     e.preventDefault();                                  // 끄는 동안 글자가 선택되지 않게
-    if (isSeg() && !e.shiftKey) return paintDrag(e, svg);
-    const r = svg.getBoundingClientRect(), x0 = e.clientX, v0 = S.view.slice();
-    const mv = (ev) => {
-      const dx = ((ev.clientX - x0) / r.width) * (v0[1] - v0[0]), w = v0[1] - v0[0];
-      const a = Math.min(Math.max(0, v0[0] - dx), n - w);
-      S.view = [a, a + w];
-      redrawChart();
-    };
-    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
-    document.addEventListener("mousemove", mv);
-    document.addEventListener("mouseup", up);
+    if (isSeg() && !e.shiftKey) return paintDrag(e, svg, MOUSE);
+    panDrag(e, svg, MOUSE);
+  };
+  svg.onpointerdown = (e) => {
+    if (e.pointerType === "mouse") return;
+    e.preventDefault();
+    CT.pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (CT.pts.size === 1) CT.cancel = isSeg() ? paintDrag(e, svg, TOUCH(e.pointerId)) : panDrag(e, svg, TOUCH(e.pointerId));
+    else if (CT.pts.size === 2) {
+      if (CT.cancel) CT.cancel();
+      CT.cancel = null;
+      const [a, b] = [...CT.pts.values()], r = svg.getBoundingClientRect();
+      CT.pinch = { v0: S.view.slice(), d0: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), f0: ((a[0] + b[0]) / 2 - r.left) / r.width };
+    }
   };
   svg.ondblclick = () => { S.view = [0, Math.max(1, n)]; redrawChart(); };
 }
-function paintDrag(e, svg) {                             // 구간 칠하기: 끈 범위를 붓 클래스로 (0 = 지우개)
+function panDrag(e, svg, ev) {                           // 차트 끌어 옮기기 → 그만두는 함수
+  const n = S.detail.values.length - 1, r = svg.getBoundingClientRect(), x0 = e.clientX, v0 = S.view.slice();
+  return follow(ev, (m) => {
+    const dx = ((m.clientX - x0) / r.width) * (v0[1] - v0[0]), w = v0[1] - v0[0];
+    const a = Math.min(Math.max(0, v0[0] - dx), n - w);
+    S.view = [a, a + w];
+    redrawChart();
+  }, (u) => {
+    if (ev !== MOUSE && u && !isDrag(x0, e.clientY, u.clientX, u.clientY) && chartTap(u)) { S.view = [0, Math.max(1, n)]; redrawChart(); }
+  });
+}
+const CT = { pts: new Map(), cancel: null, pinch: null, tap: null };   // 차트 손가락
+function chartTap(u) {                                   // 손가락 두 번 누르기 (300ms·20px 안) = 원래대로
+  const now = Date.now(), last = CT.tap;
+  CT.tap = { t: now, x: u.clientX, y: u.clientY };
+  if (last && now - last.t < 300 && Math.hypot(u.clientX - last.x, u.clientY - last.y) < 20) { CT.tap = null; return true; }
+  return false;
+}
+document.addEventListener("pointermove", (e) => {
+  if (!CT.pts.has(e.pointerId)) return;
+  CT.pts.set(e.pointerId, [e.clientX, e.clientY]);
+  const svg = $("lab-big");
+  if (!CT.pinch || CT.pts.size < 2 || !svg || !S.detail) return;
+  const [a, b] = [...CT.pts.values()], r = svg.getBoundingClientRect(), p = CT.pinch;
+  const k = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])) / p.d0;
+  S.view = pinchView(p.v0, p.f0, ((a[0] + b[0]) / 2 - r.left) / r.width, k, Math.max(1, S.detail.values.length - 1));
+  redrawChart();
+});
+for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, (e) => {
+  if (!CT.pts.delete(e.pointerId)) return;
+  if (CT.pts.size < 2) CT.pinch = null;
+  if (!CT.pts.size) CT.cancel = null;
+});
+function paintDrag(e, svg, ev) {                         // 구간 칠하기: 끈 범위를 붓 클래스로 (0 = 지우개) → 그만두는 함수
   const r = svg.getBoundingClientRect(), W = 400, P = 30;
   const toSvg = (cx) => Math.min(W - 6, Math.max(P, ((cx - r.left) / r.width) * W));
   const frac = (sx) => (sx - P) / (W - P - 6);
   const x0 = toSvg(e.clientX), cx0 = e.clientX, cy0 = e.clientY;
   S.paintSel = [x0, x0];
-  const mv = (ev) => { S.paintSel = [x0, toSvg(ev.clientX)]; redrawChart(); };
-  const up = async (ev) => {
-    document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
-    const x1 = toSvg(ev.clientX), d = S.detail;
+  const mv = (m) => { S.paintSel = [x0, toSvg(m.clientX)]; redrawChart(); };
+  const up = async (u) => {
+    const d = S.detail;
     S.paintSel = null;
-    if (!isDrag(cx0, cy0, ev.clientX, ev.clientY)) { redrawChart(); return; }   // 누르기만 했으면 칠하지 않음
+    if (!u) { redrawChart(); return; }                     // 취소 (두 번째 손가락)
+    const x1 = toSvg(u.clientX);
+    if (!isDrag(cx0, cy0, u.clientX, u.clientY)) {          // 누르기만 했으면 칠하지 않음 (손가락 두 번 누르기 = 원래대로)
+      if (ev !== MOUSE && chartTap(u)) S.view = [0, Math.max(1, d.values.length - 1)];
+      redrawChart();
+      return;
+    }
     const [start, end] = pxToRows(frac(x0), frac(x1), S.view[0], S.view[1], d.values.length, d.n);
     const cls = S.brush == null ? null : S.state.classes[S.brush] && S.state.classes[S.brush].name;
     if (S.brush != null && !cls) return showMessage("붓으로 쓸 클래스가 없습니다", "클래스를 더하거나 '열에서 가져오기'를 쓰세요");
     try { setState(await L("paint", { name: d.name, start, end, cls })); await loadItems(); await loadDetailKeepView(d.name); }
     catch (err) { showError(err); redrawChart(); }
   };
-  document.addEventListener("mousemove", mv);
-  document.addEventListener("mouseup", up);
+  const off = follow(ev, mv, up);
+  return () => { off(); up(null); };
 }
 async function loadDetailKeepView(n) {                   // 칠한 뒤: 확대 상태 그대로 다시 그림
   const view = S.view;
@@ -1088,14 +1371,7 @@ document.addEventListener("keydown", (e) => {
     if (a.type === "clear" && S.boxSel != null) { S.boxes.splice(S.boxSel, 1); S.boxSel = null; saveBoxes().then(renderDetail); return; }
     if (a.type === "esc") { S.boxSel = null; S.polyDraft = null; S.polyHover = null; if (S.detail) renderDetail(); return; }
     if (a.type === "confirm" && S.polyDraft) return finishPoly();
-    if (a.type === "copy_prev" && S.detail) {
-      const ns = names(), i = ns.indexOf(S.detail.name);
-      if (i > 0) L("item", { name: ns[i - 1] }).then(async (prev) => {
-        if (!(prev.boxes || []).length) return showMessage("이전 그림에 도형이 없습니다");
-        S.boxes = JSON.parse(JSON.stringify(prev.boxes)); await saveBoxes(); renderDetail();
-      }).catch(showError);
-      return;
-    }
+    if (a.type === "copy_prev" && S.detail) { copyPrevShapes(); return; }
     if (a.type === "label" || a.type === "clear" || a.type === "confirm") return;
   }
   if (a.type === "copy_prev") return;
@@ -1375,6 +1651,130 @@ $("lab-use").onclick = () => {                           // 웹과 같게: studi
   if (!S.state) return;
   window.open("/?label=" + encodeURIComponent(S.state.file) + ($("lab-confirmed-only").checked ? "&confirmed=1" : ""), "_blank");
   showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
+};
+
+// ------------------------------------------------------------ 사진 작업: 카메라로 클래스마다 찍기 (● 찍기) · 사진첩에서 더하기 (+ 사진 더하기)
+// 찍은 사진은 긴 변 1024px JPEG로 줄여(photo.js) 작업에 넣음 (사람·확인됨). 사진은 이 브라우저(설치형은 이 PC) 밖으로 보내지 않음
+const CAM_ERR = { NotAllowedError: ["카메라 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 카메라를 허용하세요"],
+  SecurityError: ["카메라 권한이 막혀 있습니다", "주소창 왼쪽의 사이트 설정에서 카메라를 허용하세요"],
+  NotFoundError: ["카메라를 찾지 못했습니다", "[+ 사진 더하기]로 사진첩에서 고르세요"],
+  NotReadableError: ["다른 앱이 카메라를 쓰고 있습니다", "그 앱을 닫고 다시 누르세요"],
+  OverconstrainedError: ["카메라를 찾지 못했습니다", "[+ 사진 더하기]로 사진첩에서 고르세요"] };
+const CAM = { box: null, stream: null, facing: "environment", queue: Promise.resolve(), n: 0 };
+const photoClass = () => $("lab-photo-class").value || null;
+async function addPhotos(blobs, cls, onStep) {            // 사진들 → 작업 (한 번에 3MB 안팎씩) → 마지막 상태
+  let batch = [], size = 0, st = null;
+  const flush = async () => {
+    if (!batch.length) return;
+    st = await L("add_images", { images: batch });
+    batch = []; size = 0;
+  };
+  for (let i = 0; i < blobs.length; i++) {
+    const b64 = await DLPhoto.b64(blobs[i]);
+    batch.push({ name: (cls ? cls + "/" : "") + "photo.jpg", number: true, label: cls, by: "manual", b64 });
+    size += b64.length;
+    if (size > 3e6) await flush();
+    if (onStep) onStep(i + 1, blobs.length);
+  }
+  await flush();
+  return st;
+}
+async function afterPhotos(st) {                          // 넣은 뒤: 상태·격자, 마지막 사진을 크게
+  setState(st);
+  const n = st.added[st.added.length - 1];
+  S.cur = n; S.sel = new Set([n]); S.anchor = n;
+  await loadItems(n);
+  loadDetail(n);
+}
+function camChips() {                                     // 카메라 아래 클래스 칩 (지금 고른 것 = 검정 바탕, 개수)
+  const cls = photoClass();
+  CAM.box.querySelector(".cam-chips").innerHTML = S.state.classes.map((k) =>
+    `<button class="lab-chip${k.name === cls ? " on" : ""}" data-c="${esc(k.name)}" style="--c:${colorOf(k.name)}">${esc(k.name)} <span class="n">${k.count}</span></button>`).join("");
+}
+function stopStream() {
+  if (CAM.stream) CAM.stream.getTracks().forEach((t) => t.stop());
+  CAM.stream = null;
+}
+async function startStream() {
+  stopStream();
+  CAM.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: CAM.facing }, width: { ideal: 1280 } }, audio: false });
+  const v = CAM.box.querySelector("video");
+  v.srcObject = CAM.stream;
+  try { await v.play(); } catch (e) { /* 자동 재생: muted라 보통 됨 */ }
+}
+function closeCamera() {
+  stopStream();
+  if (CAM.box) { CAM.box.remove(); CAM.box = null; }
+  document.body.classList.remove("cam-open");
+  CAM.queue.then(async () => {                           // 찍은 것이 있으면: 격자를 새로, 마지막 사진을 크게
+    if (!CAM.n) return;
+    CAM.n = 0;
+    const n = S.cur;
+    S.sel = new Set(n ? [n] : []); S.anchor = n;
+    await loadItems(n || undefined);
+    if (n) loadDetail(n);
+  });
+}
+async function shootOnce() {                              // 카메라를 열 수 없는 브라우저: 기본 카메라 앱으로 한 장
+  const files = await DLPhoto.pickPhotos({ camera: true });
+  if (!files.length) return;
+  try { await afterPhotos(await addPhotos([await DLPhoto.shrink(files[0])], photoClass())); } catch (e) { showError(e); }
+}
+async function openCamera() {
+  if (!window.DLPhoto) return;
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return shootOnce();
+  const box = document.createElement("div");
+  box.className = "cam";
+  box.innerHTML = `<video playsinline muted autoplay></video><i class="cam-flash"></i>` +
+    `<div class="cam-top"><button class="x" data-cam="close" aria-label="닫기">✕</button><button data-cam="flip" aria-label="앞뒤 카메라">⟲</button></div>` +
+    `<div class="cam-bottom"><div class="cam-chips"></div><button class="cam-shot" data-cam="shot" aria-label="찍기"></button></div>`;
+  CAM.box = box;
+  document.body.append(box);
+  document.body.classList.add("cam-open");
+  camChips();
+  box.onclick = async (e) => {
+    const chip = e.target.closest("[data-c]"), b = e.target.closest("[data-cam]");
+    if (chip) { $("lab-photo-class").value = chip.dataset.c; return camChips(); }
+    if (!b) return;
+    if (b.dataset.cam === "close") return closeCamera();
+    if (b.dataset.cam === "flip") {
+      CAM.facing = CAM.facing === "environment" ? "user" : "environment";
+      try { await startStream(); } catch (err) { closeCamera(); const m = CAM_ERR[err && err.name]; return m ? showMessage(m[0], m[1]) : showError(err); }
+      return;
+    }
+    const v = box.querySelector("video");                 // 찍기: 지금 화면 한 장 → 줄여서 넣음 (넣는 동안에도 계속 찍을 수 있게 차례로)
+    if (!v.videoWidth) return;
+    const flash = box.querySelector(".cam-flash"), cls = photoClass();    // 클래스는 누른 순간의 것
+    flash.classList.remove("on"); void flash.offsetWidth; flash.classList.add("on");
+    let blob;
+    try { blob = await DLPhoto.shrink(v); } catch (err) { return showError(err); }
+    CAM.queue = CAM.queue.then(async () => {
+      try {
+        const st = await addPhotos([blob], cls);
+        CAM.n++;
+        setState(st);
+        S.cur = st.added[0];
+      } catch (err) { showError(err); }
+    });
+  };
+  try { await startStream(); }
+  catch (e) { closeCamera(); const m = CAM_ERR[e && e.name]; return m ? showMessage(m[0], m[1]) : showError(e); }
+}
+$("lab-cam").onclick = openCamera;
+$("lab-add-photo").onclick = async () => {               // 사진첩에서 여러 장 → 넣을 클래스로
+  if (!window.DLPhoto) return;
+  const files = await DLPhoto.pickPhotos(), b = $("lab-add-photo"), label = b.textContent;
+  if (!files.length) return;
+  b.disabled = true;
+  try {
+    const blobs = [];
+    for (let i = 0; i < files.length; i++) {
+      b.textContent = `읽는 중 ${i + 1}/${files.length}`;
+      blobs.push(await DLPhoto.shrink(files[i]));
+    }
+    await afterPhotos(await addPhotos(blobs, photoClass(), (i, n) => { b.textContent = `넣는 중 ${i}/${n}`; }));
+  } catch (e) { showError(e); }
+  finally { b.disabled = false; b.textContent = label; }
 };
 
 // 시작 화면 ↔ 지금 작업 (열린 작업은 새 작업을 만들거나 다른 파일을 열 때까지 그대로)
