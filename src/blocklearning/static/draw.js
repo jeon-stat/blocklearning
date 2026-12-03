@@ -107,8 +107,13 @@ function pad(canvas, on) {
     ctx.stroke();
   }
   function clear() { strokes = []; cur = null; who = null; ctx.clearRect(0, 0, R, R); }
+  // 폰: CSS touch-action만으로는 손가락 끌기가 화면 스크롤로 넘어가 획이 끊기는 브라우저가 있음 (스크롤되는 칸 안의 그림판) → 터치 기본 동작을 직접 막음
+  const stop = (e) => { if (e.cancelable) e.preventDefault(); };
+  for (const t of ["touchstart", "touchmove"]) canvas.addEventListener(t, stop, { passive: false });
   canvas.addEventListener("pointerdown", (e) => {
-    if (cur || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (cur && e.isPrimary && e.pointerId !== who) finish();   // 지난 획의 끝(pointerup)을 놓쳤으면 그 획을 마치고 새로 (안 그러면 다음 획이 모두 막힘)
+    if (cur) return;
     e.preventDefault();
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 놓쳐도 그림은 그려짐 */ }
     who = e.pointerId;
@@ -125,13 +130,11 @@ function pad(canvas, on) {
     for (const ev of (evs.length ? evs : [e])) cur.push(at(ev));
     paint(cur, n);
   });
-  const end = (e) => {
-    if (!cur || e.pointerId !== who) return;
-    cur = null; who = null;
-    on.end(strokes);
-  };
+  function finish() { cur = null; who = null; on.end(strokes); }
+  const end = (e) => { if (cur && e.pointerId === who) finish(); };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("lostpointercapture", end);
   return { clear, strokes: () => strokes };
 }
 window.DLDraw = Object.assign({ pad }, API);

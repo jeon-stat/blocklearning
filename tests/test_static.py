@@ -487,6 +487,9 @@ def test_home_samples_row_and_draw_pad():
     assert '"audio.js", "draw.js", "app.js"' in boot and boot.count('"draw.js"') == 1   # 데이터 준비 페이지에는 필요 없음
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "DLDraw.pad(" in app and "runPredict({ images: [img] })" in app and "DLDraw.preset(st.summary.example)" in app
+    dj = (STATIC / "draw.js").read_text(encoding="utf-8")                     # 폰: 손가락 끌기가 스크롤로 넘어가지 않게, 끝을 놓친 획이 다음 획을 막지 않게
+    assert 'for (const t of ["touchstart", "touchmove"]) canvas.addEventListener(t, stop, { passive: false });' in dj
+    assert "if (cur && e.isPrimary && e.pointerId !== who) finish();" in dj and '"lostpointercapture", end' in dj
     # 그림판 바로 옆(폰은 바로 아래)에 지금 1·2·3위: 아래 목록·추론 과정과 같은 막대 (설명 글 없이 결과만)
     row = index[index.index('<canvas id="draw-pad"'):index.index('id="draw-classes"')]
     assert '<div id="draw-top" class="pbars draw-top"' in row
