@@ -1222,8 +1222,7 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
    바로 써 보기 칸은 내 프로젝트 칸과 같은 모양 (과제 · 입력 방법 / 이름 · 시험 성적). PC는 한 줄에 넷 (좁으면 둘씩), 폰은 옆으로 미는 한 줄 */
 .home-samples { margin: 0 0 22px; }
 #step-home .sec-n { font: 12px var(--mono); color: var(--muted); }
-#home-samples { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
-@media (max-width: 1100px) { #home-samples { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#home-samples { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
 #home-samples .proj-card { padding: 10px 14px 12px; gap: 4px; }
 #home-samples .proj-card:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 #home-samples .pc-top { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0; }

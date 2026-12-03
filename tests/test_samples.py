@@ -32,7 +32,7 @@ def _png(values, H, W):
 
 
 def test_index_lists_files_that_exist():
-    assert [x["id"] for x in INDEX] == ["doodles", "digits", "speech_words", "ecg"]   # 첫 카드 = 환영 창 [바로 써 보기]
+    assert [x["id"] for x in INDEX] == ["doodles", "digits", "speech_words"]   # 첫 카드 = 환영 창 [바로 써 보기]
     for x in INDEX:
         assert set(x) == KEYS, x
         f = SAMPLES_DIR / x["file"]
@@ -41,6 +41,19 @@ def test_index_lists_files_that_exist():
         assert x["input"] in ("그리기", "마이크", "카메라", "예시") and 0.5 < x["score"] <= 1
     assert sample_files() == {x["file"] for x in INDEX}
     assert not list(SAMPLES_DIR.glob("*.npz"))                        # 데이터는 넣지 않음 (예시 데이터는 data/에서)
+    assert set(p.name for p in SAMPLES_DIR.glob("*.blocklearning")) == sample_files()   # 목록에 없는 파일이 남지 않음
+
+
+def test_sample_files_are_not_git_ignored():
+    """*.blocklearning은 .gitignore에 있으므로 samples/만 예외여야 사이트·패키지에 올라감."""
+    import shutil
+    import subprocess
+    root = SAMPLES_DIR.parents[2]
+    if not shutil.which("git") or not (root / ".git").exists():
+        pytest.skip("git 저장소가 아님")
+    for f in sample_files():
+        r = subprocess.run(["git", "check-ignore", "-q", str((SAMPLES_DIR / f).relative_to(root))], cwd=root)
+        assert r.returncode == 1, f                                    # 1 = 무시되지 않음
 
 
 @pytest.mark.parametrize("item", INDEX, ids=[x["id"] for x in INDEX])
@@ -104,7 +117,7 @@ def test_b64_images_errors():
                 [{"name": "x", "data": ""}], [{"data": _png(np.zeros(4), 2, 2)}] * (MAX_B64_IMAGES + 1)):
         with pytest.raises(DataError):
             s.api_predict({"images": bad})
-    a, _ = _open("ecg.blocklearning")
+    a, _ = _open("speech_words.blocklearning")
     with pytest.raises(DataError):                                    # 그림으로 학습하지 않은 모델
         a.api_predict({"images": [{"data": _png(np.zeros(4), 2, 2)}]})
 
@@ -112,7 +125,7 @@ def test_b64_images_errors():
 def test_draw_is_offered_for_image_classification_only():
     from blocklearning.predict import new_data_kinds
     kinds = {x["id"]: new_data_kinds(_open(x["file"])[0].data) for x in INDEX}
-    assert "draw" in kinds["doodles"] and "draw" in kinds["digits"] and "draw" not in kinds["speech_words"] and "draw" not in kinds["ecg"]
+    assert "draw" in kinds["doodles"] and "draw" in kinds["digits"] and "draw" not in kinds["speech_words"]
 
 
 def test_doodles_example_classes_follow_source():

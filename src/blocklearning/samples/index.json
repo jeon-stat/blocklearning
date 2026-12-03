@@ -29,16 +29,6 @@
    "score": 0.9302,
    "file": "speech_words.blocklearning",
    "bytes": 206243
-  },
-  {
-   "id": "ecg",
-   "name": "심전도 정상·이상",
-   "task": "시계열 분류",
-   "input": "예시",
-   "metric": "accuracy",
-   "score": 0.982,
-   "file": "ecg.blocklearning",
-   "bytes": 135577
   }
  ]
 }

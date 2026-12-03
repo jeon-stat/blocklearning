@@ -21,7 +21,7 @@ OUT = ROOT / "src" / "blocklearning" / "samples"
 # 홈 '바로 써 보기' 카드 (이 차례로 보임). 첫 카드는 환영 창의 [바로 써 보기]가 여는 모델.
 # input: 카드의 입력 방법 이름표 (그리기 · 마이크 · 카메라 · 예시) — ⑤에서 바로 쓸 수 있는 방법
 # selection: ① 과제 (큰 틀, 세부 과제, 템플릿) · blocks: ③ 블록 (None이면 템플릿 그대로) · settings: ④ 학습 설정
-# 블록·설정은 모델연구 결과 (2026-12-03): 낙서 95.9% · 숫자 98.8~99.0% · 말소리 평균 90.4% (시험 86개라 seed마다 87~93%) · 심전도 98.0%
+# 블록·설정은 모델연구 결과 (2026-12-03): 낙서 95.9% · 숫자 98.8~99.0% · 말소리 평균 90.4% (시험 86개라 seed마다 87~93%)
 # ⑤ 그림판의 전처리 상수(선 굵기·여백)는 static/draw.js의 PRESET
 SMALL_CNN = [{"type": "conv2d", "channels": 16, "kernel": 3, "stride": 1}, {"type": "act", "kind": "relu"}, {"type": "pool2d", "size": 2},
              {"type": "conv2d", "channels": 32, "kernel": 3, "stride": 1}, {"type": "act", "kind": "relu"}, {"type": "pool2d", "size": 2},
@@ -38,9 +38,6 @@ SAMPLES = [
     {"id": "speech_words", "name": "말소리 4단어", "input": "마이크", "example": "speech_words",
      "selection": ("classification", "cls_audio", "resnet1d"), "blocks": None,
      "settings": {"epochs": 50, "lr": 0.001, "batch_size": 32, "keep_best": True, "seed": 0}},
-    {"id": "ecg", "name": "심전도 정상·이상", "input": "예시", "example": "ecg",
-     "selection": ("classification", "cls_ts", "transformer"), "blocks": None,
-     "settings": {"epochs": 20, "lr": 0.001, "batch_size": 32, "seed": 0}},
 ]
 DATA = {"normalize": True, "test_ratio": 0.2, "seed": 0}
 

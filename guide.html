@@ -344,14 +344,13 @@
 
       <h3 id="try">바로 써 보기: 학습된 모델</h3>
       <figure class="wide"><img src="docs/guide/draw.webp" alt="폰 첫 화면의 바로 써 보기 줄과, 낙서 맞히기 그림판에 그린 동그라미와 해, 그림판 아래의 1·2·3위" width="800" height="562" loading="lazy"><figcaption>왼쪽부터: 첫 화면의 바로 써 보기 줄 · 낙서 맞히기에 동그라미를 그리면 '시계' · 둘레에 빛줄기를 그으면 '해'</figcaption></figure>
-      <p>첫 화면의 <span class="ui">바로 써 보기</span> 줄에는 미리 학습해 둔 모델 4개가 있습니다. 칸을 한 번 누르면 데이터·모델·학습을 건너뛰고 <span class="ui">⑤ 추론</span>이 바로 열립니다. 칸 위쪽은 과제와 써 보는 방법, 오른쪽 큰 숫자는 그 모델의 test 정확도입니다. 처음 들어왔을 때 나오는 환영 창의 <span class="ui">바로 써 보기</span>는 낙서 맞히기를 엽니다.</p>
+      <p>첫 화면의 <span class="ui">바로 써 보기</span> 줄에는 미리 학습해 둔 모델 3개가 있습니다. 칸을 한 번 누르면 데이터·모델·학습을 건너뛰고 <span class="ui">⑤ 추론</span>이 바로 열립니다. 칸 위쪽은 과제와 써 보는 방법, 오른쪽 큰 숫자는 그 모델의 test 정확도입니다. 처음 들어왔을 때 나오는 환영 창의 <span class="ui">바로 써 보기</span>는 낙서 맞히기를 엽니다.</p>
       <div class="table-wrap"><table class="compare">
         <thead><tr><th>모델</th><th>써 보는 법</th></tr></thead>
         <tbody>
           <tr><th>낙서 맞히기</th><td>그림판에 사과·해·집·물고기 등 20가지 중 하나를 그립니다 (<a href="#draw">그려서 추론</a>).</td></tr>
           <tr><th>손글씨 숫자</th><td>그림판에 0–9를 하나 씁니다.</td></tr>
           <tr><th>말소리 4단어</th><td><span class="ui">● 듣고 추론</span>을 누르고 yes·no·left·right를 영어로 말합니다 (<a href="#audio-mic">마이크로 바로 추론</a>).</td></tr>
-          <tr><th>심전도 정상·이상</th><td><span class="ui">예시 새 데이터 10개로 추론</span>. 학습에 쓰지 않은 박동 10개를 맞혀 봅니다.</td></tr>
         </tbody>
       </table></div>
       <p>모두 ②의 <span class="ui">예시 데이터로 시작</span>에 있는 공개 데이터로 학습했습니다.</p>
@@ -359,7 +358,6 @@
         <li><b>낙서 20종:</b> 28×28, 주제마다 1,800장 — <a href="https://github.com/googlecreativelab/quickdraw-dataset">Quick, Draw!</a> (Google), <b>CC BY 4.0</b></li>
         <li><b>손글씨 숫자:</b> 32×32 — <a href="https://archive.ics.uci.edu/dataset/80">UCI Optical Recognition of Handwritten Digits</a>, <b>CC BY 4.0</b></li>
         <li><b>영어 단어 4개:</b> <a href="https://arxiv.org/abs/1804.03209">Speech Commands v0.02</a> (Google), <b>CC BY 4.0</b> (<a href="#audio">소리 데이터</a>)</li>
-        <li><b>심전도 박동:</b> <a href="https://physionet.org/content/mitdb/1.0.0/">MIT-BIH Arrhythmia Database</a> (PhysioNet), <b>ODC-By 1.0</b>, 진단용 아님</li>
       </ul>
       <ul>
         <li><b>저장:</b> 연 것만으로는 <span class="ui">내 프로젝트</span>에 쌓이지 않습니다. 블록을 바꾸거나 다시 학습하면 그때 그 이름으로 내 프로젝트에 저장됩니다.</li>

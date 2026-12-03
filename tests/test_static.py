@@ -456,8 +456,6 @@ def test_home_samples_row_and_draw_pad():
     assert "selectCard" not in projects[projects.index("function renderSamples()"):projects.index("function renderSamples()") + 1500]
     assert 'samples + "index.json"' in projects and "WEBB().openSample(item)" in projects
     assert "sig(st.graph) === sample.sig" in projects                       # 열기만 하면 내 프로젝트에 넣지 않음
-    opener = projects[projects.index("async function openSample(item)"):projects.index("function openVideo()")]
-    assert 'item.input === "예시"' in opener and "ex.click()" in opener      # 입력이 '예시'면 열자마자 예시 추론
     own = projects[projects.index("function ownStart()"):projects.index("async function importFile()")]
     assert "graph: sample.graph" in own and "Math.min(settings.epochs, 5)" in own    # 같은 블록·설정, 폰은 epoch 5까지
     after = projects[projects.index("async function afterStart(then)"):projects.index("function ownStart()")]
@@ -465,8 +463,7 @@ def test_home_samples_row_and_draw_pad():
     for f in ("web.js", "pc.js"):
         assert "openSample" in (STATIC / f).read_text(encoding="utf-8"), f
     css = (STATIC / "style.css").read_text(encoding="utf-8")
-    assert re.search(r"#home-samples \{[^}]*grid-template-columns: repeat\(4", css)          # PC 한 줄에 넷, 좁으면 둘씩 (3+1로 남지 않게)
-    assert re.search(r"max-width: 1100px\) \{ #home-samples \{ grid-template-columns: repeat\(2", css)
+    assert re.search(r"#home-samples \{[^}]*grid-template-columns: repeat\(3", css)          # PC 한 줄에 셋 (카드 셋)
     assert re.search(r"\.draw-pad \{[^}]*touch-action: none", css)
     sam = css[css.index("= 홈 '바로 써 보기'"):]
     sam = sam[:sam.index("/* ====")]

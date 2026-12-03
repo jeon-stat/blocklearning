@@ -383,8 +383,6 @@ async function openSample(item) {
     dirty = false; dataDirty = false;
     status("");
     go("predict");
-    const ex = $("btn-predict-example");                      // 입력이 '예시'인 모델: 열자마자 예시 새 데이터로 추론 (빈 ⑤ 대신 결과부터)
-    if (item.input === "예시" && ex && !ex.closest("[hidden]")) ex.click();
   } catch (e) { status("열지 못함", true); showError(e.message !== undefined ? e : { message: String(e) }); }
 }
 // 사용 영상 창: 누를 때만 받아 재생, 닫으면 멈춤

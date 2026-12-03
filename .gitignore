@@ -6,6 +6,7 @@ __pycache__/
 .omc/
 .superpowers/
 *.blocklearning
+!src/blocklearning/samples/*.blocklearning
 *.pt
 dist/
 build/
