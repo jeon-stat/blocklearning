@@ -465,6 +465,16 @@ def test_home_samples_row_and_draw_pad():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert re.search(r"#home-samples \{[^}]*grid-template-columns: repeat\(3", css)          # PC 한 줄에 셋 (카드 셋)
     assert re.search(r"\.draw-pad \{[^}]*touch-action: none", css)
+    html = (STATIC / "index.html").read_text(encoding="utf-8")                # 그림판 옆: 이 모델이 아는 이름 (무엇을 그릴지), 1위는 검게
+    row = html[html.index('class="row draw-row"'):]
+    row = row[:row.index('<div class="row', 10)]
+    assert row.index('id="draw-pad"') < row.index('id="draw-classes"')
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    dc = app[app.index("function drawClasses(best)"):]
+    dc = dc[:dc.index("\n}\n")]
+    assert "st.summary.classes" in dc and "names.length <= 40" in dc and 'class="on"' in dc
+    assert "drawClasses(top && top[0] && top[0].name)" in app and 'if (kinds.includes("draw")) drawClasses();' in app
+    assert re.search(r"\.draw-classes \{ order: -1;[^}]*contain: inline-size;[^}]*overflow-x: auto", css)   # 폰: 그림판 위 한 줄 (줄이 넓어지지 않게)
     sam = css[css.index("= 홈 '바로 써 보기'"):]
     sam = sam[:sam.index("/* ====")]
     assert "#home-samples" in sam and ".draw-pad" in sam

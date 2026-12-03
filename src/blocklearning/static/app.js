@@ -696,6 +696,7 @@ function clearPredictView() {                            // 추론 결과는 그
   clearInfer();
   if (st.pad) st.pad.clear();                                // 그림판의 그림도 그 모델의 것
   if ($("draw-top")) $("draw-top").innerHTML = "";
+  if ($("draw-classes")) drawClasses();
   $("gen-judge").hidden = true;
   st.predictCsv = st.genCsv = null;
   st.genSeed = 0;
@@ -2186,6 +2187,7 @@ function renderPredictStep() {
   if (gen) genClassOptions();
   if (gen && !guard && !$("gen-out").innerHTML) makeGen();
   document.querySelectorAll("#predict-inputs [data-kind]").forEach((el) => (el.hidden = !kinds.includes(el.dataset.kind)));
+  if (kinds.includes("draw")) drawClasses();
   if (s && kinds.includes("rows") && st.predictFormFor !== s) {
     st.predictFormFor = s;
     const means = s.feature_means || [];
@@ -2324,7 +2326,18 @@ async function drawPredict() {
   if (!st.pad.strokes().length) return clearPredictView();  // 추론하는 사이에 지웠음
   const top = r && r.rows && r.rows[0] && r.rows[0].probs;     // 그림판 옆 1·2·3위 (아래 목록과 같은 막대)
   if (top) $("draw-top").innerHTML = probRows(top);
+  drawClasses(top && top[0] && top[0].name);
   if (drawAgain) { drawAgain = false; drawPredict(); }
+}
+function drawClasses(best) {                             // 그림판 옆: 이 모델이 아는 클래스 이름 (무엇을 그릴지), 지금 1위는 검게
+  const el = $("draw-classes"), names = (st.summary && st.summary.classes) || [];
+  if (!el) return;
+  el.innerHTML = names.length <= 40 ? names.map((c) => `<span${c === best ? ' class="on"' : ""}>${esc(c)}</span>`).join("") : "";
+  const on = el.querySelector(".on");                      // 폰의 한 줄 목록: 1위가 보이게 옆으로 밀어 둠
+  if (on && el.scrollWidth > el.clientWidth) {
+    const a = el.getBoundingClientRect(), b = on.getBoundingClientRect();
+    el.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }
 }
 if (window.DLDraw && $("draw-pad")) {
   st.pad = DLDraw.pad($("draw-pad"), { start: () => clearTimeout(drawTimer), end: () => { clearTimeout(drawTimer); drawTimer = setTimeout(drawPredict, DRAW_WAIT); } });

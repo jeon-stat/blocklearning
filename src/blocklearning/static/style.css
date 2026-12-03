@@ -1244,9 +1244,14 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 .draw-top { min-height: 86px; align-content: start; gap: 10px 12px; font-size: 15px; grid-template-columns: minmax(48px, max-content) minmax(0, 1fr) 64px; }   /* 결과가 없을 때도 세 줄 자리 (지우기가 오르내리지 않게) */
 .draw-top .pbar .pn { max-width: 140px; }
 .draw-top .pbar .pt { height: 14px; }
+.draw-classes { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; }   /* 이 모델이 아는 이름 (무엇을 그릴지) */
+.draw-classes:empty { display: none; }
+.draw-classes span { border: 1px solid var(--line, #cfcfca); background: #fff; padding: 3px 8px; font-size: 13px; line-height: 18px; white-space: nowrap; }
+.draw-classes span.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 @media (max-width: 640px) {
   #predict-inputs .draw-row { flex-direction: column; gap: 8px; }
-  #predict-inputs .draw-row > .draw-pad { width: min(100%, max(240px, calc(100svh - 360px))); height: auto; aspect-ratio: 1; align-self: center; }   /* 낮은 폰에서도 1·2·3위가 첫 화면에 */
+  .draw-classes { order: -1; flex: none; width: 100%; contain: inline-size; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }   /* 폰: 그림판 위 한 줄, 옆으로 밀기 */
+  #predict-inputs .draw-row > .draw-pad { width: min(100%, max(240px, calc(100svh - 400px))); height: auto; aspect-ratio: 1; align-self: center; }   /* 낮은 폰에서도 1·2·3위가 첫 화면에 */
   .draw-side { flex: none; }
   .draw-side > button { align-self: stretch; }
 }
