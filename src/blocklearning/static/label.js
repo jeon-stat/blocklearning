@@ -1040,6 +1040,7 @@ function shapeDown(e, pt, ev) {
       S.polyHover = null;
       if (!u || !S.polyDraft) return redrawBoxes();
       if (first && !moved) return finishPoly();
+      if (!moved && S.polyDraft.length === 1 && doubleTap(u)) { S.polyDraft = null; S.imgZoom = null; return renderDetail(); }
       S.polyDraft.push(pt(u));
       renderDetail();
     });
@@ -1109,12 +1110,15 @@ function shapeDown(e, pt, ev) {
       return redrawBoxes();
     }
     if (mode === "tap") {
-      const [qx, qy] = pt(u);
+      const [qx, qy] = pt(u), last = doubleTap(u);
+      if (last) { if (last.undo) await last.undo(); S.imgZoom = null; return renderDetail(); }
       if (tool() === "poly") { S.boxSel = null; S.polyDraft = [[qx, qy]]; S.polyHover = null; return renderDetail(); }
       const k = brush();
       if (!k) return showMessage("그릴 클래스가 없습니다", "클래스를 먼저 더하세요");
-      S.boxes = (S.boxes || []).concat([["pt", qx, qy, k.name]]);
+      const add = ["pt", qx, qy, k.name];
+      S.boxes = (S.boxes || []).concat([add]);
       S.boxSel = S.boxes.length - 1;
+      BZ.tap.undo = () => undoShape(add);
       return saveBoxes().then(renderDetail);
     }
     if (mode === "draw") {
@@ -1133,7 +1137,11 @@ function shapeDown(e, pt, ev) {
       else if (touch && !moved && doubleTap(u)) S.imgZoom = null;
       renderDetail();
     } else if (moved || mode === "vertex") { await saveBoxes(); renderDetail(); }
-    else { if (touch && doubleTap(u)) S.imgZoom = null; renderDetail(); }   // 도형 위 두 번 누르기도 확대 원래대로
+    else {                                                // 도형 위 두 번 누르기도 확대 원래대로 (앞 누름이 찍은 점은 거둠)
+      const last = touch && doubleTap(u);
+      if (last) { if (last.undo) await last.undo(); S.imgZoom = null; }
+      renderDetail();
+    }
   };
   off = follow(ev, mv, up);
   return () => { off(); up(null); };
@@ -1153,11 +1161,18 @@ function startImgPinch() {
   const [a, b] = [...BZ.pts.values()], r = w.getBoundingClientRect();
   BZ.pinch = { z0: S.imgZoom || { k: 1, x: 0, y: 0 }, d0: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), c0: [(a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top] };
 }
-function doubleTap(u) {                                  // 손가락 두 번 누르기 (300ms·20px 안)
+function doubleTap(u) {                                  // 손가락 두 번 누르기 (300ms·20px 안) → 앞 누름 {undo: 그 누름이 만든 것 거두기} 또는 false
   const now = Date.now(), last = BZ.tap;
-  BZ.tap = { t: now, x: u.clientX, y: u.clientY };
-  if (last && now - last.t < 300 && Math.hypot(u.clientX - last.x, u.clientY - last.y) < 20) { BZ.tap = null; return true; }
+  BZ.tap = { t: now, x: u.clientX, y: u.clientY, undo: null };
+  if (last && now - last.t < 300 && Math.hypot(u.clientX - last.x, u.clientY - last.y) < 20) { BZ.tap = null; return last; }
   return false;
+}
+async function undoShape(shape) {                        // 방금 더한 도형 하나를 거둠 (두 번 누르기의 첫 누름이 찍은 점)
+  const i = (S.boxes || []).indexOf(shape);
+  if (i < 0) return;
+  S.boxes.splice(i, 1);
+  S.boxSel = null;
+  await saveBoxes();
 }
 document.addEventListener("pointermove", (e) => {
   if (!BZ.pts.has(e.pointerId)) return;

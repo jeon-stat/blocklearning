@@ -1908,6 +1908,7 @@ function mount(els, opts) {
   function setMode(m) {
     mode = m;
     els.canvas.classList.toggle("placing", !!m && m.kind === "place");
+    chipRoom(!!m);
     if (!m) {
       if (chip) chip.remove();
       chip = null;
@@ -1926,6 +1927,7 @@ function mount(els, opts) {
     draw();
     if (opts.onMode) opts.onMode(m ? m.kind : null);
   }
+  const chipRoom = (on) => els.canvas.classList.toggle("has-chip", on);   // 칩 높이만큼 판 위 여백 (맨 위 상자 이름을 가리지 않게, CSS)
   function placeChip() {
     if (!chip) return;
     const r = els.canvas.getBoundingClientRect();
@@ -1939,6 +1941,7 @@ function mount(els, opts) {
     const m = mode;
     mode = null;
     els.canvas.classList.remove("placing");
+    chipRoom(false);
     if (chip) chip.remove();
     chip = null;
     window.removeEventListener("scroll", placeChip, true);
@@ -2026,7 +2029,9 @@ function mount(els, opts) {
     closeMenu();
     it.fn();
   });
-  document.addEventListener("pointerdown", (ev) => { if (!menu.hidden && !menu.contains(ev.target)) closeMenu(); }, true);
+  // 바깥을 누르면 닫음. 폰 가림막은 click에서 닫음: 누르는 순간 걷으면 그 손가락의 click이 아래 단추로 새어 감 (iOS)
+  document.addEventListener("pointerdown", (ev) => { if (!menu.hidden && !menu.contains(ev.target) && ev.target !== menuBack) closeMenu(); }, true);
+  menuBack.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); closeMenu(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenu(); });
   els.canvas.addEventListener("scroll", closeMenu);
   function layerMenu(e, pick) {

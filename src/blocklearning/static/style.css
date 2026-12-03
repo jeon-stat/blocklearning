@@ -1232,6 +1232,7 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 }
 @media (any-pointer: coarse), (max-width: 640px) {         /* 놓기·잇기 상태 (손가락으로만 들어감) */
   .canvas.placing .flow-svg .edge { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+  .canvas.has-chip { padding-top: 60px; }                   /* 위 칩(44px + 위아래 8px) 아래로 판을 내림: 맨 위 상자 이름이 가리지 않게 */
   .flow-svg .fb.linking rect.box, .flow-svg .fb.linking circle.box, .flow-svg .fg.linking .grp { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; }
   .place-chip { position: fixed; z-index: 30; transform: translateX(-50%); display: flex; align-items: stretch; max-width: calc(100vw - 32px);
     background: #fff; border: 1px solid var(--ink); font-family: var(--mono); font-size: 13px; white-space: nowrap; }
@@ -1277,6 +1278,7 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   #step-model .viewopt-box { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 45; border: none; border-top: 1px solid var(--ink);
     padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); gap: 4px; }
   #step-model .viewopt-box label { min-height: 44px; }
+  #step-model .viewopt-box .sheet-head { margin: -8px -16px 4px; }
 }
 
 /* ============================================================ 폰: 배치 (2026-12-03)
@@ -1406,7 +1408,8 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   .cam-bottom { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 8px calc(14px + env(safe-area-inset-bottom)); background: var(--ink); border-top: 1px solid #fff; }
   .cam-chips { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .cam-chips .lab-chip { flex: none; min-height: 44px; color: var(--ink); }
-  .cam-chips .lab-chip.on { background: var(--ink); color: #fff; border-color: #fff; }
+  .cam-chips .lab-chip.on { background: var(--ink); color: #fff; }   /* 고른 것: 검정 바탕·흰 글자, 색 띠는 그대로 */
+  .cam-chips .lab-chip.on .n { color: #fff; }
   .cam-chips .lab-chip .n { font-family: var(--mono); }
   .cam-shot { width: 64px; height: 64px; min-height: 64px; padding: 0; background: var(--sig); border: 3px solid #fff; }
   .cam-shot:hover:not(:disabled) { background: var(--sig); border-color: #fff; }

@@ -526,10 +526,11 @@ function renderDataGuide() {
   const sub = st.sub;
   $("data-task-name").textContent = sub ? `${st.fam.name} · ${sub.name}` : "";
   const img = sub && sub.input === "image", aud = sub && !st.autoTask && sub.input === "audio";
+  const dir = window.DLS_WEB && DLS_WEB.noDir && DLS_WEB.noDir() ? "zip" : "폴더";   // 폰·태블릿 웹: 폴더 대신 zip
   $("data-guide").textContent = !sub || st.autoTask
     ? "데이터를 넣으면 과제와 추천 모델을 정합니다."
-    : img ? `이미지 폴더: ${GUIDE.image.classification} 픽셀 CSV도 됩니다.`
-    : aud ? "소리 폴더: 클래스마다 하위 폴더에 wav. 예: 소리/정상, 소리/고장."
+    : img ? `이미지 ${dir}: ${GUIDE.image.classification} 픽셀 CSV도 됩니다.`
+    : aud ? `소리 ${dir}: 클래스마다 하위 폴더에 wav. 예: 소리/정상, 소리/고장.`
     : `CSV: ${GUIDE[sub.input][sub.task]}`;
   $("mine-title").hidden = $("mine-grid").hidden = false;
   const any = !sub || st.autoTask;                           // 과제 없이: 넣는 방법을 다 보임
@@ -997,7 +998,13 @@ function ensureEditor() {
         onHint: (msg) => showMessage(msg, "", "", true), getInput: inputKind, onPreview: (id) => { st.previewNode = id; runPreview(); },
         onHistory: (u, r) => { $("btn-undo").disabled = !u; $("btn-redo").disabled = !r; },
         onZoom: (z) => ($("zoom-reset").textContent = Math.round(z * 100) + "%"),
-        onSelect: (ids, edge) => { if (phoneW()) sheet("side", !!(ids.length || edge)); },   // 폰: 상자·선을 누르면 설정 판, 빈 곳이면 닫기
+        onSelect: (ids, edge) => {                       // 폰: 상자·선을 누르면 설정 판, 빈 곳이면 닫기 (다른 것을 고르면 판 맨 위부터)
+          if (!phoneW()) return;
+          const key = JSON.stringify([ids, edge]);
+          if (key !== st.sideKey) sideEl().scrollTop = 0;
+          st.sideKey = key;
+          sheet("side", !!(ids.length || edge));
+        },
         onMode: (m) => { if (m) sheet("palette", false); } });
     mountSheets();
     let es = "ortho";
@@ -1186,6 +1193,13 @@ function mountSheets() {
     if (e.target.closest(".x")) sheet("side", false);
     else document.body.classList.toggle("sheet-tall");
   };
+  new MutationObserver(sideTitle).observe($("settings"), { childList: true });   // 설정을 바꿔 다시 그리면 머리 이름도
+  const vo = document.querySelector("#step-model .viewopt");
+  sheetHead(vo.querySelector(".viewopt-box"), "보기 설정").querySelector(".x").onclick = () => { vo.open = false; };
+}
+function sideTitle() {                                   // 설정 판 머리 = 설정 칸의 제목 (폰에서는 제목 대신 머리에)
+  const t = $("settings").querySelector("h4"), head = sideEl().querySelector(".sheet-head b");
+  if (head) head.textContent = t ? t.textContent : "설정";
 }
 function sheet(name, on) {
   const b = document.body.classList, was = b.contains("sheet-" + name);
@@ -1194,8 +1208,7 @@ function sheet(name, on) {
   if (!b.contains("sheet-side") || (name === "side" && on && !was)) b.remove("sheet-tall");
   $("sheet-back").hidden = !b.contains("sheet-palette");
   if (name !== "side" || !on) return;
-  const t = $("settings").querySelector("h4"), head = sideEl().querySelector(".sheet-head b");
-  if (head) head.textContent = t ? t.textContent : "설정";
+  sideTitle();
   requestAnimationFrame(() => {                          // 고른 상자가 판에 가리지 않게 판 위쪽으로
     if (st.ed) st.ed.reveal(sideEl().getBoundingClientRect().top - $("canvas").getBoundingClientRect().top);
   });
@@ -2181,13 +2194,13 @@ function renderPredictStep() {
 }
 $("predict-guard").onclick = (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); };
 if (window.DLAudio) DLAudio.loader = (key) => api("/api/audio", { key });   // 듣기: 모델이 본 그 토막
-async function runPredict(body) {
+async function runPredict(body, pick) {                   // pick: 결과에서 처음 펼칠 샘플 이름 (없으면 첫 샘플)
   $("predict-issues").innerHTML = "";
   $("predict-note").textContent = "추론하는 중…";
   try {
     const r = await api("/api/predict", body);
     st.predictCsv = r.csv;
-    renderPredict(r);
+    renderPredict(r, pick);
   } catch (e) {
     $("predict-note").textContent = "";
     showError(e);
@@ -2267,7 +2280,7 @@ function renderPredictMulti(r) {                        // 정답 여러 개: �
   $("predict-note").textContent = r.shown < s.n ? `표에는 처음 ${r.shown}개만 보입니다. 전부는 CSV로 내려받으세요.` : "";
   $("predict-result").hidden = false;
 }
-function renderPredict(r) {
+function renderPredict(r, pick) {
   clearInfer();
   if (window.DLAudio) DLAudio.clear("new/");                 // 지난 추론의 소리
   $("infer-list").classList.toggle("audio", isAudio());
@@ -2288,7 +2301,9 @@ function renderPredict(r) {
   $("infer-split").hidden = false;
   $("predict-note").textContent = r.shown < s.n ? `목록에는 처음 ${r.shown}개만 보입니다. 전부는 CSV로 내려받으세요.` : "";
   $("predict-result").hidden = false;
-  if (r.rows.length) pickInfer(r.rows[0].index);
+  const at = pick && r.rows.find((x) => x.name === pick), row = at && document.querySelector(`#infer-list [data-i="${at.index}"]`);
+  if (row) row.scrollIntoView({ block: "nearest" });
+  if (r.rows.length) pickInfer((at || r.rows[0]).index);
 }
 $("btn-predict-example").onclick = () => { st.recs = []; runPredict({ example_new: true }); };
 $("btn-predict-audio").onclick = () => (pathVal("predict-audio") ? (st.recs = [], runPredict({ audio_folder: pathVal("predict-audio") })) : showMessage("소리 폴더 경로를 넣으세요"));
@@ -2360,7 +2375,7 @@ $("btn-predict-files").onclick = () => {
   inp.click();
 };
 $("btn-predict-csv").onclick = () => (pathVal("predict-path") ? runPredict({ path: pathVal("predict-path") }) : showMessage("CSV 파일 경로를 넣으세요", "예: C:\\data\\new.csv"));
-$("btn-predict-folder").onclick = () => (pathVal("predict-folder") ? runPredict({ folder: pathVal("predict-folder") }) : showMessage("그림 폴더 경로를 넣으세요"));
+$("btn-predict-folder").onclick = (ev, pick) => (pathVal("predict-folder") ? runPredict({ folder: pathVal("predict-folder") }, pick) : showMessage("그림 폴더 경로를 넣으세요"));
 $("btn-predict-series").onclick = () => (pathVal("predict-series") ? runPredict({ series_folder: pathVal("predict-series") }) : showMessage("폴더 경로를 넣으세요"));
 $("btn-predict-rows").onclick = () => runPredict({ rows: [[...document.querySelectorAll("#predict-form [data-f]")].map(cellValue)] });
 $("btn-predict-download").onclick = () => {

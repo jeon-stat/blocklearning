@@ -737,20 +737,30 @@ function afterApp() {
     });
   }
   wrapBtn("btn-folder", "folder-path", { dir: true }, "이미지 폴더 고르기", "이미지 zip 고르기");
+  if (phone) for (const [id, name] of [["image-row", "이미지 zip"], ["audio-row", "소리 zip"], ["series-row", "시계열 zip"]]) {   // 카드 이름도 단추처럼
+    const h = $(id) && $(id).querySelector(".src-head b");
+    if (h) h.textContent = name;
+  }
   wrapBtn("btn-predict-csv", "predict-path", { accept: ".csv,.tsv,.txt,.data,.dat,.xlsx,.xlsm,.xls" }, "CSV 파일 고르고 추론");      // ⑤ 추론
   const predictFolder = $("btn-predict-folder") && $("btn-predict-folder").onclick;
   wrapBtn("btn-predict-folder", "predict-folder", { dir: true, files: true, zipAccept: "image/*,.zip", asFolder: true }, "그림 폴더 고르고 추론", "그림 고르고 추론");
   const shot = $("btn-predict-photo");                    // 폰: 사진 찍고 추론 (찍은 사진을 줄여 모아 둔 사진들과 함께 그림 폴더 추론으로 — 결과 목록에 한 줄씩 늘어남)
   if (shot && phone && predictFolder && window.DLPhoto) {
     shot.hidden = false;
-    let shots = [], k = 0;
+    let shots = [], k = 0, dir = null;
+    const two = (v) => String(v).padStart(2, "0");
     shot.onclick = async (ev) => {
       const files = await DLPhoto.pickPhotos({ camera: true });
       if (!files.length) return;
+      const t = new Date(), name = `사진 ${String(++k).padStart(3, "0")} ${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}.jpg`;   // 찍은 순서·시각 (이름 순 = 찍은 순)
       let f;
-      try { f = new File([await DLPhoto.shrink(files[0])], `사진 ${++k}.jpg`, { type: "image/jpeg" }); } catch (e) { return showErr(e); }
-      shots = [f].concat(shots).slice(0, 50);              // 최근 50장까지 (소리 녹음 추론과 같은 한도)
-      if (await putInto("predict-folder", shots.slice().reverse(), { asFolder: true }, shot)) predictFolder.call(shot, ev);
+      try { f = new File([await DLPhoto.shrink(files[0])], name, { type: "image/jpeg" }); } catch (e) { return showErr(e); }
+      shots = shots.concat([f]).slice(-50);                // 최근 50장까지 (소리 녹음 추론과 같은 한도), 새 사진은 목록 끝에 한 줄 더함
+      if (!(await putInto("predict-folder", shots, { asFolder: true }, shot))) return;
+      const old = dir;
+      dir = $("predict-folder").dataset.path.replace(/\/고른 파일$/, "");
+      if (old && /^\/data\/u\d+$/.test(old)) try { W.py.pyimport("shutil").rmtree(old, true); } catch (e) { /* 지난 사진 폴더: 못 지워도 됨 */ }
+      predictFolder.call(shot, ev, name);                  // 방금 찍은 사진의 결과를 펼침
     };
   }
   wrapBtn("btn-predict-series", "predict-series", { dir: true, files: true, zipAccept: ".csv,.zip", asFolder: true }, "폴더 고르고 추론", "파일 고르고 추론");

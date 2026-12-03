@@ -74,7 +74,7 @@ async function render() {
     const items = await ST().list();
     list.innerHTML = items.length ? items.map((p) => {
       const pct = p.meta && p.meta.total ? Math.round((100 * p.meta.labeled) / p.meta.total) : 0;
-      return `<div class="proj-card${cur && cur.id === p.id ? " cur" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" title="눌러서 열기">
+      return `<div class="proj-card${cur && cur.id === p.id ? " cur" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}">
         ${cur && cur.id === p.id ? '<div class="pc-top"><span class="badge rec">지금 연 작업</span></div>' : ""}
         <div class="pn">${esc(p.name)}</div>
         <div class="pm">${esc(jobLine(p.meta))}</div>
