@@ -391,3 +391,30 @@ def test_inference_step_name_and_view():
     assert "flowHtml(a)" in show[:show.index("\n}\n")] and "function flowHtml(" in js
     assert '"/api/activations", { new_index: i }' in js and '"/api/activations", { rows: vals }' in js
     assert "▶ 재생" in js and "원래 값" in js
+
+
+def test_phone_editor_touch_is_separate_from_mouse():
+    """③ 폰(손가락): 손가락 동작은 pointerType이 mouse가 아닐 때만 갈라지고, 마우스 끌기·오른쪽 클릭은 그대로.
+    폰 배치·손가락 크기 CSS는 미디어 쿼리 안에만 (PC 화면 그대로)."""
+    js = (STATIC / "graph.js").read_text(encoding="utf-8")
+    for ev in ('"mousedown"', '"mousemove"', '"mouseup"', '"contextmenu"', '"dblclick"', '"wheel"'):
+        assert ev in js, ev                                           # 마우스 동작은 그대로 남음
+    assert js.count('if (e.pointerType === "mouse"') >= 2 and '"pointercancel"' in js
+    assert "setPointerCapture" in js and "touchstart" not in js       # 두 손가락 집기는 포인터 이벤트로
+    assert '"선 잇기"' in js and '"함께 고르기"' in js and "startPlace" in js and "port-hit" in js
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    tail = css[css.rindex("/*", 0, css.index("폰: 블록 편집기")):]
+    body, depth, start = re.sub(r"/\*.*?\*/", "", tail, flags=re.S), 0, 0
+    for i, ch in enumerate(body):                                      # 새 규칙은 모두 @media 안 (맨 바깥 { 앞은 늘 @media)
+        if ch == "{":
+            if depth == 0:
+                assert body[start:i].strip().startswith("@media"), body[start:i]
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                start = i + 1
+    assert re.search(r"@media \(any-pointer: coarse\) \{\s*\.canvas \{ touch-action: none", tail)
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    model = html[html.index('id="step-model"'):html.index('id="step-train"')]
+    assert 'id="dock-palette"' in model and 'id="dock-side"' in model and 'data-go="train"' in model

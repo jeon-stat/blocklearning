@@ -1168,10 +1168,15 @@ function forInput(n, input, rank) {
 const makeOf = (id) => PALETTE[id].make();
 
 function mount(els, opts) {
-  // els: {canvas, palette, settings}; opts: {onChange(graph), getSummary(), getInput(), onHint(msg), onHistory(canUndo, canRedo)}
+  // els: {canvas, palette, settings}; opts: {onChange(graph), getSummary(), getInput(), onHint(msg), onHistory(canUndo, canRedo),
+  //   onSelect(ids, edge): 누르기로 고른 뒤, onMode(kind or null): 손가락 놓기·잇기 상태가 바뀔 때}
   let graph = { version: 2, nodes: [{ id: "input", type: "input" }] }, sel = new Set(), selEdge = null, shapes = {}, issues = {}, costs = {}, L = null;
   let dropEdge = null, clip = null, edgeStyle = "ortho", flowDir = "v", autoWrap = false;
   let zoom = 1;                                      // 판만 확대·축소 (페이지 전체가 아니라): SVG 크기만 바꾸고 좌표(viewBox)는 그대로
+  let mode = null;                                   // 손가락: 놓기 {kind:"place", type, name} · 잇기 {kind:"link", from, name}
+  const linkFrom = (id) => !!mode && mode.kind === "link" && mode.from === id;
+  const media = (q) => typeof matchMedia !== "undefined" && matchMedia(q).matches;
+  const COARSE = () => media("(pointer: coarse)"), PHONE = () => media("(max-width: 640px)");
   // 자동 줄바꿈 길이: 보이는 판의 흐름 방향 길이 (판 좌표로)
   const lopts = () => ({ edge: edgeStyle, dir: flowDir,
     wrap: autoWrap ? (flowDir === "h" ? els.canvas.clientWidth : els.canvas.clientHeight) / zoom - 30 : 0 });
@@ -1217,7 +1222,7 @@ function mount(els, opts) {
       `<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round"/></marker></defs>`;
     for (const gr of L.groups) {
       const n = findNode(graph, gr.id).node, on = sel.has(gr.id), bad = issues[gr.id];
-      s += `<g class="fg${on ? " sel" : ""}${bad ? " bad" : ""}" data-node="${esc(gr.id)}"${top(gr)}>` +
+      s += `<g class="fg${on ? " sel" : ""}${bad ? " bad" : ""}${linkFrom(gr.id) ? " linking" : ""}" data-node="${esc(gr.id)}"${top(gr)}>` +
         `<rect x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${gr.h}" rx="12" class="grp"/>` +
         `<rect x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${HEAD - 4}" rx="12" class="grp-head"><title>묶음 머리를 끌면 묶음째 옮김</title></rect>` +
         `<text x="${gr.x + 12}" y="${gr.y + 18}" class="glabel">${esc(label(n))}${shapes[gr.id] ? "  " + esc(fmtShape(shapes[gr.id])) : ""}${bad ? "  ⚠ " + esc(bad[0].message) : ""}</text>` +
@@ -1248,7 +1253,7 @@ function mount(els, opts) {
       // 아직 선을 안 이은 것뿐이면 오류가 아니라 '선을 이어 주세요' (회색 점선)
       const loose = issues[bx.id] && issues[bx.id].every((i) => LOOSE.some((w) => i.message.includes(w)));
       const bad = issues[bx.id] && (loose ? [{ message: "선을 이어 주세요" }] : issues[bx.id]);
-      const T = TYPES[n.type] || {}, cls = `fb${on ? " sel" : ""}${loose ? " loose" : bad ? " bad" : ""}`;
+      const T = TYPES[n.type] || {}, cls = `fb${on ? " sel" : ""}${loose ? " loose" : bad ? " bad" : ""}${linkFrom(bx.id) ? " linking" : ""}`;
       const head = `<g class="${cls}" data-node="${esc(bx.id)}"${top(bx)}>`, cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2;
       if (isMerge(n)) {
         s += head + `<title>${esc(bad ? bad[0].message : fmtShape(shapes[bx.id]))}</title>` +
@@ -1292,6 +1297,11 @@ function mount(els, opts) {
     const f = findNode(graph, bx.id), t = f ? f.node.type : "", a = bx.ax === undefined ? (L.dir === "h" ? bx.h : bx.w) / 2 : bx.ax;
     const [ix, iy, ox, oy] = L.dir === "h" ? [bx.x, bx.y + a, bx.x + bx.w, bx.y + a] : [bx.x + a, bx.y, bx.x + a, bx.y + bx.h];
     let s = "";
+    if (COARSE()) {                                  // 손가락: 보이지 않는 넓은 누르는 원 (화면 지름 28px, 상자 안쪽을 너무 먹지 않게 상한)
+      const r = Math.min(14 / zoom, 18);
+      if (t !== "input") s += `<circle cx="${ix}" cy="${iy}" r="${r}" class="port-hit" data-inport="${esc(bx.id)}"/>`;
+      if (t !== "output") s += `<circle cx="${ox}" cy="${oy}" r="${r}" class="port-hit" data-port="${esc(bx.id)}"/>`;
+    }
     if (t !== "input") s += `<circle cx="${ix}" cy="${iy}" r="5" class="port in" data-inport="${esc(bx.id)}"><title>입력: 끌어서 위 상자에 놓으면 선을 이음 (빈 곳에 놓으면 앞에 넣을 층을 고름)</title></circle>`;
     if (t !== "output") s += `<circle cx="${ox}" cy="${oy}" r="5" class="port" data-port="${esc(bx.id)}"><title>출력: 끌어서 아래 상자에 놓으면 선을 이음 (빈 곳에 놓으면 이어서 만들 층을 고름)</title></circle>`;
     return s;
@@ -1435,6 +1445,8 @@ function mount(els, opts) {
     list.innerHTML = h;
   }
   els.palette.addEventListener("click", (e) => {
+    const it = e.target.closest("[data-t]");
+    if (it && touchy()) return startPlace(it.dataset.t);         // 손가락: 고르고 → 놓을 자리 누르기 (마우스는 끌어 놓기 그대로)
     const b = e.target.closest("[data-cat]");
     if (!b) return;
     openCat = openCat === b.dataset.cat ? null : b.dataset.cat;
@@ -1555,49 +1567,59 @@ function mount(els, opts) {
   }
   function clearGhost() { if (ghost) ghost.remove(); ghost = null; els.canvas.classList.remove("dragging"); }
 
+  // 마지막으로 누른 포인터 종류 ("mouse" | "touch" | "pen"): 손가락 뒤에 브라우저가 흉내 내 보내는 mousedown·click·contextmenu를 가름
+  let lastPointer = "mouse";
+  const touchy = () => lastPointer !== "mouse";
+  document.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType || "mouse"; }, true);
   els.canvas.addEventListener("dblclick", (e) => {            // 줄 손잡이 두 번: 그 줄을 맨 앞(왼쪽·위)으로
+    if (touchy()) return;                                      // 손가락은 직접 셈 (rowTap)
     const rg = e.target.closest("[data-row]");
     if (rg && Number(rg.dataset.shift) > 0) change(setShift(graph, rg.dataset.anchor, 0));
   });
   els.palette.addEventListener("mousedown", (e) => {
     const it = e.target.closest("[data-t]");
-    if (!it || e.button !== 0) return;
+    if (!it || e.button !== 0 || touchy()) return;
     drag = { kind: "palette", type: it.dataset.t, el: it, x0: e.clientX, y0: e.clientY, moved: false };
     e.preventDefault();                                          // 글자 고르기 막기
   });
   els.canvas.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || touchy()) return;
+    pressAt(e, e.target, false);
+  });
+  function pressAt(e, tgt, touch) {                  // 판 위에서 누름: 끌 것 정하기 (touch: 손가락이면 빈 곳 끌기 = 판 이동)
     const p = svgPoint(e);
-    const rz = e.target.closest("[data-rsz]");
+    const rz = tgt.closest("[data-rsz]");
     if (rz && p) {
       const bx = L.nodes.find((n) => n.id === rz.dataset.rsz);
       drag = { kind: "size", id: bx.id, x0: p[0], y0: p[1], bx, ids: selIds().filter((id) => !L.groups.some((gr) => gr.id === id)) };
       e.preventDefault();
       return;
     }
-    const rg = e.target.closest("[data-row]");
+    const rg = tgt.closest("[data-row]");
     if (rg && p) {
       drag = { kind: "row", anchor: rg.dataset.anchor, shift0: Number(rg.dataset.shift) || 0, x0: p[0], y0: p[1], base: graph, moved: false };
       e.preventDefault();
       return;
     }
-    const ip = e.target.closest("[data-inport]");
+    const ip = tgt.closest("[data-inport]");
     if (ip && p) { wire = { to: ip.dataset.inport, x0: p[0], y0: p[1] }; e.preventDefault(); return; }
-    const pt = e.target.closest("[data-port]");
+    const pt = tgt.closest("[data-port]");
     if (pt && p) { wire = { from: pt.dataset.port, x0: p[0], y0: p[1] }; e.preventDefault(); return; }
-    const g = e.target.closest("[data-node]");
+    const g = tgt.closest("[data-node]");
     if (g && p) {
       const id = g.dataset.node, isGroup = g.classList.contains("fg");
-      if (isGroup && !e.target.closest(".grp-head, .glabel")) return;       // 묶음은 머리로만 끌기 (안쪽 빈 곳은 네모 고르기 없음)
+      if (isGroup && !tgt.closest(".grp-head, .glabel")) return touch ? startPan(e) : undefined;   // 묶음은 머리로만 끌기 (안쪽 빈 곳은 네모 고르기 없음)
       const ids = sel.has(id) && sel.size > 1 ? selIds() : [id];
-      drag = { kind: "node", id, ids, x0: p[0], y0: p[1], moved: false };
+      drag = { kind: "node", id, ids, x0: p[0], y0: p[1], moved: false, touch };
       e.preventDefault();
       return;
     }
-    if (e.target.closest("[data-edge]")) return;
+    if (tgt.closest("[data-edge]")) return touch ? startPan(e) : undefined;
+    if (touch) return startPan(e);
     if (p) band = { x0: p[0], y0: p[1], x1: p[0], y1: p[1], moved: false };
-  });
-  document.addEventListener("mousemove", (e) => {
+  }
+  document.addEventListener("mousemove", (e) => { if (!fingers.size) moveTo(e); });
+  function moveTo(e) {                               // 끄는 중 (마우스 mousemove · 손가락 pointermove)
     if (drag && drag.kind === "palette") {
       drag.moved = drag.moved || Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > 4;
       if (!drag.moved) return;
@@ -1633,7 +1655,7 @@ function mount(els, opts) {
       const p = svgPoint(e);
       if (!p) return;
       const dx = p[0] - drag.x0, dy = p[1] - drag.y0;
-      drag.moved = drag.moved || Math.abs(dx) + Math.abs(dy) > 5;
+      drag.moved = drag.moved || Math.abs(dx) + Math.abs(dy) > (drag.touch ? 8 / zoom : 5);
       if (!drag.moved) return;
       const id = drag.id, ids = drag.ids;
       const hit = (el) => ids.includes(el.dataset.node) || (el.dataset.anc || "").split(" ").some((a) => ids.includes(a));
@@ -1660,8 +1682,9 @@ function mount(els, opts) {
     r.style.display = "";
     r.setAttribute("x", Math.min(band.x0, band.x1)); r.setAttribute("y", Math.min(band.y0, band.y1));
     r.setAttribute("width", Math.abs(band.x1 - band.x0)); r.setAttribute("height", Math.abs(band.y1 - band.y0));
-  });
-  document.addEventListener("mouseup", (e) => {
+  }
+  document.addEventListener("mouseup", (e) => { if (!fingers.size) releaseAt(e, e.target); });
+  function releaseAt(e, tgt) {                       // 놓음 (마우스 mouseup · 손가락 pointerup). tgt: 놓은 자리의 요소
     if (drag && drag.kind === "palette") {
       const d = drag, edge = dropEdge;
       drag = null;
@@ -1674,19 +1697,7 @@ function mount(els, opts) {
       }
       const p = overCanvas(e) ? svgPoint(e) : null;
       if (!p) return;
-      if (d.type.startsWith("pack:")) return dropPack(d.type, edge);
-      const node = forInput(makeOf(d.type), input(), edge ? rankAt(edge.from) : 0), nid = newId(graph);
-      if (edge) {
-        change(insertOnEdge(graph, edge.from, edge.to, Object.assign({ id: nid }, node)), [nid]);
-        if (isMerge(node)) hint("합치기 상자는 입력이 2개 이상이어야 합니다: 다른 상자의 동그라미를 끌어 이 상자에 놓으세요");
-        else if (maxIns(node) === 2) hint("입력이 둘인 상자입니다: 참고할 다른 상자의 동그라미를 끌어 이 상자에 놓으세요 (첫째 = 질문, 둘째 = 참고)");
-        else if (/^rand_/.test(node.type)) hint("증강 블록은 Input 바로 아래에 두세요 (학습 때만 그림·신호를 바꿈)");
-      } else {
-        const [w, h] = sizeOfDefault(node, flowDir), o = L.nodes.find((n) => !n.anc.length) || { ox: 0, oy: 0 };
-        change(addFree(graph, Object.assign({ id: nid }, node), [p[0] - w / 2 - o.ox, p[1] - h / 2 - o.oy]), [nid]);
-        hint("아직 이어지지 않은 상자입니다: 위 상자 아래의 동그라미를 끌어 이 상자에 놓으세요");
-      }
-      return;
+      return placeFromPalette(d.type, p, edge, false);
     }
     if (drag && drag.kind === "row") {
       const d = drag;
@@ -1721,7 +1732,7 @@ function mount(els, opts) {
       const w = wire, out = w.from !== undefined;
       wire = null;
       ignoreNextClick();
-      const target = e.target.closest && e.target.closest("[data-node]");
+      const target = tgt.closest && tgt.closest("[data-node]");
       const ww = els.canvas.querySelector("#wire");
       if (ww) ww.style.display = "none";
       const p = svgPoint(e);
@@ -1756,22 +1767,242 @@ function mount(els, opts) {
     for (const gr of L.groups) if (sel.has(gr.id)) for (const n of L.nodes) if (n.inGroup === gr.id) sel.delete(n.id);
     selEdge = null;
     draw();
-  });
+  }
+  const picked = () => opts.onSelect && opts.onSelect(selIds(), selEdge);   // 누르기로 고른 뒤 (폰: 설정 판 열기·닫기)
   els.canvas.addEventListener("click", (e) => {
     if (skipClick) { skipClick = false; return; }
+    if (touchy()) return;                                        // 손가락은 pointerup에서 (tapAt)
     const ed = e.target.closest("[data-edge]");
-    if (ed) { const [from, to] = ed.dataset.edge.split(">"); sel = new Set(); selEdge = { from, to }; return draw(); }
+    if (ed) { const [from, to] = ed.dataset.edge.split(">"); sel = new Set(); selEdge = { from, to }; draw(); return picked(); }
     const g = e.target.closest("[data-node]");
-    if (!g) return select(null);
+    if (!g) { select(null); return picked(); }
     const id = g.dataset.node;
-    if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); selEdge = null; return draw(); }
+    if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); selEdge = null; draw(); return picked(); }
     select(id);
+    picked();
   });
+  // 목록에서 고른 층을 판에 넣음: 마우스는 끌어 놓은 자리, 손가락은 누른 자리 (edge: 그 선 사이, 없으면 p 자리에 따로)
+  function placeFromPalette(type, p, edge, touch) {
+    if (type.startsWith("pack:")) return dropPack(type, edge);
+    const node = forInput(makeOf(type), input(), edge ? rankAt(edge.from) : 0), nid = newId(graph);
+    if (edge) {
+      change(insertOnEdge(graph, edge.from, edge.to, Object.assign({ id: nid }, node)), [nid]);
+      if (isMerge(node)) hint(touch ? "합치기 상자는 입력이 2개 이상이어야 합니다: 다른 상자를 길게 눌러 [선 잇기] → 이 상자를 누르세요"
+        : "합치기 상자는 입력이 2개 이상이어야 합니다: 다른 상자의 동그라미를 끌어 이 상자에 놓으세요");
+      else if (maxIns(node) === 2) hint(touch ? "입력이 둘인 상자입니다: 참고할 다른 상자를 길게 눌러 [선 잇기] → 이 상자를 누르세요 (첫째 = 질문, 둘째 = 참고)"
+        : "입력이 둘인 상자입니다: 참고할 다른 상자의 동그라미를 끌어 이 상자에 놓으세요 (첫째 = 질문, 둘째 = 참고)");
+      else if (/^rand_/.test(node.type)) hint("증강 블록은 Input 바로 아래에 두세요 (학습 때만 그림·신호를 바꿈)");
+    } else {
+      const [w, h] = sizeOfDefault(node, flowDir), o = L.nodes.find((n) => !n.anc.length) || { ox: 0, oy: 0 };
+      change(addFree(graph, Object.assign({ id: nid }, node), [p[0] - w / 2 - o.ox, p[1] - h / 2 - o.oy]), [nid]);
+      hint(touch ? "아직 이어지지 않은 상자입니다: 위 상자를 길게 눌러 [선 잇기] → 이 상자를 누르세요"
+        : "아직 이어지지 않은 상자입니다: 위 상자 아래의 동그라미를 끌어 이 상자에 놓으세요");
+    }
+  }
+
+  // ---------------- 손가락·펜 (pointerType이 mouse가 아닐 때만; 마우스는 위 그대로)
+  // 한 손가락: 상자 끌기 = 옮기기 · 빈 곳 끌기 = 판 이동 · 동그라미 끌기 = 선 · 누르기 = 고르기 · 길게(500ms) = 메뉴 · 줄 손잡이 두 번 = 맨 앞으로
+  // 두 손가락: 집기·벌리기 = 확대·축소 + 함께 끌면 판 이동
+  const fingers = new Map();                         // 판에 닿은 손가락: pointerId → [x, y]
+  let press = null, pan = null, pinch = null, dead = false, rowTap = null, chip = null;
+  const MOVE = 8, HOLD = 500;
+  function startPan(e) { pan = { x0: e.clientX, y0: e.clientY, sl: els.canvas.scrollLeft, st: els.canvas.scrollTop }; }
+  function dropGesture() {                           // 하던 끌기·선·판 이동을 그만둠 (두 손가락·길게 누르기·취소)
+    if (press) clearTimeout(press.timer);
+    press = null; pan = null; band = null;
+    const had = drag || wire;
+    drag = null; wire = null;
+    showDrop(null);
+    if (had) draw();
+  }
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  els.canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return;
+    e.preventDefault();                              // 손가락 뒤에 따라오는 흉내 마우스 이벤트(mousedown·mouseup)를 막음 (click은 옴)
+    const ae = document.activeElement;               // 막으면 초점이 안 옮겨지므로: 설정 칸에 쓰던 값이 change로 들어가게 직접 놓음
+    if (ae && ae !== document.body && ae.blur) ae.blur();
+    try { els.canvas.setPointerCapture(e.pointerId); } catch (err) { /* 이미 뗀 손가락 */ }
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2) {                        // 두 손가락: 하던 것은 그만두고 집기
+      dropGesture();
+      closeMenu();
+      const [a, b] = [...fingers.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: zoom, m: mid(a, b) };
+      dead = true;                                   // 모두 뗄 때까지 남은 손가락은 아무것도 안 함
+      return;
+    }
+    if (fingers.size > 2 || dead) return;
+    press = { id: e.pointerId, x0: e.clientX, y0: e.clientY, tgt: e.target, moved: false, timer: 0 };
+    if (mode) return startPan(e);                    // 놓기·잇기 중: 끌면 판 이동, 누르면 그 자리 (tapAt)
+    const pr = press;
+    pr.timer = setTimeout(() => longPress(pr), HOLD);
+    pressAt(e, e.target, true);
+  });
+  els.canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse" || !fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch) {
+      if (fingers.size < 2) return;
+      const [a, b] = [...fingers.values()], m = mid(a, b);
+      els.canvas.scrollLeft -= m[0] - pinch.m[0];
+      els.canvas.scrollTop -= m[1] - pinch.m[1];
+      pinch.m = m;
+      setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d, m);
+      return;
+    }
+    const pr = press;
+    if (!pr || pr.id !== e.pointerId) return;
+    if (!pr.moved && Math.hypot(e.clientX - pr.x0, e.clientY - pr.y0) > MOVE) { pr.moved = true; clearTimeout(pr.timer); }
+    if (!pr.moved) return;
+    if (pan) {
+      els.canvas.scrollLeft = pan.sl - (e.clientX - pan.x0);
+      els.canvas.scrollTop = pan.st - (e.clientY - pan.y0);
+      return;
+    }
+    moveTo(e);
+  });
+  function fingerUp(e, cancelled) {
+    if (e.pointerType === "mouse" || !fingers.has(e.pointerId)) return;
+    fingers.delete(e.pointerId);
+    if (pinch && fingers.size < 2) pinch = null;
+    if (dead) { if (!fingers.size) dead = false; return; }
+    const pr = press;
+    if (!pr || pr.id !== e.pointerId) return;
+    clearTimeout(pr.timer);
+    if (cancelled) return dropGesture();
+    press = null;
+    if (pan) { pan = null; if (pr.moved) return; }
+    const at = document.elementFromPoint(e.clientX, e.clientY);
+    const tgt = at && els.canvas.contains(at) ? at : pr.tgt;
+    if (pr.moved) return drag || wire ? releaseAt(e, tgt) : undefined;
+    const row = drag && drag.kind === "row" ? drag : null;     // 누르기만 함: 끌 준비만 했던 것은 버림 (아직 그린 것 없음)
+    drag = null; wire = null; band = null;
+    if (row) return rowTapAt(e, row);
+    tapAt(e, tgt);
+  }
+  els.canvas.addEventListener("pointerup", (e) => fingerUp(e, false));
+  els.canvas.addEventListener("pointercancel", (e) => fingerUp(e, true));
+  function longPress(pr) {                           // 길게 누름: 메뉴 (그 손가락의 끌기·누르기는 버림)
+    if (press !== pr || pr.moved) return;
+    dropGesture();
+    if (navigator.vibrate) try { navigator.vibrate(10); } catch (err) { /* 진동 없음 */ }
+    menuAt({ clientX: pr.x0, clientY: pr.y0 }, pr.tgt, true);
+  }
+  function rowTapAt(e, d) {                          // 줄 손잡이 두 번 누르기 (300ms·20px 안): 그 줄을 맨 앞으로 (마우스 dblclick과 같음)
+    const now = Date.now(), r = rowTap;
+    rowTap = { anchor: d.anchor, t: now, x: e.clientX, y: e.clientY };
+    if (!r || r.anchor !== d.anchor || now - r.t > 300 || Math.hypot(e.clientX - r.x, e.clientY - r.y) > 20) return;
+    rowTap = null;
+    if (d.shift0 > 0) change(setShift(graph, d.anchor, 0));
+  }
+  function tapAt(e, tgt) {                           // 손가락으로 한 번 누름
+    if (mode) return modeTap(e, tgt);
+    const ed = tgt.closest("[data-edge]");
+    if (ed) { const [from, to] = ed.dataset.edge.split(">"); sel = new Set(); selEdge = { from, to }; draw(); return picked(); }
+    const g = tgt.closest("[data-node]");
+    select(g ? g.dataset.node : null);
+    picked();
+  }
+
+  // 놓기·잇기 상태: 판 위 가운데에 이름표 칩 [이름 ✕], 다음에 누른 자리가 그 동작의 자리
+  function setMode(m) {
+    mode = m;
+    els.canvas.classList.toggle("placing", !!m && m.kind === "place");
+    if (!m) {
+      if (chip) chip.remove();
+      chip = null;
+      window.removeEventListener("scroll", placeChip, true);
+    } else {
+      if (!chip) {
+        chip = document.createElement("div");
+        chip.className = "place-chip";
+        chip.addEventListener("click", (ev) => { if (ev.target.closest("button")) setMode(null); });
+        els.canvas.after(chip);
+        window.addEventListener("scroll", placeChip, true);
+      }
+      chip.innerHTML = `<b>${esc(m.name)}${m.kind === "link" ? " →" : ""}</b><button type="button" class="x" aria-label="취소">✕</button>`;
+      placeChip();
+    }
+    draw();
+    if (opts.onMode) opts.onMode(m ? m.kind : null);
+  }
+  function placeChip() {
+    if (!chip) return;
+    const r = els.canvas.getBoundingClientRect();
+    chip.style.top = `${Math.max(r.top, 0) + 8}px`;
+    chip.style.left = `${r.left + r.width / 2}px`;
+  }
+  const shortName = (n) => (n.type === "input" ? "Input" : (TYPES[n.type] || {}).name || n.type);
+  function startPlace(type) { setMode({ kind: "place", type, name: paletteName(type) }); }
+  function startLink(id) { const f = findNode(graph, id); if (f) setMode({ kind: "link", from: id, name: shortName(f.node) }); }
+  function endMode() {                               // 그리기 없이 상태만 끝냄 (바로 뒤에 change가 다시 그림)
+    const m = mode;
+    mode = null;
+    els.canvas.classList.remove("placing");
+    if (chip) chip.remove();
+    chip = null;
+    window.removeEventListener("scroll", placeChip, true);
+    if (opts.onMode) opts.onMode(null);
+    return m;
+  }
+  function modeTap(e, tgt) {
+    const p = svgPoint(e), g = tgt.closest("[data-node]"), ed = g ? null : tgt.closest("[data-edge]");
+    if (mode.kind === "link") {
+      const from = mode.from;
+      if (g && g.dataset.node === from) return setMode(null);         // 같은 상자: 취소
+      if (g) {
+        const r = connect(graph, from, g.dataset.node);
+        if (r.error) return hint(r.error);                             // 잇기 상태는 그대로 (다른 상자를 누르거나 ✕)
+        endMode();
+        change(r.graph, [g.dataset.node]);
+        return picked();
+      }
+      endMode();
+      draw();
+      if (!p) return;
+      return layerMenu(e, (t) => {                                     // 빈 곳: 층을 골라 바로 이어서 만듦 (동그라미를 빈 곳에 놓을 때와 같음)
+        const node = forInput(makeOf(t), input(), rankAt(from)), [nw, nh] = sizeOfDefault(node, flowDir);
+        const ref = L.nodes.find((n) => n.id === from) || { ox: 0, oy: 0 };
+        const r = addConnected(graph, from, node, [p[0] - nw / 2 - ref.ox, p[1] - nh / 2 - ref.oy]);
+        if (r.id) { change(r.graph, [r.id]); picked(); }
+      });
+    }
+    const type = endMode().type;
+    if (ed) {                                                          // 선: 그 사이에
+      const [from, to] = ed.dataset.edge.split(">");
+      placeFromPalette(type, p, L.edges.find((x) => x.from === from && x.to === to && x.kind !== "exit") || { from, to }, true);
+      return picked();
+    }
+    if (g) {                                                           // 상자: 바로 뒤 (나가는 첫 선 사이, 없으면 바로 아래에 이어서). Output은 바로 앞
+      const id = g.dataset.node, n = findNode(graph, id).node;
+      const outs = L.edges.filter((x) => x.from === id && x.kind !== "exit");
+      const main = outs.find((x) => { const t = findNode(graph, x.to); return t && insOf(t.node)[0] === id; }) || outs[0];
+      const edge = n.type === "output" ? L.edges.find((x) => x.to === id && x.kind !== "exit") : main;
+      if (edge) placeFromPalette(type, p, edge, true);
+      else if (type.startsWith("pack:")) dropPack(type, null);
+      else {
+        const node = forInput(makeOf(type), input(), rankAt(id)), [nw, nh] = sizeOfDefault(node, flowDir);
+        const bx = L.nodes.find((x) => x.id === id) || { x: 0, y: 0, w: 0, h: 0, ox: 0, oy: 0 };
+        const c = flowDir === "h" ? [bx.x + bx.w + GAP_X + nw / 2, bx.y + bx.h / 2] : [bx.x + bx.w / 2, bx.y + bx.h + GAP_Y + nh / 2];
+        const r = addConnected(graph, id, node, [c[0] - nw / 2 - (bx.ox || 0), c[1] - nh / 2 - (bx.oy || 0)]);
+        if (r.id) change(r.graph, [r.id]);
+      }
+      return picked();
+    }
+    if (!p) return draw();
+    placeFromPalette(type, p, null, true);                             // 빈 곳: 그 자리에 (묶음은 Output 바로 앞)
+    picked();
+  }
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && mode) setMode(null); });
   // ---------------- 오른쪽 클릭 메뉴, 층 고르기 메뉴 (키보드 없이)
   const menu = document.createElement("div");
   menu.id = "ctx-menu";
   menu.hidden = true;
   document.body.appendChild(menu);
+  const menuBack = document.createElement("div");   // 폰: 아래에서 올라온 메뉴 뒤 가림막 (누르면 닫힘)
+  menuBack.className = "sheet-back menu-back";
+  menuBack.hidden = true;
+  document.body.appendChild(menuBack);
   let menuItems = [];
   function openMenu(e, items, cls = "") {
     menuItems = items;
@@ -1779,10 +2010,15 @@ function mount(els, opts) {
     menu.innerHTML = items.map((it, i) => (it.sep ? "<hr>" : it.title ? `<div class="ctx-title">${esc(it.title)}</div>`
       : `<button data-i="${i}"${it.disabled ? " disabled" : ""}${it.danger ? ' class="danger"' : ""}>${esc(it.label)}</button>`)).join("");
     menu.hidden = false;
+    if (PHONE()) {                                   // 폰: 손가락 자리가 아니라 화면 아래에 붙은 판 (CSS)
+      menu.style.left = menu.style.top = "";
+      menuBack.hidden = false;
+      return;
+    }
     menu.style.left = `${Math.max(4, Math.min(e.clientX, innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${Math.max(4, Math.min(e.clientY, innerHeight - menu.offsetHeight - 8))}px`;
   }
-  const closeMenu = () => { menu.hidden = true; };
+  const closeMenu = () => { menu.hidden = true; menuBack.hidden = true; };
   menu.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-i]");
     if (!b || b.disabled) return;
@@ -1790,7 +2026,7 @@ function mount(els, opts) {
     closeMenu();
     it.fn();
   });
-  document.addEventListener("mousedown", (ev) => { if (!menu.hidden && !menu.contains(ev.target)) closeMenu(); }, true);
+  document.addEventListener("pointerdown", (ev) => { if (!menu.hidden && !menu.contains(ev.target)) closeMenu(); }, true);
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenu(); });
   els.canvas.addEventListener("scroll", closeMenu);
   function layerMenu(e, pick) {
@@ -1805,15 +2041,25 @@ function mount(els, opts) {
   }
   els.canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
+    if (touchy()) return;                            // 손가락 길게 누르기는 longPress가 엶 (Android가 따로 보내는 contextmenu로 두 번 뜨지 않게)
+    menuAt(e, e.target, false);
+  });
+  function menuAt(e, tgt, touch) {                   // 오른쪽 클릭·길게 누르기 메뉴 (touch: 맨 위에 [선 잇기]·[함께 고르기])
     const p = svgPoint(e);
     if (!p) return;
-    const g = e.target.closest("[data-node]"), ed = e.target.closest("[data-edge]");
+    const g = tgt.closest("[data-node]"), ed = tgt.closest("[data-edge]");
     if (g) {
       const id = g.dataset.node, n = findNode(graph, id).node, fixed = n.type === "input" || n.type === "output";
+      const before = selIds().filter((x) => !["input", "output"].includes(findNode(graph, x).node.type));
       if (!sel.has(id)) { sel = new Set([id]); selEdge = null; draw(); }
       const many = selIds().length > 1;
+      const fingerItems = touch ? [
+        { label: "선 잇기", fn: () => startLink(id), disabled: n.type === "output" },
+        { label: "함께 고르기", fn: () => { sel = new Set(before.concat(id)); selEdge = null; draw(); picked(); }, disabled: fixed || before.includes(id) },
+        { sep: true }] : [];
       return openMenu(e, [
         { title: many ? `${selIds().length}개 고름` : label(n, opts.getSummary()) },
+        ...fingerItems,
         { label: many ? "위 상자와 가운데 맞추기 (고른 것 모두)" : "위 상자와 가운데 맞추기", fn: () => autoLayout(), disabled: n.type === "input" },
         ...(!n.anc && L.nodes.some((x) => x.id === id && !x.anc.length) && n.type !== "input"
           ? [{ label: flowDir === "h" ? (n.brk ? "줄바꿈 풀기" : "여기서 줄바꿈 (아래 줄로)") : (n.brk ? "열바꿈 풀기" : "여기서 열바꿈 (오른쪽 열로)"),
@@ -1853,7 +2099,7 @@ function mount(els, opts) {
       { label: "붙여넣기", fn: () => paste(clip), disabled: !clip },
       { label: "전체 자동 정렬", fn: () => autoLayout() },
     ]);
-  });
+  }
 
   els.settings.addEventListener("change", (e) => {
     if (e.target.dataset.size) {                     // 크기 칸: 고른 상자 모두
@@ -1907,7 +2153,7 @@ function mount(els, opts) {
   function fitZoom(readable) {                       // 모델 전체가 보이게 (100%보다 키우지는 않음). readable: 높이로는 READ 아래로 줄이지 않음
     if (!L) return;
     const zw = (els.canvas.clientWidth - 40) / (L.width + 40), zh = (els.canvas.clientHeight - 40) / (L.height + 40);
-    const z = Math.min(1, zw, readable ? Math.max(zh, READ) : zh);
+    const z = readable && PHONE() ? 1 : Math.min(1, zw, readable ? Math.max(zh, READ) : zh);   // 폰: 처음에는 100% (글자를 읽을 수 있게, 나머지는 판 이동)
     zoom = Math.min(ZMAX, Math.max(ZMIN, Math.floor(z * 100) / 100));
     draw();
     els.canvas.scrollLeft = 0;
@@ -1919,16 +2165,14 @@ function mount(els, opts) {
     e.preventDefault();                              // 브라우저 확대 대신 판만
     setZoom(zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 300), [e.clientX, e.clientY]);
   }, { passive: false });
-  let pinch = null;                                  // 터치: 두 손가락 집기
-  const tdist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  els.canvas.addEventListener("touchstart", (e) => { if (e.touches.length === 2) pinch = { d: tdist(e.touches), z: zoom }; }, { passive: true });
-  els.canvas.addEventListener("touchmove", (e) => {
-    if (!pinch || e.touches.length !== 2) return;
-    e.preventDefault();
-    const t = e.touches;
-    setZoom(pinch.z * tdist(t) / pinch.d, [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2]);
-  }, { passive: false });
-  els.canvas.addEventListener("touchend", (e) => { if (e.touches.length < 2) pinch = null; });
+  // 두 손가락 집기는 위 포인터 이벤트(pointerdown·pointermove)에서
+  function reveal(h) {                               // 고른 상자가 판 위쪽 h px 안 가운데에 오게 (폰: 아래에서 올라온 설정 판에 가리지 않게)
+    const id = selIds()[0], el = id && [...els.canvas.querySelectorAll("[data-node]")].find((x) => x.dataset.node === id);
+    if (!el) return;
+    const r = el.getBoundingClientRect(), c = els.canvas.getBoundingClientRect();
+    els.canvas.scrollTop += r.top + r.height / 2 - (c.top + Math.max(40, Math.min(h, c.height)) / 2);
+    if (r.left < c.left || r.right > c.right) els.canvas.scrollLeft += r.left + r.width / 2 - (c.left + c.width / 2);
+  }
   document.addEventListener("keydown", (e) => {
     if (!els.canvas.offsetParent || !(e.ctrlKey || e.metaKey) || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     if (e.key === "=" || e.key === "+") setZoom(zoom * 1.2);
@@ -1957,7 +2201,8 @@ function mount(els, opts) {
   }
   window.addEventListener("resize", () => { if (els.canvas.offsetParent) draw(); });
   return { set, get, decorate, select, redraw: draw, redrawPalette: drawPalette, undo, redo, autoLayout, setEdgeStyle, setFlowDir, setWrap,
-    zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomReset: () => setZoom(1), zoomFit: () => fitZoom(false), zoomOpen: () => fitZoom(true), getZoom: () => zoom };
+    zoomIn: () => setZoom(zoom * 1.2), zoomOut: () => setZoom(zoom / 1.2), zoomReset: () => setZoom(1), zoomFit: () => fitZoom(false), zoomOpen: () => fitZoom(true), getZoom: () => zoom,
+    startPlace, cancelMode: () => mode && setMode(null), getMode: () => (mode ? mode.kind : null), reveal };
 }
 
 const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, bigNum, ACT_FN, actPlot, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,

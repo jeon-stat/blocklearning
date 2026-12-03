@@ -1217,3 +1217,63 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
 .act-plot .ap-line { fill: none; stroke: var(--accent); stroke-width: 2; } .act-plot .ap-t { font-size: 10px; fill: var(--muted); }
 .runs-cost-box { margin-top: 12px; } .runs-cost-box h4 { margin: 0 0 6px; font-size: 13px; }   /* 학습 기록: 시험 성적 대 곱셈·덧셈 */
 .runs-cost-box svg { max-width: 100%; height: auto; display: block; }
+
+/* ============================================================ 폰: 블록 편집기 (2026-12-03)
+   손가락 조작은 (pointer: coarse)·(any-pointer: coarse), 폰 배치는 (max-width: 640px) 안에만 — PC 마우스 화면은 그대로 */
+@media (any-pointer: coarse) {
+  .canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* 판 위 손가락은 graph.js가 받음 (판 이동·집기) */
+}
+@media (pointer: coarse) {
+  .flow-svg .rsz { display: none; }                         /* 크기는 설정 판의 '상자 크기' 칸으로 */
+  .flow-svg .edge-hit { stroke-width: 24; vector-effect: non-scaling-stroke; }
+  .flow-svg .port-hit { fill: transparent; stroke: none; }
+  .ctx-menu button { min-height: 44px; }
+}
+@media (any-pointer: coarse), (max-width: 640px) {         /* 놓기·잇기 상태 (손가락으로만 들어감) */
+  .canvas.placing .flow-svg .edge { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+  .flow-svg .fb.linking rect.box, .flow-svg .fb.linking circle.box, .flow-svg .fg.linking .grp { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; }
+  .place-chip { position: fixed; z-index: 30; transform: translateX(-50%); display: flex; align-items: stretch; max-width: calc(100vw - 32px);
+    background: #fff; border: 1px solid var(--ink); font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  .place-chip b { display: flex; align-items: center; min-width: 0; padding: 0 10px 0 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .place-chip .x { flex: none; width: 44px; min-height: 44px; border: none; border-left: 1px solid var(--line); background: transparent; font-size: 16px; }
+}
+@media (min-width: 641px) { .model-dock, .sheet-head { display: none; } }
+@media (max-width: 640px) {
+  /* ③ 배치: 도구 줄 둘 + 판(남은 높이 전부) + 아래 막대. 블록 목록·설정은 아래에서 올라오는 판으로만 */
+  body.app #step-model:not([hidden]):not(.is-empty) { height: 100%; display: flex; flex-direction: column; padding-bottom: calc(52px + env(safe-area-inset-bottom)); }
+  body.app #step-model:not(.is-empty) > h2, #step-model > .next, #zoom-out, #zoom-reset, #zoom-in { display: none; }
+  #step-model .row.toolbar { margin: 0; padding-top: 4px; }
+  #step-model .row.toolbar button, #step-model .row.toolbar summary, #step-model .row.toolbar select { min-height: 44px; }
+  body.app #step-model .model-layout { flex: 1; min-height: 0; display: block; margin-top: 6px; }
+  body.app #step-model .model-layout .canvas { height: 100%; min-height: 0; }
+  body.app #step-model .model-layout .palette, body.app #step-model .model-layout .side { display: none; }
+  .model-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; display: flex; align-items: center; gap: 6px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--ink); }
+  .model-dock button { min-height: 44px; padding: 0 14px; }
+  .model-dock .grow { flex: 1; }
+  /* 아래에서 올라오는 판: 블록 목록(70%) · 설정(50%, 머리를 누르면 90%) · 메뉴(내용만큼, 최대 70%) */
+  body.sheet-palette #step-model .model-layout .palette, body.sheet-side #step-model .model-layout .side, .ctx-menu {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 40; min-width: 0; max-height: none; margin: 0;
+    background: var(--card); border: none; border-top: 1px solid var(--ink); overflow: auto; overscroll-behavior: contain;
+    padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
+  body.sheet-palette #step-model .model-layout .palette { display: flex; flex-direction: column; flex-wrap: nowrap; height: 70vh; height: 70dvh; }
+  body.sheet-side #step-model .model-layout .side { display: flex; height: 50vh; height: 50dvh; }
+  body.sheet-side.sheet-tall #step-model .model-layout .side { height: 90vh; height: 90dvh; }
+  body.sheet-side #step-model .model-layout .canvas { padding-bottom: 50vh; padding-bottom: 50dvh; }   /* 아래쪽 상자도 판 위쪽으로 끌어올려 볼 수 있게 */
+  body.sheet-side #settings > h4 { display: none; }       /* 이름은 판 머리에 */
+  #step-model .side button, #step-model .side summary { min-height: 44px; }   /* 설정 판의 [복사]·[복제]·[삭제]… 가 키보드 단축키 대신 */
+  #step-model .side input, #step-model .side select { min-height: 44px; font-size: 16px; }
+  .ctx-menu { z-index: 70; max-height: 70vh; max-height: 70dvh; }
+  .ctx-menu button { min-height: 44px; width: 100%; text-align: left; font-size: 15px; }
+  .ctx-menu .ctx-title { min-height: 44px; display: flex; align-items: center; font-family: var(--mono); font-size: 13px; color: var(--ink); border-bottom: 1px solid var(--line); margin: 0 -8px; padding: 0 12px; }
+  .sheet-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; min-height: 44px; margin: 0 -8px 6px;
+    padding-left: 12px; background: var(--card); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 13px; }
+  .sheet-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-head .x { flex: none; width: 44px; min-height: 44px; margin-left: auto; border: none; border-left: 1px solid var(--line); background: transparent; font-size: 16px; }
+  .palette .psearch { top: 50px; min-height: 44px; font-size: 16px; }
+  .sheet-back { position: fixed; inset: 0; z-index: 39; background: rgba(17, 17, 17, .35); }   /* 목록·메뉴 뒤 (설정 판은 판을 보며 고치게 가림막 없음) */
+  .sheet-back.menu-back { z-index: 69; }
+  #step-model .viewopt-box { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 45; border: none; border-top: 1px solid var(--ink);
+    padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); gap: 4px; }
+  #step-model .viewopt-box label { min-height: 44px; }
+}

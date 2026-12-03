@@ -339,6 +339,7 @@ function go(step, fromHistory = false) {
   document.querySelectorAll("main > .panel").forEach((el) => (el.hidden = el.id !== "step-" + step));
   document.querySelectorAll(".step").forEach((b) => b.classList.toggle("active", b.dataset.step === step));
   renderEmpty();
+  if (step !== "model") { sheet("palette", false); sheet("side", false); if (st.ed) st.ed.cancelMode(); }   // ③ 폰 판·놓기 상태는 ③ 안에서만
   if (step === "model" && st.summary) { ensureEditor(); if (st.fitPending) fitSoon(); }   // 데이터가 없으면 편집기 대신 안내 (모양을 정할 수 없음)
   if (step === "predict") renderPredictStep();
   window.scrollTo(0, 0);
@@ -995,7 +996,10 @@ function ensureEditor() {
       { onChange: (g) => { st.graph = g; scheduleCheck(); }, getSummary: () => st.summary,
         onHint: (msg) => showMessage(msg, "", "", true), getInput: inputKind, onPreview: (id) => { st.previewNode = id; runPreview(); },
         onHistory: (u, r) => { $("btn-undo").disabled = !u; $("btn-redo").disabled = !r; },
-        onZoom: (z) => ($("zoom-reset").textContent = Math.round(z * 100) + "%") });
+        onZoom: (z) => ($("zoom-reset").textContent = Math.round(z * 100) + "%"),
+        onSelect: (ids, edge) => { if (phoneW()) sheet("side", !!(ids.length || edge)); },   // 폰: 상자·선을 누르면 설정 판, 빈 곳이면 닫기
+        onMode: (m) => { if (m) sheet("palette", false); } });
+    mountSheets();
     let es = "ortho";
     try { es = localStorage.getItem("dlstudio-edge-style") || "ortho"; } catch (e) { /* 없음 */ }
     $("edge-style").value = es;
@@ -1166,6 +1170,42 @@ $("zoom-out").onclick = () => st.ed && st.ed.zoomOut();
 $("zoom-reset").onclick = () => st.ed && st.ed.zoomReset();
 $("zoom-fit").onclick = () => st.ed && st.ed.zoomFit();
 $("btn-redo").onclick = () => st.ed && st.ed.redo();
+// ③ 폰(≤640): 블록 목록·설정은 아래에서 올라오는 판, 아래 막대 [＋ 블록] [정보] … [다음: 학습 →]
+const phoneW = () => matchMedia("(max-width: 640px)").matches;
+const sideEl = () => document.querySelector("#step-model .side");
+function sheetHead(el, name) {                           // 판 머리: 이름 + ✕ (PC에서는 CSS로 숨김)
+  const h = document.createElement("div");
+  h.className = "sheet-head";
+  h.innerHTML = `<b>${esc(name)}</b><button type="button" class="x" aria-label="닫기">✕</button>`;
+  el.prepend(h);
+  return h;
+}
+function mountSheets() {
+  sheetHead($("palette"), "블록").querySelector(".x").onclick = () => sheet("palette", false);
+  sheetHead(sideEl(), "설정").onclick = (e) => {         // 머리를 누르면 50% ↔ 90%, ✕는 닫기
+    if (e.target.closest(".x")) sheet("side", false);
+    else document.body.classList.toggle("sheet-tall");
+  };
+}
+function sheet(name, on) {
+  const b = document.body.classList, was = b.contains("sheet-" + name);
+  b.toggle("sheet-" + name, on);
+  if (on) b.remove(name === "side" ? "sheet-palette" : "sheet-side");
+  if (!b.contains("sheet-side") || (name === "side" && on && !was)) b.remove("sheet-tall");
+  $("sheet-back").hidden = !b.contains("sheet-palette");
+  if (name !== "side" || !on) return;
+  const t = $("settings").querySelector("h4"), head = sideEl().querySelector(".sheet-head b");
+  if (head) head.textContent = t ? t.textContent : "설정";
+  requestAnimationFrame(() => {                          // 고른 상자가 판에 가리지 않게 판 위쪽으로
+    if (st.ed) st.ed.reveal(sideEl().getBoundingClientRect().top - $("canvas").getBoundingClientRect().top);
+  });
+}
+$("dock-palette").onclick = () => {                      // 놓기 중이면 취소, 아니면 목록 판 열고 닫기
+  if (st.ed && st.ed.getMode()) return st.ed.cancelMode();
+  sheet("palette", !document.body.classList.contains("sheet-palette"));
+};
+$("dock-side").onclick = () => sheet("side", !document.body.classList.contains("sheet-side"));
+$("sheet-back").onclick = () => sheet("palette", false);
 
 // ------------------------------------------------------------ ③ 학습
 function trainSettings() {
