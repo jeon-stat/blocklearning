@@ -152,8 +152,9 @@
       <b>먼저 데이터를 넣어 주세요</b>
       <div class="es-actions"><button class="primary" data-go="data">② 데이터 넣기</button></div>
     </div>
+    <div class="toolbars">
     <div class="row toolbar">
-      <span class="muted">대표 모델:</span>
+      <span class="muted tpl-k">대표 모델:</span>
       <span id="tpl-btns"></span>
       <select id="tpl-select" class="tpl-select" aria-label="대표 모델"></select>
       <button id="btn-clear" title="빈 모델에서 직접 쌓기 (Ctrl+Z로 되돌릴 수 있음)">빈 모델로</button>
@@ -161,8 +162,8 @@
       <button id="btn-code" title="지금 모델을 PyTorch·TensorFlow 코드로">코드로 보기</button>
     </div>
     <div class="row toolbar">
-      <button id="btn-undo" title="Ctrl+Z" disabled>↶ 되돌리기</button>
-      <button id="btn-redo" title="Ctrl+Y" disabled>↷ 다시 하기</button>
+      <button id="btn-undo" title="Ctrl+Z" aria-label="되돌리기" disabled>↶<span class="t"> 되돌리기</span></button>
+      <button id="btn-redo" title="Ctrl+Y" aria-label="다시 하기" disabled>↷<span class="t"> 다시 하기</span></button>
       <button id="btn-autolayout" title="고른 상자가 있으면 바로 위 상자와 가운데 맞춤 (화살표 수직), 없으면 옮겨 둔 위치를 지우고 다시 정렬">자동 정렬</button>
       <details class="viewopt">
         <summary>보기 설정</summary>
@@ -178,7 +179,18 @@
         <button id="zoom-in" title="확대 (Ctrl++ 또는 판 위에서 Ctrl+휠)" aria-label="확대">＋</button>
         <button id="zoom-fit" title="모델 전체가 보이게">전체 보기</button>
       </span>
+      <details class="tool-more">
+        <summary>더 보기</summary>
+        <div class="tool-more-box">
+          <button type="button" data-do="btn-clear">빈 모델로</button>
+          <button type="button" data-do="btn-autolayout">자동 정렬</button>
+          <button type="button" data-do="zoom-fit">전체 보기</button>
+          <button type="button" data-do="viewopt">보기 설정</button>
+          <button type="button" data-do="btn-code">코드로 보기</button>
+        </div>
+      </details>
       <span id="check-status" class="status"></span>
+    </div>
     </div>
     <div class="model-layout">
       <div id="palette" class="palette"></div>

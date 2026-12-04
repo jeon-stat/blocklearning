@@ -1067,6 +1067,7 @@ async function runCheck() {
     st.checked = c;
     st.ed.decorate(c);
     $("check-status").textContent = c.ok ? "학습할 수 있음" : `문제 ${c.issues.length}개`;
+    $("check-status").classList.toggle("bad", !c.ok);           // 폰: 문제가 있을 때만 보임
     renderIssues(c);
     renderPanel(c.panel);
     if (st.previewNode && !$("preview-box").hidden) runPreview();          // 미리보기를 켜 두었으면 고친 모델로 다시
@@ -1148,10 +1149,12 @@ function renderTemplateButtons() {                       // 고른 과제의 대
   const list = src.map((t) => [t.id, t.name, t.graph]);
   st.tplList = list;
   $("tpl-btns").innerHTML = src.map((t) => `<button data-tpl="${esc(t.id)}" title="${esc(`${t.desc}\n언제: ${t.when}`)}">${esc(t.name)}</button>`).join(" ");
-  $("tpl-select").innerHTML = `<option value="" selected disabled>고르기</option>` +   // 폰: 단추 대신 한 칸 (도구 줄이 판을 덮지 않게)
-    src.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  $("tpl-select").innerHTML = `<option value="" disabled>대표 모델</option>` +   // 폰: 단추 대신 한 칸 (도구 줄이 판을 덮지 않게)
+    src.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("") + `<option value="__empty">빈 모델</option>`;
+  $("tpl-select").value = st.tpl && list.some((x) => x[0] === st.tpl.id) ? st.tpl.id : "";   // 지금 고른 대표 모델 (없으면 '대표 모델')
 }
 function pickTemplate(id) {
+  $("tpl-select").value = id;
   const t = st.sub && st.sub.templates.find((x) => x.id === id);
   if (t) return chooseTemplate(st.fam, st.sub, t);
   setGraph(st.tplList.find((x) => x[0] === id)[2]);
@@ -1160,13 +1163,24 @@ $("tpl-btns").onclick = (e) => {
   const b = e.target.closest("[data-tpl]");
   if (b) pickTemplate(b.dataset.tpl);
 };
-$("tpl-select").onchange = () => { const id = $("tpl-select").value; $("tpl-select").value = ""; if (id) pickTemplate(id); };
+$("tpl-select").onchange = () => {
+  const id = $("tpl-select").value;
+  if (id === "__empty") { $("tpl-select").value = ""; return $("btn-clear").click(); }
+  if (id) pickTemplate(id);
+};
+document.querySelector(".tool-more-box").onclick = (e) => {   // 폰 '더 보기': PC 도구 줄의 같은 단추를 누름
+  const b = e.target.closest("[data-do]");
+  if (!b) return;
+  document.querySelector(".tool-more").open = false;
+  if (b.dataset.do === "viewopt") setTimeout(() => { document.querySelector("#step-model .viewopt").open = true; });   // 이 누름의 '바깥 누르면 닫기'가 지난 뒤
+  else $(b.dataset.do).click();
+};
 $("btn-clear").onclick = () => { setGraph(EMPTY_GRAPH); showMessage("빈 모델로 새로 시작했습니다", "왼쪽 층을 끌어 Input과 Output 사이 선에 놓으세요. Ctrl+Z(되돌리기)로 이전 모델을 되살릴 수 있습니다", "", true); };
 document.addEventListener("click", (e) => {                // 보기 설정: 바깥을 누르면 닫음
-  const d = document.querySelector(".viewopt[open]");
+  const d = document.querySelector(".viewopt[open], .tool-more[open]");
   if (d && !d.contains(e.target)) d.open = false;
 });
-document.addEventListener("keydown", (e) => { const d = document.querySelector(".viewopt[open]"); if (e.key === "Escape" && d) d.open = false; });
+document.addEventListener("keydown", (e) => { const d = document.querySelector(".viewopt[open], .tool-more[open]"); if (e.key === "Escape" && d) d.open = false; });
 $("btn-autolayout").onclick = () => st.ed && st.ed.autoLayout();
 function wrapText() {                                    // 세로(위→아래)는 열바꿈, 가로는 줄바꿈
   $("auto-wrap-text").textContent = $("flow-dir").value === "h" ? "자동 줄바꿈" : "자동 열바꿈";
@@ -1209,6 +1223,8 @@ function mountSheets() {
   new MutationObserver(sideTitle).observe($("settings"), { childList: true });   // 설정을 바꿔 다시 그리면 머리 이름도
   const vo = document.querySelector("#step-model .viewopt");
   sheetHead(vo.querySelector(".viewopt-box"), "보기 설정").querySelector(".x").onclick = () => { vo.open = false; };
+  const more = document.querySelector(".tool-more");
+  sheetHead(more.querySelector(".tool-more-box"), "더 보기").querySelector(".x").onclick = () => { more.open = false; };
 }
 function sideTitle() {                                   // 설정 판 머리 = 설정 칸의 제목 (폰에서는 제목 대신 머리에)
   const t = $("settings").querySelector("h4"), head = sideEl().querySelector(".sheet-head b");

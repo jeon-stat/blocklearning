@@ -377,11 +377,19 @@ def test_score_labels_and_phone_toolbar():
     assert '(x.metric === "r2" ? "test R²" : "test 정확도")' in projects
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     assert "#home-list .pv i, #home-samples .pv i {" in css
+    assert "#step-model .row.toolbar { flex-wrap: nowrap" not in css                   # 도구 줄을 옆으로 밀게 하지 않음 (단추가 잘려 보임)
     phone = css[css.index("폰: 블록 편집기 (2026-12-03)"):]
-    assert re.search(r"#step-model \.row\.toolbar \{[^}]*flex-wrap: wrap; overflow: visible", phone)
-    assert "#step-model #tpl-btns { display: none; }" in phone and ".tpl-select { display: none; }" in css   # 폰: 대표 모델은 고르기 칸 하나
+    # 폰 도구 줄 한 줄: [대표 모델 칸][↶][↷][더 보기], 나머지 단추는 '더 보기' 판에서 PC 단추를 누름
+    assert "#step-model .toolbars > .row.toolbar { display: contents; }" in phone
+    assert "#step-model .row.toolbar > .tpl-select { display: block; order: 1; flex: 1 1 0;" in phone
+    assert "#check-status:not(.bad) { display: none; }" in phone and ".tpl-select, .tool-more { display: none; }" in css
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    more = index[index.index('<details class="tool-more">'):index.index('<span id="check-status"')]
+    for b in ("btn-clear", "btn-autolayout", "zoom-fit", "viewopt", "btn-code"):
+        assert f'data-do="{b}"' in more, b
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert '$("tpl-select").onchange' in app and app.count("pickTemplate(") == 3
+    assert '$("tpl-select").onchange' in app and app.count("pickTemplate(") == 3 and '<option value="__empty">빈 모델</option>' in app
+    assert '$("check-status").classList.toggle("bad", !c.ok);' in app
 
 
 def test_old_name_data_still_opens():
