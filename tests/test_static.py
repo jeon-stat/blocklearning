@@ -384,12 +384,47 @@ def test_score_labels_and_phone_toolbar():
     assert "#step-model .row.toolbar > .tpl-select { display: block; order: 1; flex: 1 1 0;" in phone
     assert "#check-status:not(.bad) { display: none; }" in phone and ".tpl-select, .tool-more { display: none; }" in css
     index = (STATIC / "index.html").read_text(encoding="utf-8")
-    more = index[index.index('<details class="tool-more">'):index.index('<span id="check-status"')]
-    for b in ("btn-clear", "btn-autolayout", "zoom-fit", "viewopt", "btn-code"):
+    more = index[index.index('<div id="model-more"'):index.index('<div class="model-layout">')]
+    for b in ("btn-clear", "btn-autolayout", "zoom-fit", "btn-code"):
         assert f'data-do="{b}"' in more, b
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert '$("tpl-select").onchange' in app and app.count("pickTemplate(") == 3 and '<option value="__empty">빈 모델</option>' in app
     assert '$("check-status").classList.toggle("bad", !c.ok);' in app
+
+
+def test_phone_sizes_and_inline_more():
+    """폰(2026-12-04): 누르는 것 36px로 작게, '더 보기'(③·④)는 창 없이 그 자리에서 펼침. ④ 위 줄은 [Epochs][학습 시작|멈추기][더 보기] 한 줄.
+    PC는 그대로 (④ 설정은 펼쳐 둠, '더 보기' 단추 없음)."""
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    phone = css[css.index("폰: 크기 (2026-12-04)"):]
+    assert ":root { --tap: 36px; }" in phone
+    assert "@media (min-width: 641px) { .more-btn, .more-acts, #model-more { display: none; } }" in phone
+    assert ".train-more:not(.open) { display: none; }" in phone and "#model-more:not(.open) { display: none; }" in phone
+    assert "#train-run:not(.training) #btn-train-stop, #train-run.training #btn-train { display: none; }" in phone
+    assert "#btn-train-more, #btn-code-train { display: none; }" in phone
+    assert "table.cm th { white-space: nowrap; }" in phone
+    assert "position: fixed" not in css[css.index("#step-model .viewopt-box {", css.index("폰: 크기 (2026-12-04)")):][:200]
+    assert "tool-more-box { position: fixed" not in css                                 # 아래에서 올라오는 판이 아님
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<button type="button" class="more-btn" aria-controls="train-more" aria-expanded="false">더 보기</button>' in index
+    more = index[index.index('<div id="train-more"'):index.index('<div class="train-layout">')]
+    assert '<div class="train-opts">' in more and 'data-do="btn-train-more"' in more and 'data-do="btn-code-train"' in more
+    assert "<details" not in more                                                       # PC에서는 접히지 않음 (CSS로만 숨김)
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'function setMore(btn, on)' in app and '$("train-run").classList.toggle("training", on);' in app
+    assert 'observe($("btn-train-more"), { attributes: true, attributeFilter: ["hidden", "disabled"] })' in app
+
+
+def test_runs_above_curve_and_row_pick():
+    """④: 학습 기록이 학습 곡선 위. 기록의 줄을 누르면 그 학습의 모델로 (곡선·결과·샘플이 모두 그 학습 것으로)."""
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    train = index[index.index('<section id="step-train"'):index.index('<section id="step-predict"')]
+    assert train.index('id="runs-box"') < train.index('<div class="train-layout">')
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert '${!r.current && r.data_ok && r.weights ? ` data-pick="${r.n}"` : ""}' in app
+    assert 'e.target.closest("tr[data-pick]")' in app
+    fn = app[app.index("function applyTrained("):app.index("// ------------------------------------------------------------ ⑤ 추론")]
+    assert "renderTrainResult(results)" in fn and "showSample()" in fn                 # 결과·혼동 행렬·곡선(r.curve)·샘플
 
 
 def test_phone_moves_to_next_choice():

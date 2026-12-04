@@ -179,17 +179,14 @@
         <button id="zoom-in" title="확대 (Ctrl++ 또는 판 위에서 Ctrl+휠)" aria-label="확대">＋</button>
         <button id="zoom-fit" title="모델 전체가 보이게">전체 보기</button>
       </span>
-      <details class="tool-more">
-        <summary>더 보기</summary>
-        <div class="tool-more-box">
-          <button type="button" data-do="btn-clear">빈 모델로</button>
-          <button type="button" data-do="btn-autolayout">자동 정렬</button>
-          <button type="button" data-do="zoom-fit">전체 보기</button>
-          <button type="button" data-do="viewopt">보기 설정</button>
-          <button type="button" data-do="btn-code">코드로 보기</button>
-        </div>
-      </details>
+      <button type="button" class="more-btn tool-more" aria-controls="model-more" aria-expanded="false">더 보기</button>
       <span id="check-status" class="status"></span>
+    </div>
+    <div id="model-more" class="more-box tool-more-box">
+      <button type="button" data-do="btn-clear">빈 모델로</button>
+      <button type="button" data-do="btn-autolayout">자동 정렬</button>
+      <button type="button" data-do="zoom-fit">전체 보기</button>
+      <button type="button" data-do="btn-code">코드로 보기</button>
     </div>
     </div>
     <div class="model-layout">
@@ -234,9 +231,12 @@
       <button id="btn-train-more" hidden>이어서 학습</button>
       <button id="btn-train-stop">멈추기</button>
       <button id="btn-code-train" title="학습한 모델을 PyTorch·TensorFlow 코드로">코드로 보기</button>
+      <button type="button" class="more-btn" aria-controls="train-more" aria-expanded="false">더 보기</button>
       <span id="train-status" class="status"></span>
     </div>
     <div id="train-bar" class="train-bar" hidden><i></i></div></div>
+    <div id="train-more" class="more-box train-more">
+    <div class="row more-acts"><button type="button" data-do="btn-train-more" hidden>이어서 학습</button><button type="button" data-do="btn-code-train">코드로 보기</button></div>
     <div class="train-opts">
       <div class="grid4">
         <label>Learning rate <input id="lr" type="number" step="0.0001" value="0.001"></label>
@@ -254,6 +254,12 @@
       </div>
       <div class="loss-box"><span class="loss-k">손실 =</span><span id="loss-terms"></span><button id="loss-add" type="button">+ 항</button><button id="loss-reset" type="button" hidden>기본으로</button><select id="loss-recipe" hidden></select></div>
     </div>
+    </div>
+    <div class="box" id="runs-box" hidden>
+      <h3>학습 기록</h3>
+      <div id="runs" class="table-wrap"></div>
+      <div id="runs-compare" class="table-wrap runs-compare" hidden></div>
+    </div>
     <div class="train-layout">
       <div class="box"><h3>학습 곡선</h3><svg id="curve" class="curve" viewBox="0 0 560 220"></svg><div id="loss-parts" class="kv loss-parts"></div></div>
       <div class="box"><h3>결과</h3><div id="train-result" class="kv"><p class="muted">학습이 끝나면 나옵니다</p></div>
@@ -261,12 +267,7 @@
         <div id="train-scatter"></div></div>
     </div>
     <div class="box" id="det-box" hidden></div>
-    <div class="box" id="runs-box" hidden>
-      <h3>학습 기록</h3>
-      <div id="runs" class="table-wrap"></div>
-      <div id="runs-cost" class="runs-cost"></div>
-      <div id="runs-compare" class="table-wrap runs-compare" hidden></div>
-    </div>
+    <div class="box" id="cost-box" hidden><div id="runs-cost" class="runs-cost"></div></div>
     <div class="box" id="sample-box" hidden>
       <h3>샘플 하나 따라가 보기</h3>
       <div class="row">

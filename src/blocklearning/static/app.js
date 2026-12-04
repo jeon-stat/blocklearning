@@ -769,7 +769,7 @@ function onData(s) {
     : `${Number(t.range[0].toPrecision(3))} ~ ${Number(t.range[1].toPrecision(3))}`]);
   if (s.target_range) cards.push(["정답 범위", `${Number(s.target_range[0].toPrecision(3))} ~ ${Number(s.target_range[1].toPrecision(3))}`]);
   $("data-cards").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("") +
-    Object.entries(s.class_counts).map(([k, v]) => `<div class="card"><div class="k">${det ? `'${esc(k)}' 상자` : seg ? `'${esc(k)}' 시점` : `클래스 '${esc(k)}'`}</div><div class="v">${v}</div></div>`).join("");
+    Object.entries(s.class_counts).map(([k, v]) => `<div class="card cc"><div class="k">${det ? `'${esc(k)}' 상자` : seg ? `'${esc(k)}' 시점` : `클래스 '${esc(k)}'`}</div><div class="v">${v}</div></div>`).join("");
   const fmt = (v) => Number(Number(v).toPrecision(4));
   $("data-preview").classList.toggle("table", tab);
   $("data-preview").classList.toggle("thumbs", !!s.image);
@@ -1178,19 +1178,31 @@ $("tpl-select").onchange = () => {
   if (id === "__empty") { $("tpl-select").value = ""; return $("btn-clear").click(); }
   if (id) pickTemplate(id);
 };
-document.querySelector(".tool-more-box").onclick = (e) => {   // 폰 '더 보기': PC 도구 줄의 같은 단추를 누름
-  const b = e.target.closest("[data-do]");
-  if (!b) return;
-  document.querySelector(".tool-more").open = false;
-  if (b.dataset.do === "viewopt") setTimeout(() => { document.querySelector("#step-model .viewopt").open = true; });   // 이 누름의 '바깥 누르면 닫기'가 지난 뒤
-  else $(b.dataset.do).click();
-};
-$("btn-clear").onclick = () => { setGraph(EMPTY_GRAPH); showMessage("빈 모델로 새로 시작했습니다", "왼쪽 층을 끌어 Input과 Output 사이 선에 놓으세요. Ctrl+Z(되돌리기)로 이전 모델을 되살릴 수 있습니다", "", true); };
-document.addEventListener("click", (e) => {                // 보기 설정: 바깥을 누르면 닫음
-  const d = document.querySelector(".viewopt[open], .tool-more[open]");
-  if (d && !d.contains(e.target)) d.open = false;
+function setMore(btn, on) {                                 // 폰 '더 보기': 그 자리에서 펼치고 접음 (③은 보기 설정도 함께)
+  const box = $(btn.getAttribute("aria-controls"));
+  box.classList.toggle("open", on);
+  btn.setAttribute("aria-expanded", on ? "true" : "false");
+  if (box.id === "model-more") document.querySelector("#step-model .viewopt").open = on;
+}
+document.querySelectorAll(".more-btn").forEach((btn) => {
+  btn.onclick = () => setMore(btn, btn.getAttribute("aria-expanded") !== "true");
+  $(btn.getAttribute("aria-controls")).addEventListener("click", (e) => {   // 안의 단추 = PC 줄의 같은 단추를 누름, 누르면 접음
+    const b = e.target.closest("[data-do]");
+    if (!b) return;
+    setMore(btn, false);
+    $(b.dataset.do).click();
+  });
 });
-document.addEventListener("keydown", (e) => { const d = document.querySelector(".viewopt[open], .tool-more[open]"); if (e.key === "Escape" && d) d.open = false; });
+new MutationObserver(() => {                                // 폰 '더 보기'의 이어서 학습 = PC 줄의 이어서 학습 (보이기·누를 수 있음)
+  const m = document.querySelector('[data-do="btn-train-more"]'), b = $("btn-train-more");
+  m.hidden = b.hidden; m.disabled = b.disabled;
+}).observe($("btn-train-more"), { attributes: true, attributeFilter: ["hidden", "disabled"] });
+$("btn-clear").onclick = () => { setGraph(EMPTY_GRAPH); showMessage("빈 모델로 새로 시작했습니다", "왼쪽 층을 끌어 Input과 Output 사이 선에 놓으세요. Ctrl+Z(되돌리기)로 이전 모델을 되살릴 수 있습니다", "", true); };
+document.addEventListener("click", (e) => {                // 보기 설정: 바깥을 누르면 닫음 (폰은 '더 보기' 안에 펼쳐 둠)
+  const d = document.querySelector(".viewopt[open]");
+  if (d && !d.contains(e.target) && !phoneW()) d.open = false;
+});
+document.addEventListener("keydown", (e) => { const d = document.querySelector(".viewopt[open]"); if (e.key === "Escape" && d && !phoneW()) d.open = false; });
 $("btn-autolayout").onclick = () => st.ed && st.ed.autoLayout();
 function wrapText() {                                    // 세로(위→아래)는 열바꿈, 가로는 줄바꿈
   $("auto-wrap-text").textContent = $("flow-dir").value === "h" ? "자동 줄바꿈" : "자동 열바꿈";
@@ -1231,10 +1243,6 @@ function mountSheets() {
     else document.body.classList.toggle("sheet-tall");
   };
   new MutationObserver(sideTitle).observe($("settings"), { childList: true });   // 설정을 바꿔 다시 그리면 머리 이름도
-  const vo = document.querySelector("#step-model .viewopt");
-  sheetHead(vo.querySelector(".viewopt-box"), "보기 설정").querySelector(".x").onclick = () => { vo.open = false; };
-  const more = document.querySelector(".tool-more");
-  sheetHead(more.querySelector(".tool-more-box"), "더 보기").querySelector(".x").onclick = () => { more.open = false; };
 }
 function sideTitle() {                                   // 설정 판 머리 = 설정 칸의 제목 (폰에서는 제목 대신 머리에)
   const t = $("settings").querySelector("h4"), head = sideEl().querySelector(".sheet-head b");
@@ -1393,6 +1401,7 @@ $("btn-train").onclick = () => runTrain(false);
 $("btn-train-more").onclick = () => runTrain(true);
 function trainBusy(on, frac = null) {                         // 학습 중: 도는 표시 + epoch 막대 (첫 epoch 전에는 흐르는 막대)
   $("train-status").classList.toggle("busy", on);
+  $("train-run").classList.toggle("training", on);         // 폰: 학습 중엔 [학습 시작] 자리에 [멈추기]
   const bar = $("train-bar");
   bar.hidden = !on;
   bar.classList.toggle("indet", on && frac === null);
@@ -1916,6 +1925,7 @@ function modelName(g) {                                  // 대표 모델과 같
 function renderRuns() {
   const runs = st.runs || [];
   $("runs-box").hidden = !runs.length;
+  $("cost-box").hidden = true;
   if (!runs.length) return;
   const ok = runs.filter((r) => r.data_ok && r.results.test_metric !== null && r.results.test_metric !== undefined);
   const better = (a, b) => (lowerBetter(b.results.metric_name) ? b.results.test_metric < a.results.test_metric : b.results.test_metric > a.results.test_metric);
@@ -1927,15 +1937,16 @@ function renderRuns() {
   const f = (r, v) => metricText(r.results.metric_name, v);
   st.cmp = (st.cmp || []).filter((n) => runs.some((r) => r.n === n));
   $("runs").innerHTML = `<table class="tab runs"><tr><th title="둘을 고르면 비교">비교</th><th>#</th><th>언제</th><th>모델</th><th>Epochs</th><th>Learning rate</th><th>test</th><th>train</th><th></th></tr>` +
-    runs.slice().reverse().map((r) => `<tr class="${r.current ? "cur" : ""}${r.data_ok ? "" : " other"}">` +
+    runs.slice().reverse().map((r) => `<tr class="${r.current ? "cur" : ""}${r.data_ok ? "" : " other"}"${!r.current && r.data_ok && r.weights ? ` data-pick="${r.n}"` : ""}>` +
       `<td><label class="cmp-hit"><input type="checkbox" data-cmp="${r.n}"${st.cmp.includes(r.n) ? " checked" : ""} aria-label="${r.n}번 비교"></label></td><td>${r.n}</td><td>${esc(when(r.time))}</td><td>${esc(modelName(r.graph))}</td>` +
       `<td>${r.results.epochs_done ?? "-"}</td><td>${r.settings.lr ?? "-"}</td>` +
-      `<td><b>${f(r, r.results.test_metric)}</b>${best && best.n === r.n && ok.length > 1 ? ' <span class="best" title="test 성적이 가장 좋음">★ 최고</span>' : ""}</td>` +
+      `<td><b>${f(r, r.results.test_metric)}</b>${best && best.n === r.n && ok.length > 1 ? ' <span class="best" title="test 성적이 가장 좋음">★<span class="t"> 최고</span></span>' : ""}</td>` +
       `<td>${f(r, r.results.train_metric)}</td><td class="acts-cell">` +
       (r.current ? `<span class="badge rec">지금 모델</span>` : !r.data_ok ? `<span class="muted">다른 데이터</span>`
         : r.weights ? `<button data-run="${r.n}">이 모델로</button>` : "") +
       ` <button class="x-small" data-run-del="${r.n}" title="이 기록 지우기">×</button></td></tr>`).join("") + `</table>`;
   $("runs-cost").innerHTML = runsCostSvg(ok);
+  $("cost-box").hidden = !$("runs-cost").innerHTML;   // 학습 기록마다 성적 대 곱셈·덧셈 (곡선·결과 아래)
   renderCompare();
 }
 const fitW = () => Math.max(300, Math.min(560, $("runs").clientWidth || innerWidth - 72));   // 학습 기록 그래프 폭: 폰에서는 줄이지 않고 좁게 그려 글씨 크기 유지
@@ -2039,8 +2050,9 @@ $("runs").addEventListener("change", (e) => {
   st.cmp = (st.cmp || []).filter((x) => x !== n).concat(e.target.checked ? [n] : []).slice(-2);   // 둘까지 (셋째를 고르면 처음 것이 빠짐)
   renderRuns();
 });
-$("runs").onclick = async (e) => {
-  const b = e.target.closest("[data-run], [data-run-del]");
+$("runs").onclick = async (e) => {                         // 줄을 누르면 그 학습의 모델로 (아래 곡선·결과·샘플이 모두 그 학습 것으로)
+  const row = !st.training && !e.target.closest("button, input, label") && e.target.closest("tr[data-pick]");
+  const b = row ? { dataset: { run: row.dataset.pick } } : e.target.closest("[data-run], [data-run-del]");
   if (!b) return;
   try {
     if (b.dataset.runDel) {
