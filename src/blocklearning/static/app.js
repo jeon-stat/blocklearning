@@ -669,6 +669,7 @@ function dataOptions() {
   if (isAudio() || (st.sub && !st.autoTask && st.sub.input === "audio")) o.audio_seconds = Number($("audio-len").value) || 1;   // 예시·소리 폴더 같은 길이
   return o;
 }
+const EXAMPLE_EPOCHS = { iris: 100 };                    // 샘플이 아주 적은 예시: 30 epoch로는 덜 배움 (붓꽃 140개 → 100이면 90%대)
 async function loadData(body) {                       // 성공하면 true
   $("data-issues").innerHTML = "";
   try {
@@ -677,6 +678,9 @@ async function loadData(body) {                       // 성공하면 true
     if (!st.sub && st.catalog.length) st.autoTask = true;    // 과제 없이 넣은 데이터: 데이터를 보고 과제를 정함
     if (st.autoTask) { st.summary = r.summary; await autoPick(r.summary); }
     onData(r.summary);
+    if (st.exEpochs && $("epochs").value === String(st.exEpochs)) $("epochs").value = 30;   // 앞 예시가 넣은 값을 손대지 않았으면 되돌림
+    st.exEpochs = EXAMPLE_EPOCHS[body.example] || null;
+    if (st.exEpochs) $("epochs").value = st.exEpochs;
     showMessage(`데이터를 불러왔음: 샘플 ${r.summary.n_train + r.summary.n_test}개`, "", "", true);
     setTimeout(() => {                                      // 결과가 화면 아래쪽이나 밖에 생기면 그리로 (역할을 바꿔 다시 불러올 때처럼 이미 보고 있으면 그대로)
       const el = $("data-summary");
@@ -1144,14 +1148,19 @@ function renderTemplateButtons() {                       // 고른 과제의 대
   const list = src.map((t) => [t.id, t.name, t.graph]);
   st.tplList = list;
   $("tpl-btns").innerHTML = src.map((t) => `<button data-tpl="${esc(t.id)}" title="${esc(`${t.desc}\n언제: ${t.when}`)}">${esc(t.name)}</button>`).join(" ");
+  $("tpl-select").innerHTML = `<option value="" selected disabled>고르기</option>` +   // 폰: 단추 대신 한 칸 (도구 줄이 판을 덮지 않게)
+    src.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+}
+function pickTemplate(id) {
+  const t = st.sub && st.sub.templates.find((x) => x.id === id);
+  if (t) return chooseTemplate(st.fam, st.sub, t);
+  setGraph(st.tplList.find((x) => x[0] === id)[2]);
 }
 $("tpl-btns").onclick = (e) => {
   const b = e.target.closest("[data-tpl]");
-  if (!b) return;
-  const t = st.sub && st.sub.templates.find((x) => x.id === b.dataset.tpl);
-  if (t) return chooseTemplate(st.fam, st.sub, t);
-  setGraph(st.tplList.find((x) => x[0] === b.dataset.tpl)[2]);
+  if (b) pickTemplate(b.dataset.tpl);
 };
+$("tpl-select").onchange = () => { const id = $("tpl-select").value; $("tpl-select").value = ""; if (id) pickTemplate(id); };
 $("btn-clear").onclick = () => { setGraph(EMPTY_GRAPH); showMessage("빈 모델로 새로 시작했습니다", "왼쪽 층을 끌어 Input과 Output 사이 선에 놓으세요. Ctrl+Z(되돌리기)로 이전 모델을 되살릴 수 있습니다", "", true); };
 document.addEventListener("click", (e) => {                // 보기 설정: 바깥을 누르면 닫음
   const d = document.querySelector(".viewopt[open]");
@@ -2329,7 +2338,7 @@ async function drawPredict() {
   try { r = await runPredict({ images: [img] }); } finally { drawBusy = false; }
   if (!st.pad.strokes().length) return clearPredictView();  // 추론하는 사이에 지웠음
   const top = r && r.rows && r.rows[0] && r.rows[0].probs;     // 그림판 옆 1·2·3위 (아래 목록과 같은 막대)
-  if (top) $("draw-top").innerHTML = probRows(top);
+  if (top) $("draw-top").innerHTML = `<div class="pbars-k">확률</div>` + probRows(top);
   drawClasses(top && top[0] && top[0].name);
   if (drawAgain) { drawAgain = false; drawPredict(); }
 }

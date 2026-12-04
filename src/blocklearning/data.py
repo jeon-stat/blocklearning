@@ -1534,6 +1534,8 @@ PLATE_FEATURES = ["X 최소", "X 최대", "Y 최소", "Y 최대", "면적 (픽�
                   "바깥 X 지수", "가장자리 X 지수", "가장자리 Y 지수", "바깥 전체 지수", "면적 로그", "X 로그 지수",
                   "Y 로그 지수", "방향 지수", "밝기 지수", "면적 시그모이드"]
 PLATE_FAULTS = ["페이스트리", "Z 긁힘", "K 긁힘", "얼룩", "오염", "돌기", "기타 결함"]
+IRIS_FEATURES = ["꽃받침 길이 (cm)", "꽃받침 너비 (cm)", "꽃잎 길이 (cm)", "꽃잎 너비 (cm)"]
+IRIS_NAMES = ["세토사", "버시컬러", "버지니카"]                 # 붓꽃 3종: npz의 y 번호 차례 (iris.SOURCE.txt)
 
 
 DOODLES = ["사과", "바나나", "해", "자동차", "비행기", "우산", "시계", "편지 봉투", "사다리", "무지개", "티셔츠", "왕관", "돛단배",
@@ -1547,6 +1549,7 @@ EXAMPLES = {
                 ["정상", "내륜 결함", "외륜 결함", "볼 결함", "복합 결함"], None, None),
     "steel_plates": ("steel_plates", lambda z: (_float(z["X"]), z["y"].astype(np.int64)), PLATE_FAULTS,
                      lambda z: PLATE_FEATURES, None),
+    "iris": ("iris", lambda z: (_float(z["X"]), z["y"].astype(np.int64)), IRIS_NAMES, lambda z: IRIS_FEATURES, None),
     "hydraulic": ("hydraulic", lambda z: (_float(z["X"]), _hydraulic_states(z)), HYDRAULIC_STATES,
                   lambda z: HYDRAULIC_FEATURES, None),
     "concrete": ("concrete", lambda z: (_float(z["X"]), z["y"].astype(np.float64)), None, lambda z: CONCRETE_FEATURES, None),

@@ -340,6 +340,50 @@ def test_stop_skips_slow_final_checks():
     assert "headFeatures(net, Xtr, MNV3S_B, isCancelled)" in eng and "throw stopped();" in eng
 
 
+def test_gpu_mismatch_sticks_to_cpu():
+    """GPU가 한 번 틀린 값을 내면 그 창(일꾼)의 뒤 예측도 CPU로, 일꾼이 잡은 것은 화면 쪽도 따름.
+    샘플 따라가기(맞춰 보지 않는 한 개 예측)도 그때는 CPU로: 혼동행렬과 '샘플 따라가기'가 다르게 말하지 않게."""
+    eng = (STATIC / "engine.js").read_text(encoding="utf-8")
+    cp = eng[eng.index("async function checkedPredict("):eng.index("async function onCpu(")]
+    assert "if (gpuBad && n) return { out: await onCpu(() => net.predict(X)), ok: true };" in cp
+    assert cp.index("gpuBad = true;") < cp.index("return { out: await onCpu(() => net.predict(X)), ok: false };")
+    assert "async function onSafe(fn) { return gpuBad ? onCpu(fn) : fn(); }" in eng and "distrustGpu, onSafe," in eng
+    assert eng.count("gpuWarn(") == 3 and "r.gpu_bad = true;" in eng            # 정의 + 학습 + 정상과의 거리
+    fd = eng[eng.index("async function fitDistance("):eng.index("async function fitDistance(") + 2000]
+    assert "net.predict(Fte)" not in fd and "checkedPredict(net, Fte, d.n_test)" in fd
+    web = (STATIC / "web.js").read_text(encoding="utf-8")
+    act = web[web.index("async function activations(body)"):web.index("const r = { index: isNew")]
+    assert "await E().onSafe(() =>" in act and act.count("net.predict(") == 1 and act.count("saliency(") == 1
+    assert 'return await activations(body);' in web
+    assert "if (result.gpu_bad) E().distrustGpu();" in web and "delete result.gpu_bad;" in web
+
+
+def test_boot_steps_and_retry():
+    """첫 로딩: '준비 중…'만이 아니라 지금 받는 것의 이름, 실패하면 [다시 시도]."""
+    boot = (STATIC / "boot.js").read_text(encoding="utf-8")
+    assert "준비 중" not in boot and '"Python 실행기", "학습 엔진(TensorFlow.js)"' in boot and 'b.textContent = "다시 시도"' in boot
+    web = (STATIC / "web.js").read_text(encoding="utf-8")
+    for t in ("Python 받는 중… 1/3", "numpy 받는 중… 2/3", "BlockLearning 코드 받는 중… 3/3"):
+        assert f'bootMessage("{t}")' in web
+    assert 'bootMessage("준비하지 못함: " + e.message, true)' in web and "location.reload()" in web
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert ".web-boot.failed {" in css
+
+
+def test_score_labels_and_phone_toolbar():
+    """홈 카드의 큰 숫자 위에 무엇의 숫자인지 (test 정확도 · test R² …). 폰 ③ 도구 줄은 잘리지 않게 접힘."""
+    projects = (STATIC / "projects.js").read_text(encoding="utf-8")
+    assert "${scoreHtml(scoreText(x), scoreLabel(x))}" in projects and "${scoreHtml(m.score, m.label)}" in projects
+    assert '(x.metric === "r2" ? "test R²" : "test 정확도")' in projects
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert "#home-list .pv i, #home-samples .pv i {" in css
+    phone = css[css.index("폰: 블록 편집기 (2026-12-03)"):]
+    assert re.search(r"#step-model \.row\.toolbar \{[^}]*flex-wrap: wrap; overflow: visible", phone)
+    assert "#step-model #tpl-btns { display: none; }" in phone and ".tpl-select { display: none; }" in css   # 폰: 대표 모델은 고르기 칸 하나
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert '$("tpl-select").onchange' in app and app.count("pickTemplate(") == 3
+
+
 def test_old_name_data_still_opens():
     """이름을 BlockLearning으로 바꿔도 예전(DL studio) 데이터가 그대로: 브라우저 보관함·설정 이름, 드라이브 폴더, .dlstudio 파일."""
     store = (STATIC / "store.js").read_text(encoding="utf-8")
@@ -493,7 +537,7 @@ def test_home_samples_row_and_draw_pad():
     # 그림판 바로 옆(폰은 바로 아래)에 지금 1·2·3위: 아래 목록·추론 과정과 같은 막대 (설명 글 없이 결과만)
     row = index[index.index('<canvas id="draw-pad"'):index.index('id="draw-classes"')]
     assert '<div id="draw-top" class="pbars draw-top"' in row
-    assert '$("draw-top").innerHTML = probRows(top)' in app
+    assert '$("draw-top").innerHTML = `<div class="pbars-k">확률</div>` + probRows(top)' in app   # 숫자가 무엇인지 이름표
     clear = app[app.index("function clearPredictView()"):]
     clear = clear[:clear.index("\n}\n")]
     assert '$("draw-top").innerHTML = ""' in clear                                     # 모델이 바뀌거나 지우면 함께 비움

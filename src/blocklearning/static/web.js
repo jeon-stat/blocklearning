@@ -15,7 +15,7 @@ const E = () => window.DLEngine;
 const W = { py: null, mod: null, studio: null, data: null, trained: null, jobs: {}, running: null, n: 0 };
 
 // ------------------------------------------------------------ 준비 (Pyodide + 우리 Python 코드)
-function bootMessage(text) {
+function bootMessage(text, retry) {                     // 준비 단계 이름 (retry: 실패 — [다시 시도]로 새로 고침)
   let el = document.getElementById("web-boot");
   if (!el) {
     el = document.createElement("div");
@@ -24,15 +24,28 @@ function bootMessage(text) {
     document.body.appendChild(el);
   }
   el.textContent = text;
+  el.classList.toggle("failed", !!retry);
+  if (retry) {
+    const b = document.createElement("button");
+    b.textContent = "다시 시도";
+    b.onclick = () => location.reload();
+    el.append(" ", b);
+  }
   el.hidden = !text;
 }
 
 async function boot() {
-  bootMessage("준비 중…");
+  bootMessage("Python 받는 중… 1/3");
   const py = await loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/v${PY_VERSION}/full/` });
+  bootMessage("numpy 받는 중… 2/3");
   await py.loadPackage(["numpy", "pillow"]);
+  bootMessage("BlockLearning 코드 받는 중… 3/3");
   py.FS.mkdirTree("/app/blocklearning/data");
-  await Promise.all(PY_FILES.map(async (f) => py.FS.writeFile(`/app/blocklearning/${f}`, await (await fetch(BASE + f, { cache: "no-cache" })).text())));
+  await Promise.all(PY_FILES.map(async (f) => {
+    const r = await fetch(BASE + f, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`${f} 받지 못함 (${r.status})`);
+    py.FS.writeFile(`/app/blocklearning/${f}`, await r.text());
+  }));
   py.FS.mkdirTree("/data");
   py.runPython("import sys; sys.path.insert(0, '/app')");
   W.mod = py.pyimport("blocklearning.web");
@@ -41,7 +54,7 @@ async function boot() {
   W.py = py;
   bootMessage("");
 }
-const ready = boot().catch((e) => { bootMessage("BlockLearning을 준비하지 못함: " + e.message + " (인터넷 연결을 확인하고 새로 고치세요)"); throw e; });
+const ready = boot().catch((e) => { bootMessage("준비하지 못함: " + e.message, true); throw e; });
 
 // ------------------------------------------------------------ 도움 함수
 function pyError(e) {                                   // Python 예외 → 화면 오류 모양
@@ -170,6 +183,8 @@ function startTrain(body) {
   (dist ? E().ensurePretrained(plan, PRETRAINED).then(() => E().fitDistance(plan, data, fitDistance(dist), onEpoch))
     : trainOffMain(plan, data, s, onEpoch, () => job.cancelled)).then(({ net, result, out, outTr }) => {
     if ((job.cancelled && !job.stopped) || W.data !== data) { net.dispose(); job.state = "cancelled"; return; }   // 다시 시작·데이터 바뀜은 버림
+    if (result.gpu_bad) E().distrustGpu();                 // 일꾼의 GPU가 틀렸으면 화면 쪽 예측도 CPU로
+    delete result.gpu_bad;
     result.stopped = !!job.stopped;
     result.curve = job.progress.map(({ terms, ...p }) => p);   // 학습 곡선: 프로젝트를 다시 열어도 그림 (Python jobs.curve_of와 같은 모양)
     if (out) Object.assign(result, wrapped(W.mod.task_result(W.studio, new Uint8Array(out.buffer), new Uint8Array(outTr.buffer))));   // 예측·이상 탐지
@@ -256,17 +271,21 @@ async function generateNew(body) {
 }
 
 // ------------------------------------------------------------ 샘플 따라가기 (④ 시험 샘플 · ⑤ 새 데이터 new_index · 직접 넣은 값 rows)
-function activations(body) {
+async function activations(body) {
   if (!W.trained) throw { message: "학습된 모델이 없음", hint: "④ 학습 단계에서 먼저 학습하세요" };
   const isNew = (body.new_index !== undefined && body.new_index !== null) || (body.rows !== undefined && body.rows !== null);
   const i = Number((isNew ? body.new_index : body.sample_index) || 0);
   const s = isNew ? wrapped(W.mod.sample_new(W.studio, i, JSON.stringify(body.rows ?? null))) : wrapped(W.mod.sample(W.studio, i));
-  const d = getData(), net = W.trained.net;
-  const x = E().toInput(Float32Array.from(s.x), 1, net.kind, d.length, d.image, d.channels);
-  const attention = {};
-  const values = Object.fromEntries(Object.entries(net.trace(x, attention)).map(([k, v]) => [k, E().thin(v)]));   // 층마다 줄이기
-  const out = net.predict(x);
-  x.dispose();
+  const d = getData(), net = W.trained.net, attention = {};
+  const [values, out, sal] = await E().onSafe(() => {       // 혼동행렬과 같은 값이 나오게: GPU가 틀린 적 있으면 CPU로
+    const x = E().toInput(Float32Array.from(s.x), 1, net.kind, d.length, d.image, d.channels);
+    try {
+      const v = Object.fromEntries(Object.entries(net.trace(x, attention)).map(([k, t]) => [k, E().thin(t)]));   // 층마다 줄이기
+      let g = null;
+      try { g = E().saliency(net, Float32Array.from(s.x), d); } catch (e) { g = null; }   // 기울기를 못 내는 블록이면 보이지 않음
+      return [v, net.predict(x), g];
+    } finally { x.dispose(); }
+  });
   let pred, probs = null;
   if (d.task === "detection") pred = `상자 ${E().detDecode(out, 0, d.det, E().DET.show).length}개 찾음`;
   else if (d.task === "forecast") pred = `다음 ${out.length}개 (첫 값 ${Number(out[0].toPrecision(4))})`;
@@ -293,8 +312,6 @@ function activations(body) {
     return `${h.name} ${h.classes[b]}`;
   }).join(" · ");
   else pred = out[0];
-  let sal = null;
-  try { sal = E().saliency(net, Float32Array.from(s.x), d); } catch (e) { sal = null; }   // 기울기를 못 내는 블록이면 보이지 않음
   const r = { index: isNew ? s.index : i, name: isNew ? s.name : `test 샘플 ${i}`, label: s.label, prediction: pred, input: s.input, values, attention, order: s.order, saliency: sal };
   if (probs) r.probs = probs;
   if (s.audio) r.audio = s.audio;                           // 소리: 듣기 키·파형 봉우리
@@ -548,7 +565,7 @@ async function api(path, body) {
   try {
     if (path === "/api/train" && method === "POST") return startTrain(body);
     if (path.startsWith("/api/jobs/")) return jobView(path);
-    if (path === "/api/activations") return activations(body);
+    if (path === "/api/activations") return await activations(body);
     if (path === "/api/project/export") return exportModel();
     if (path === "/api/code/save") return codeSave(body);
     if (path === "/api/project/save") return projectSave(body);

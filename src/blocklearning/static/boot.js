@@ -22,9 +22,10 @@
     const w = document.createElement("section");
     w.id = "boot-wait";
     w.className = "panel";
-    w.innerHTML = '<p class="muted loading">준비 중…</p>';
+    w.innerHTML = '<p class="muted loading">화면 받는 중…</p>';
     document.querySelector("main").prepend(w);
   }
+  const say = (t) => { const p = document.querySelector("#boot-wait p"); if (p) p.textContent = t; };   // 지금 받는 것
   const load = (src, integrity) => new Promise((ok, no) => {
     const s = document.createElement("script");
     s.src = src;
@@ -33,7 +34,9 @@
     s.onerror = () => no(new Error("불러오지 못함: " + src));
     document.body.appendChild(s);
   });
-  for (const [src, sri] of LABEL ? CDN.slice(0, 1) : CDN) await load(src, sri);
+  const NAMES = ["Python 실행기", "학습 엔진(TensorFlow.js)"];
+  for (const [i, [src, sri]] of (LABEL ? CDN.slice(0, 1) : CDN).entries()) { say(NAMES[i] + " 받는 중…"); await load(src, sri); }
+  say("화면 받는 중…");
   const v = "?v=" + Date.now();                              // 새 버전을 바로 쓰게 (브라우저 캐시 피함)
   const css = document.querySelector('link[href$="style.css"]');
   if (css) css.href = STATIC + "style.css" + v;
@@ -44,8 +47,11 @@
   window.DLS_WEB.afterApp();
   window.DLProjects.init();
 })().catch((e) => {
-  const p = document.createElement("p");
+  const p = document.createElement("p"), b = document.createElement("button");
   p.style.padding = "24px";
-  p.textContent = "BlockLearning을 열 수 없음: " + e.message + " — 인터넷 연결을 확인하고 새로 고치세요.";
+  p.textContent = "BlockLearning을 열 수 없음: " + e.message + " ";
+  b.textContent = "다시 시도";
+  b.onclick = () => location.reload();
+  p.append(b);
   document.body.replaceChildren(p);
 });

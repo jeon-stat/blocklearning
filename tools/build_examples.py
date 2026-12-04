@@ -6,6 +6,7 @@
     mitdb/        PhysioNet MIT-BIH Arrhythmia Database 1.0.0 (*.hea, *.dat, *.atr)          ODC-By 1.0
     bearing/      Univ. of Ottawa bearing vibration, Mendeley v43hmbwxpm v2 (?-?-1.mat)        CC BY 4.0
     steel_plates/ UCI Steel Plates Faults (Faults.NNA)                                        CC BY 4.0
+    iris/         UCI Iris — scikit-learn에 들어 있는 iris.csv (Fisher 1936 논문 값) 그대로     CC BY 4.0
     hydraulic/    UCI Condition monitoring of hydraulic systems (PS1.txt …, profile.txt)       CC BY 4.0
     concrete/     UCI Concrete Compressive Strength (data.csv)                                CC BY 4.0
     steel_energy/ UCI Steel Industry Energy Consumption (Steel_industry_data.csv)             CC BY 4.0
@@ -309,6 +310,23 @@ UCI Machine Learning Repository (2010), doi:10.24432/C5J88N, CC BY 4.0 (Semeion,
 """, X=X.astype(np.float32), y=onehot.argmax(1).astype(np.int8))
 
 
+# ---------------------------------------------------------------- 붓꽃 3종 (UCI Iris)
+
+IRIS_NAMES = ["세토사", "버시컬러", "버지니카"]
+
+
+def build_iris(raw: Path):
+    rows = (raw / "iris" / "iris.csv").read_text(encoding="utf-8").splitlines()[1:]   # 첫 줄은 "150,4,setosa,versicolor,virginica"
+    a = np.array([[float(v) for v in r.split(",")] for r in rows if r.strip()])
+    X, y = a[:, :4], a[:, 4].astype(np.int8)
+    order = np.random.default_rng(0).permutation(len(y))
+    save("iris", new_by="y", source="""
+붓꽃 3종 (꽃받침·꽃잎의 길이와 너비 4가지, cm) — Fisher RA. Iris. UCI Machine Learning Repository (1936),
+doi:10.24432/C56C76, CC BY 4.0. 값은 scikit-learn에 들어 있는 iris.csv (Fisher 1936 논문 값: UCI 파일의 35·38번째 줄 오기를 고친 것).
+바꾼 내용: 섞음 (numpy seed 0). 정답: setosa·versicolor·virginica → 세토사·버시컬러·버지니카.
+""", X=X[order].astype(np.float32), y=y[order])
+
+
 # ---------------------------------------------------------------- PCB 결함 탐지
 
 PCB_NAMES = ["패드 누락", "쥐 물림", "회로 끊김", "단락", "돌기", "잔여 구리"]
@@ -576,7 +594,7 @@ https://github.com/googlecreativelab/quickdraw-dataset
 
 BUILD = {"doodles": build_doodles, "pneumatic": build_pneumatic, "speech_words": build_speech_words, "ecg": build_ecg, "bearing": build_bearing, "hydraulic": build_hydraulic,
          "concrete": build_concrete, "steel_energy": build_steel_energy, "digits": build_digits, "steelblast": build_steelblast,
-         "steel_plates": build_steel_plates, "pcb": build_pcb, "pneumonia": build_pneumonia}
+         "steel_plates": build_steel_plates, "iris": build_iris, "pcb": build_pcb, "pneumonia": build_pneumonia}
 
 if __name__ == "__main__":
     root = Path(sys.argv[1])

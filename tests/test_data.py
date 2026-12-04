@@ -455,6 +455,7 @@ REAL = [  # 종류, 과제, 클래스 수(회귀 0), 길이, 그림, 샘플 수
     ("ecg", "classification", 2, 140, None, 4990),                 # 예측 예시용 10개는 빼 둠 (*_new)
     ("bearing", "classification", 5, 512, None, 1190),
     ("steel_plates", "classification", 7, 27, None, 1931),
+    ("iris", "classification", 3, 4, None, 140),
     ("concrete", "regression", 0, 8, None, 1020),
     ("hydraulic_valve", "regression", 0, 200, None, 2195),
     ("steelblast", "classification", 2, 64 * 64, (64, 64), 1644),

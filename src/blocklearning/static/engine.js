@@ -823,12 +823,13 @@ async function fitDistance(plan, d, fit, onEpoch) {
     const p = await fit(await Ftr.data(), d.n_train, Ftr.shape[1]);
     for (const [k, v] of Object.entries(p)) { const t = net.P[`${head.key}.${k}`]; t.assign(tf.tensor(v, t.shape)); }
     net.start = src;
-    const out = net.predict(Fte), outTr = net.predict(Ftr);
+    const te = await checkedPredict(net, Fte, d.n_test), tr = await checkedPredict(net, Ftr, d.n_train), out = te.out, outTr = tr.out;
     net.start = null;
     const y = Array.from(d.y_test), m = aeMetric(out, d.X_test, y);
     if (onEpoch) onEpoch({ epoch: 1, loss: 0, test_metric: m });
-    return { net, out, outTr, result: { epochs_done: 1, test_metric: m, metric_name: aeHasBoth(y) ? "auc" : "recon", warnings: [],
-      confusion: null, recall: null } };
+    const result = { epochs_done: 1, test_metric: m, metric_name: aeHasBoth(y) ? "auc" : "recon", warnings: [], confusion: null, recall: null };
+    if (!te.ok || !tr.ok) gpuWarn(result);
+    return { net, out, outTr, result };
   } catch (e) { net.dispose(); throw e; }
   finally { net.start = null; [Xtr, Xte, Ftr, Fte].forEach((t) => t && t.dispose()); }
 }
@@ -1323,10 +1324,7 @@ async function train(plan, d, s, onEpoch, isCancelled) {
       metric_name: det ? "map50" : ae ? (aeHasBoth(d.y_test) ? "auc" : "recon") : gen ? "recon" : multi ? "mean" : reg ? "r2" : "accuracy", warnings: [], confusion: null, recall: null,
       train_metric: outTr ? score(outTr, "train") : null,   // 학습 데이터 성적 (시험과 차이가 크면 외운 것)
       best_epoch: bestEpoch, early_stopped: early, n_val: vIdx ? vIdx.length : 0 };
-    if (!te.ok || (tr && !tr.ok))
-      // 탭이 뒤에 있을 때 GPU가 결과 일부를 가끔 틀리게 읽어 옴 (학습 자체는 같았음 — 시드가 같으면 가중치가 똑같음)
-      r.warnings.push({ message: "이 브라우저의 GPU가 결과 일부를 틀리게 내서, 아래 성적은 CPU로 다시 계산했습니다 (성적은 맞음)",
-        hint: "브라우저 창이 가려져 있거나 다른 탭을 보는 동안 학습하면 생길 수 있습니다. 자주 나오면 이 탭을 띄워 둔 채 학습하세요" });
+    if (!te.ok || (tr && !tr.ok)) gpuWarn(r);
     if (det) Object.assign(r, detResult(out, det.test, det));
     else if (ae || fc || seg || multi || gen) return { net, result: r, out, outTr };   // 결과 화면 값은 Python (jobs.task_result)이 출력으로 만듦
     else if (reg) [r.mae, r.scatter] = regressionView(out, d.y_test, d.n_out);
@@ -1457,8 +1455,18 @@ function detResult(out, gts, det) {
 
 // fn을 CPU 백엔드에서 (이미 CPU거나 CPU가 없으면 그대로). 가중치는 TF.js가 알아서 옮김
 // GPU로 예측하고 앞 몇 개만 CPU로 맞춰 봄 → {out, ok}. 맞지 않으면 전체를 CPU로 다시 (ok false)
+// 한 번 틀리면 이 창(일꾼)에서는 그 뒤 예측을 모두 CPU로 (gpuBad). 일꾼이 잡은 것은 화면 쪽도 distrustGpu()로 따름
+let gpuBad = false;
+function distrustGpu() { gpuBad = true; }
+async function onSafe(fn) { return gpuBad ? onCpu(fn) : fn(); }   // 샘플 따라가기처럼 맞춰 보지 않는 계산: GPU가 틀린 적 있으면 CPU로
+function gpuWarn(r) {                                       // 탭이 뒤에 있을 때 GPU가 결과 일부를 가끔 틀리게 읽어 옴 (학습 자체는 같음 — 시드가 같으면 가중치가 똑같음)
+  r.gpu_bad = true;
+  r.warnings.push({ message: "이 브라우저의 GPU 계산이 맞지 않아 성적과 그 뒤 예측은 CPU로 계산합니다",
+    hint: "다른 탭을 보는 동안 학습하면 생길 수 있습니다" });
+}
 const stopped = () => Object.assign(new Error("멈춤"), { name: "Stopped" });   // 학습을 시작하기 전(특징 뽑기)에 [멈추기]: 남길 모델 없이 '멈춤'
 async function checkedPredict(net, X, n, k = 32) {
+  if (gpuBad && n) return { out: await onCpu(() => net.predict(X)), ok: true };
   const out = net.predict(X);
   if (!n || tf.getBackend() === "cpu") return { out, ok: true };
   const B = 256, nb = Math.ceil(n / B), per = Math.max(1, Math.min(4, Math.floor(k / nb))), rows = [];
@@ -1472,6 +1480,7 @@ async function checkedPredict(net, X, n, k = 32) {
     const cpu = await onCpu(() => net.predict(pick)), w = out.length / n;
     if (rows.every((r, t) => same(out.subarray(r * w, (r + 1) * w), cpu.subarray(t * w, (t + 1) * w)))) return { out, ok: true };
   } finally { idx.dispose(); pick.dispose(); }
+  gpuBad = true;
   return { out: await onCpu(() => net.predict(X)), ok: false };
 }
 async function onCpu(fn) {
@@ -1513,7 +1522,7 @@ function topProbs(out, classes, k = 5) {
     .map(([j, p]) => ({ name: String(classes[j]), p: Math.round(p * 1e6) / 1e6 }));
 }
 
-const API = { Net, train, fitDistance, segMetric, buildLoss, multiMetric, saliency, ensurePretrained, setPretrained, frozenHead, toInput, metric, confusion, regressionView, thin, attnView, topProbs, onCpu, checkedPredict, ACT, tf, fcMetric, aeScores, aeAuc, aeMetric,
+const API = { Net, train, fitDistance, segMetric, buildLoss, multiMetric, saliency, ensurePretrained, setPretrained, frozenHead, toInput, metric, confusion, regressionView, thin, attnView, topProbs, onCpu, checkedPredict, distrustGpu, onSafe, ACT, tf, fcMetric, aeScores, aeAuc, aeMetric,
   DET, detLoss, detDecode, detAP, detPR, detMetric, detResult, genMetric, optimConfig, optimStep, lrAt, OPT_MOMENTUM,
   SCHED, T_STEPS, genKind, condClasses, genPredict };
 if (typeof module !== "undefined") module.exports = API;

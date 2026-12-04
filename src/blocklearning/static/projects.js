@@ -74,9 +74,12 @@ const day = (t) => { const d = new Date(t); return isNaN(d) ? "" : `${d.getMonth
 function metaParts(meta) {                              // 한 줄 요약 "과제 · 학습 n번 · 최고 …" → 첫 화면 칸의 과제와 성적 (76.0% · R² 0.804 · 0.123)
   const parts = String(meta || "").split(" · "), last = parts[parts.length - 1] || "";
   const task = parts.length > 1 && !/^학습 \d+번$|최고|최저|학습함|아직/.test(parts[0]) ? parts[0] : "";
-  const m = last.match(/(R²|AUC|평균)?\s*(-?[\d.]+%?)$/);
-  return { task, score: m ? (m[1] ? `${m[1]} ${m[2]}` : m[2]) : "" };
+  const m = last.match(/^(.*?)\s*(-?[\d.]+%?)$/);
+  const label = m ? m[1].replace(/^최[고저]\s*/, "").trim() : "";   // 숫자의 이름표 (test 정확도 · R² · AUC · 복원 오차…)
+  return { task, score: m ? m[2] : "", label: ["R²", "AUC", "평균"].includes(label) ? `test ${label}` : label };
 }
+const scoreHtml = (score, label) =>                     // 큰 숫자 위에 작은 이름표 (무엇의 몇 %인지)
+  `<span class="pv${score ? "" : " none"}">${label ? `<i>${esc(label)}</i>` : ""}${esc(score || "—")}</span>`;
 function shortName(name, task) {                       // 칸 안에서는 자동 이름의 " · 과제 (11. 27.)" 꼬리를 뺌 (위 작은 줄에 이미 있음). 실제 이름은 그대로
   const s = String(name), key = ` · ${task} (`, i = task ? s.indexOf(key) : -1;
   if (i < 0) return s;
@@ -361,13 +364,14 @@ function loadSamples() {
   return samplesLoading;
 }
 const scoreText = (x) => (x.metric === "r2" ? x.score.toFixed(3) : `${(x.score * 100).toFixed(1)}%`);
+const scoreLabel = (x) => (x.metric === "r2" ? "test R²" : "test 정확도");
 async function renderSamples() {
   const list = await loadSamples(), el = $("home-samples");
   if (!el) return;
   $("home-samples-n").textContent = String(list.length);
   el.innerHTML = list.map((x) => `<div class="proj-card" role="button" tabindex="0" data-file="${esc(x.file)}">
     <div class="pc-top"><span class="pk">${esc(x.task)}</span><span class="badge">${esc(x.input)}</span></div>
-    <div class="pc-main"><span class="pn">${esc(x.name)}</span><span class="pv">${esc(scoreText(x))}</span></div></div>`).join("");
+    <div class="pc-main"><span class="pn">${esc(x.name)}</span>${scoreHtml(scoreText(x), scoreLabel(x))}</div></div>`).join("");
 }
 // 바로 써 보기 모델 열기: ⑤ 추론으로 바로. 연 것만으로는 내 프로젝트에 쌓지 않음 (블록·학습 등이 바뀌면 saveNow가 그 이름으로 새로 만듦)
 // 처음 온 사람은 여기서 실행기·모델·예시 데이터를 받느라 오래 걸림: 누른 카드에 받는 중 줄을 보이고, 끝날 때까지 다른 카드는 막음
@@ -480,7 +484,7 @@ async function render() {
       return `<div class="proj-card${selId === p.id ? " sel" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-meta="${esc(p.meta || "")}" data-steps="${esc(p.steps || "")}">
         <div class="pc-top"><span class="pk">${esc([m.task, day(p.updated)].filter(Boolean).join(" · "))}</span>${recent ? '<span class="badge">최근</span>' : ""}
           <span class="pa"><button data-a="rename" class="ghost icon" title="이름 바꾸기" aria-label="이름 바꾸기">${ICON.pen}</button><button data-a="remove" class="ghost danger icon" title="지우기" aria-label="지우기">${ICON.trash}</button></span></div>
-        <div class="pc-main"><span class="pn" title="${esc(p.name)}">${esc(shortName(p.name, m.task))}</span><span class="pv${m.score ? "" : " none"}">${esc(m.score || "—")}</span></div></div>`;
+        <div class="pc-main"><span class="pn" title="${esc(p.name)}">${esc(shortName(p.name, m.task))}</span>${scoreHtml(m.score, m.label)}</div></div>`;
     }).join("") : `<div class="empty"><span class="fi">${ICON.folder}</span><b>아직 프로젝트가 없습니다</b>
       <span>데이터를 넣으면 자동으로 저장됩니다.</span></div>`;
   } catch (e) { list.innerHTML = `<p class="bad">${esc(e.message || e)}</p>`; }
