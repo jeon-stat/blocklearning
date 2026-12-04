@@ -427,6 +427,26 @@ def test_runs_above_curve_and_row_pick():
     assert "renderTrainResult(results)" in fn and "showSample()" in fn                 # 결과·혼동 행렬·곡선(r.curve)·샘플
 
 
+def test_phone_block_quick_place_and_dock_bar():
+    """폰 ③ (2026-12-04): 목록에서 블록을 누르면 곧장 (고른 상자 바로 뒤, 없으면 Output 바로 앞) — 놓을 자리를 따로 누르지 않음.
+    상자를 누르면 설정 판 대신 아래 막대가 [＋ 블록][이름][설정]으로, 설정 판은 [설정]·이름을 눌러야 올라옴."""
+    js = (STATIC / "graph.js").read_text(encoding="utf-8")
+    assert "if (it && touchy()) return quickPlace(it.dataset.t);" in js
+    fn = js[js.index("function quickPlace(type)"):js.index("function placed()")]
+    assert "users(f.list, id)[0]" in fn and 'f.node.type === "output"' in fn and "outputNode()" in fn and "placeFromPalette(type, null, edge, true)" in fn
+    assert "function picked() { if (opts.onSelect) opts.onSelect(selIds(), selEdge); }" in js
+    assert "if (newSel !== undefined) picked();" in js                                  # 넣기·지우기 뒤에도 아래 막대가 맞게
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    sel = app[app.index("onSelect: (ids, edge) =>"):app.index("onPlaced:")]
+    assert "dockSel(on);" in sel and 'sheet("side", !!(ids.length || edge))' not in sel   # 누르자마자 판을 올리지 않음
+    assert '$("dock-sel").onclick = () => sheet("side", true);' in app
+    assert '$("dock-side").textContent = on ? "설정" : "정보";' in app
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<button id="dock-sel" type="button" class="dock-sel" hidden></button>' in index
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert ".model-dock.sel .grow, .model-dock.sel .go { display: none; }" in css
+
+
 def test_phone_moves_to_next_choice():
     """폰·태블릿: ①에서 고르면 다음에 고를 곳(데이터 종류 → 대표 모델 → [다음])이 화면 아래에 있을 때 그리로. PC는 그대로."""
     app = (STATIC / "app.js").read_text(encoding="utf-8")

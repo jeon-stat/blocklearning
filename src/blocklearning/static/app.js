@@ -1016,14 +1016,16 @@ function ensureEditor() {
         onHint: (msg) => showMessage(msg, "", "", true), getInput: inputKind, onPreview: (id) => { st.previewNode = id; runPreview(); },
         onHistory: (u, r) => { $("btn-undo").disabled = !u; $("btn-redo").disabled = !r; },
         onZoom: (z) => ($("zoom-reset").textContent = Math.round(z * 100) + "%"),
-        onSelect: (ids, edge) => {                       // 폰: 상자·선을 누르면 설정 판, 빈 곳이면 닫기 (다른 것을 고르면 판 맨 위부터)
+        onSelect: (ids, edge) => {                       // 폰: 상자·선을 누르면 아래 막대가 그 상자 막대로 ([설정]을 눌러야 판), 빈 곳이면 원래 막대
           if (!phoneW()) return;
-          const key = JSON.stringify([ids, edge]);
+          const key = JSON.stringify([ids, edge]), on = !!(ids.length || edge);
           if (key !== st.sideKey) sideEl().scrollTop = 0;
           st.sideKey = key;
-          sheet("side", !!(ids.length || edge));
+          dockSel(on);
+          if (!on) sheet("side", false);
         },
-        onMode: (m) => { if (m) sheet("palette", false); } });
+        onMode: (m) => { if (m) sheet("palette", false); },
+        onPlaced: () => sheet("palette", false) });
     mountSheets();
     let es = "ortho";
     try { es = localStorage.getItem("dlstudio-edge-style") || "ortho"; } catch (e) { /* 없음 */ }
@@ -1244,9 +1246,16 @@ function mountSheets() {
   };
   new MutationObserver(sideTitle).observe($("settings"), { childList: true });   // 설정을 바꿔 다시 그리면 머리 이름도
 }
-function sideTitle() {                                   // 설정 판 머리 = 설정 칸의 제목 (폰에서는 제목 대신 머리에)
+function sideTitle() {                                   // 설정 판 머리 = 설정 칸의 제목 (폰에서는 제목 대신 머리에, 아래 막대에도)
   const t = $("settings").querySelector("h4"), head = sideEl().querySelector(".sheet-head b");
   if (head) head.textContent = t ? t.textContent : "설정";
+  $("dock-sel").textContent = t ? t.textContent : "";
+}
+function dockSel(on) {                                   // 폰 아래 막대: 고른 것이 있으면 [＋ 블록][고른 상자 이름][설정], 없으면 [＋ 블록][정보] … [다음: 학습]
+  $("model-dock").classList.toggle("sel", on);
+  $("dock-sel").hidden = !on;
+  $("dock-side").textContent = on ? "설정" : "정보";
+  sideTitle();
 }
 function sheet(name, on) {
   const b = document.body.classList, was = b.contains("sheet-" + name);
@@ -1265,6 +1274,7 @@ $("dock-palette").onclick = () => {                      // 놓기 중이면 취
   sheet("palette", !document.body.classList.contains("sheet-palette"));
 };
 $("dock-side").onclick = () => sheet("side", !document.body.classList.contains("sheet-side"));
+$("dock-sel").onclick = () => sheet("side", true);
 $("sheet-back").onclick = () => sheet("palette", false);
 
 // ------------------------------------------------------------ ③ 학습

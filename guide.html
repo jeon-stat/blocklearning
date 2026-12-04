@@ -715,12 +715,12 @@ c101.csv,  이상</code></pre>
       <p class="lead">웹 버전은 폰 브라우저(Android Chrome, iPhone Safari)에서도 ①~⑤와 데이터 준비를 끝까지 쓸 수 있습니다. 화면과 순서는 PC와 같고, 마우스 대신 손가락으로 합니다.</p>
 
       <h3>③ 모델 만들기</h3>
-      <figure class="wide"><img src="docs/guide/phone-model.webp" alt="폰의 모델 만들기: 넣을 블록을 고른 뒤 자리 누르기, 길게 눌러 연 블록 메뉴, 아래에서 올라온 설정 판" width="800" height="562" loading="lazy"><figcaption>왼쪽부터: 넣을 블록을 고른 뒤 넣을 자리를 누르는 화면 · 블록을 길게 눌러 연 메뉴 · 블록을 누르면 아래에서 올라오는 설정 판</figcaption></figure>
+      <figure class="wide"><img src="docs/guide/phone-model.webp" alt="폰의 모델 만들기: 고른 블록 바로 뒤에 들어간 새 블록, 길게 눌러 연 블록 메뉴, 설정을 눌러 올린 설정 판" width="800" height="562" loading="lazy"><figcaption>왼쪽부터: Conv2D를 고른 채 BatchNorm을 넣은 화면 (아래 막대에 고른 블록 이름) · 블록을 길게 눌러 연 메뉴 · <span class="ui">설정</span>을 눌러 올린 설정 판</figcaption></figure>
       <div class="table-wrap"><table class="compare">
         <thead><tr><th>하고 싶은 일</th><th>손동작</th></tr></thead>
         <tbody>
-          <tr><th>블록 넣기</th><td>아래 막대 <span class="ui">＋ 블록</span> → 목록에서 블록을 누름 → 넣을 자리를 누름. 선을 누르면 그 사이에, 블록을 누르면 그 바로 뒤에, 빈 곳을 누르면 그 자리에 들어갑니다. 위에 뜬 이름표의 <span class="ui">✕</span>로 그만둡니다.</td></tr>
-          <tr><th>설정 바꾸기</th><td>블록을 누르면 아래에서 설정 판이 올라옵니다. 판 머리를 누르면 크게·작게, <span class="ui">✕</span>나 판의 빈 곳을 누르면 닫힙니다. 복사·복제·삭제·감싸기 단추도 이 판에 있습니다. 아래 막대 <span class="ui">정보</span>는 모델 정보와 문제를 봅니다.</td></tr>
+          <tr><th>블록 넣기</th><td>아래 막대 <span class="ui">＋ 블록</span> → 목록에서 블록을 누르면 곧장 들어갑니다. 고른 블록이 있으면 그 바로 뒤에, 없으면 Output 바로 앞에 들어가고, 새 블록이 골라진 채로 보입니다. 다른 자리에 넣으려면 그 앞 블록을 먼저 누르고 넣거나, 빈 곳을 길게 눌러 <span class="ui">여기에 층 추가</span>를 고릅니다.</td></tr>
+          <tr><th>설정 바꾸기</th><td>블록을 누르면 판은 그대로 두고 아래 막대가 <span class="ui">＋ 블록</span> · 그 블록 이름 · <span class="ui">설정</span>으로 바뀝니다. <span class="ui">설정</span>(또는 이름)을 누르면 설정 판이 올라옵니다. 판 머리를 누르면 크게·작게, <span class="ui">✕</span>를 누르면 닫히고, 판의 빈 곳을 누르면 고른 것이 풀려 원래 막대로 돌아갑니다. 복사·복제·삭제·감싸기 단추도 이 판에 있습니다. 아래 막대 <span class="ui">정보</span>는 모델 정보와 문제를 봅니다.</td></tr>
           <tr><th>블록 옮기기</th><td>블록을 대고 끌기. 선 가까이에 놓으면 그 사이로 들어갑니다 (PC와 같음).</td></tr>
           <tr><th>판 이동 · 확대</th><td>빈 곳을 한 손가락으로 끌면 판이 움직이고, 두 손가락을 벌리거나 모으면 확대·축소됩니다.</td></tr>
           <tr><th>메뉴</th><td>블록·선·빈 곳을 길게 누르면 오른쪽 클릭 메뉴와 같은 메뉴가 아래에서 올라옵니다.</td></tr>

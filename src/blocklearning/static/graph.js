@@ -1186,7 +1186,7 @@ function mount(els, opts) {
   const emit = () => opts.onChange(clone(graph));
   function set(g) {                                  // 대표 모델 바꾸기 등: 되돌리기 가능
     if (nodesOf(graph).length > 1 && JSON.stringify(g) !== JSON.stringify(graph)) hist.push(graph);
-    graph = clone(g); sel = new Set(); selEdge = null; draw();
+    graph = clone(g); sel = new Set(); selEdge = null; draw(); picked();
   }
   function get() { return clone(graph); }
   function change(g, newSel) {                       // newSel: id 목록 또는 undefined(그대로)
@@ -1197,9 +1197,10 @@ function mount(els, opts) {
     if (newSel !== undefined) { sel = new Set(newSel); selEdge = null; }
     for (const id of [...sel]) if (!findNode(graph, id)) sel.delete(id);
     draw(); emit();
+    if (newSel !== undefined) picked();                // 고른 것이 바뀜 (폰: 아래 막대)
   }
-  function undo() { const p = hist.undo(graph); if (p) { graph = p; sel = new Set(); selEdge = null; draw(); emit(); } return !!p; }
-  function redo() { const p = hist.redo(graph); if (p) { graph = p; sel = new Set(); selEdge = null; draw(); emit(); } return !!p; }
+  function undo() { const p = hist.undo(graph); if (p) { graph = p; sel = new Set(); selEdge = null; draw(); emit(); picked(); } return !!p; }
+  function redo() { const p = hist.redo(graph); if (p) { graph = p; sel = new Set(); selEdge = null; draw(); emit(); picked(); } return !!p; }
   function decorate(checked) {
     shapes = (checked && checked.shapes) || {};
     costs = (checked && checked.costs) || {};              // 블록마다 곱셈·덧셈·파라미터 (설정 칸에 보임)
@@ -1446,7 +1447,7 @@ function mount(els, opts) {
   }
   els.palette.addEventListener("click", (e) => {
     const it = e.target.closest("[data-t]");
-    if (it && touchy()) return startPlace(it.dataset.t);         // 손가락: 고르고 → 놓을 자리 누르기 (마우스는 끌어 놓기 그대로)
+    if (it && touchy()) return quickPlace(it.dataset.t);         // 손가락: 고르면 곧장 (고른 상자 바로 뒤, 없으면 Output 바로 앞). 마우스는 끌어 놓기 그대로
     const b = e.target.closest("[data-cat]");
     if (!b) return;
     openCat = openCat === b.dataset.cat ? null : b.dataset.cat;
@@ -1768,7 +1769,7 @@ function mount(els, opts) {
     selEdge = null;
     draw();
   }
-  const picked = () => opts.onSelect && opts.onSelect(selIds(), selEdge);   // 누르기로 고른 뒤 (폰: 설정 판 열기·닫기)
+  function picked() { if (opts.onSelect) opts.onSelect(selIds(), selEdge); }   // 고른 것이 바뀐 뒤 (폰: 아래 막대·설정 판)
   els.canvas.addEventListener("click", (e) => {
     if (skipClick) { skipClick = false; return; }
     if (touchy()) return;                                        // 손가락은 pointerup에서 (tapAt)
@@ -1936,6 +1937,33 @@ function mount(els, opts) {
   }
   const shortName = (n) => (n.type === "input" ? "Input" : (TYPES[n.type] || {}).name || n.type);
   function startPlace(type) { setMode({ kind: "place", type, name: paletteName(type) }); }
+  function quickPlace(type) {                        // 손가락으로 블록 목록에서 고름: 놓을 자리를 따로 누르지 않음
+    if (mode) setMode(null);
+    const id = selIds()[0], f = id && findNode(graph, id);
+    let edge = null;
+    if (f && f.node.type === "output") edge = insOf(f.node).length ? { from: insOf(f.node)[0], to: id } : null;
+    else if (f) {
+      const next = users(f.list, id)[0];
+      if (next) edge = { from: id, to: next.id };
+      else if (!type.startsWith("pack:")) {           // 뒤에 아무것도 없는 상자 (묶음의 맨 끝 등): 그 뒤에 이어서
+        const r = addConnected(graph, id, forInput(makeOf(type), input(), rankAt(id)));
+        if (r.id) change(r.graph, [r.id]);
+        return placed();
+      }
+    }
+    if (!f) {
+      const out = outputNode();
+      if (out && insOf(out).length) edge = { from: insOf(out)[0], to: out.id };
+    }
+    if (edge || type.startsWith("pack:")) placeFromPalette(type, null, edge, true);
+    else startPlace(type);                           // 이을 곳을 못 찾음 (Output이 비어 있음): 예전처럼 놓을 자리를 누름
+    placed();
+  }
+  function placed() {                                // 새 상자가 보이게 (목록 판은 화면 쪽에서 닫음)
+    if (opts.onPlaced) opts.onPlaced();
+    picked();
+    requestAnimationFrame(() => reveal(Infinity));
+  }
   function startLink(id) { const f = findNode(graph, id); if (f) setMode({ kind: "link", from: id, name: shortName(f.node) }); }
   function endMode() {                               // 그리기 없이 상태만 끝냄 (바로 뒤에 change가 다시 그림)
     const m = mode;

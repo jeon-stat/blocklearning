@@ -1533,6 +1533,11 @@ body:has(#boot-wait:not([hidden])) .web-boot { display: none; }   /* 처음 자�
   #step-model .viewopt-box label { min-height: var(--tap); font-size: 13px; }
   #step-model .viewopt-box .sheet-head { display: none; }
   .model-dock button { min-height: 40px; }
+  /* 상자를 누르면 아래 막대가 [＋ 블록][고른 상자 이름][설정]: 판은 가리지 않고, 설정 판은 [설정]·이름을 눌러야 올라옴 */
+  .model-dock.sel .grow, .model-dock.sel .go { display: none; }
+  .model-dock .dock-sel { order: 2; flex: 1 1 0; min-width: 0; padding: 0 8px; border: 1px solid var(--line); background: #fff; text-align: left;
+    font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-dock.sel #dock-side { order: 3; }
   /* ④ 학습: 위에 붙는 줄은 [Epochs][학습 시작 | 학습 중엔 멈추기][더 보기] 한 줄. 이어서 학습·코드로 보기·설정은 '더 보기' 안 */
   #train-run > .row { flex-wrap: wrap; gap: 6px; padding: 4px 0; }
   #train-run > .row > label { font: 12px var(--mono); display: inline-flex; align-items: center; gap: 6px; }
