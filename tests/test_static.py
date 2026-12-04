@@ -558,5 +558,9 @@ def test_home_samples_row_and_draw_pad():
     assert 'card.classList.add("opening")' in op and "if (sampleOpening) return;" in op and "finally" in op
     assert re.search(r"#home-samples\.busy \.proj-card:not\(\.opening\) \{[^}]*pointer-events: none", sam)
     assert "#home-samples .proj-card.opening::after" in sam
+    kf = sam[sam.index("@keyframes sample-load"):]
+    kf = kf[:kf.index("} }") + 3]
+    assert "transform: translateX(" in kf and "left" not in kf                  # 화면 스레드가 바빠도 멈추지 않게 (합성기 애니메이션)
+    assert "requestAnimationFrame(() => setTimeout(ok, 0))" in op
     new = [l for l in index.splitlines() if "draw" in l or "btn-own" in l] + [projects[projects.index("function renderSamples()"):][:1500]]
     assert not any(" title=" in l for l in new)                              # 툴팁 없음

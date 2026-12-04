@@ -383,6 +383,7 @@ async function openSample(item) {
   const box = $("home-samples"), card = box && box.querySelector(`[data-file="${CSS.escape(item.file)}"]`);
   if (box) box.classList.add("busy");
   if (card) { card.classList.add("opening"); card.setAttribute("aria-busy", "true"); }
+  await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0)));   // 줄을 한 번 그린 뒤 무거운 일 (그려 둔 줄은 합성기가 계속 움직임)
   try { await openSampleNow(item); } finally {
     sampleOpening = false;
     if (box) box.classList.remove("busy");
