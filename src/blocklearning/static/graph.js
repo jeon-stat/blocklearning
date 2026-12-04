@@ -170,6 +170,7 @@ const PACKS = [
   { id: "vit", name: "ViT 입구", desc: "PatchEmbedding → CLS token → PositionalEncoding(학습형)", ranks: [3] },
   { id: "mlp", name: "MLP 블록 (Residual)", desc: "LayerNorm → 넓힘·GELU → 되돌림 + 지름길", ranks: [1, 2, 3] },
 ];
+const SAME_C = ["resnet", "se_resnet", "bottleneck", "mobilenet", "convnext", "transformer", "decoder", "mixer", "mlp"];
 function makePack(id, C, rank, L) {
   const nodes = [];
   let n = 0;
@@ -184,19 +185,21 @@ function makePack(id, C, rank, L) {
   const conv = (ins, ch, k = 3) => add("conv", [ins], { channels: Math.max(1, ch), kernel: k, stride: 1 });
   const c = Math.max(4, C || 16), q = Math.max(1, Math.round(c / 4));
   let x = "SRC", s;
+  // 지름길로 더하는 묶음: 들어오는 채널 수가 묶음 채널 수와 다르면 (흑백 그림 1채널 등) 1×1로 먼저 맞춤 (ResNet의 projection shortcut)
+  const src = C && C !== c && SAME_C.includes(id) ? conv("SRC", c, 1) : "SRC";
   switch (id) {
     case "conv_bn_relu": x = add("act", [add("bn", [conv("SRC", c)])], { kind: "relu" }); break;
     case "resnet": case "se_resnet": {
-      s = add("bn", [conv(add("act", [add("bn", [conv("SRC", c)])], { kind: "relu" }), c)]);
+      s = add("bn", [conv(add("act", [add("bn", [conv(src, c)])], { kind: "relu" }), c)]);
       if (id === "se_resnet") s = add("se", [s], { ratio: Math.min(4, c), act: "relu" });
-      x = add("act", [add("add", ["SRC", s])], { kind: "relu" });
+      x = add("act", [add("add", [src, s])], { kind: "relu" });
       break;
     }
     case "bottleneck": {
-      s = add("act", [add("bn", [conv("SRC", q, 1)])], { kind: "relu" });
+      s = add("act", [add("bn", [conv(src, q, 1)])], { kind: "relu" });
       s = add("act", [add("bn", [conv(s, q, 3)])], { kind: "relu" });
       s = add("bn", [conv(s, c, 1)]);
-      x = add("act", [add("add", ["SRC", s])], { kind: "relu" });
+      x = add("act", [add("add", [src, s])], { kind: "relu" });
       break;
     }
     case "inception": {
@@ -206,10 +209,10 @@ function makePack(id, C, rank, L) {
       break;
     }
     case "mobilenet": {
-      s = add("act", [add("bn", [conv("SRC", c * 4, 1)])], { kind: "relu6" });
+      s = add("act", [add("bn", [conv(src, c * 4, 1)])], { kind: "relu6" });
       s = add("act", [add("bn", [add("dw_conv", [s], { kernel: 3, multiplier: 1 })])], { kind: "relu6" });
       s = add("bn", [conv(s, c, 1)]);
-      x = add("add", ["SRC", s]);
+      x = add("add", [src, s]);
       break;
     }
     case "dense": {
@@ -220,9 +223,9 @@ function makePack(id, C, rank, L) {
       break;
     }
     case "convnext": {
-      s = add("layernorm", [add("dw_conv", ["SRC"], { kernel: 7, multiplier: 1 })]);
+      s = add("layernorm", [add("dw_conv", [src], { kernel: 7, multiplier: 1 })]);
       s = add("drop_path", [conv(add("act", [conv(s, c * 4, 1)], { kind: "gelu" }), c, 1)], { rate: 0.1 });
-      x = add("add", ["SRC", s]);
+      x = add("add", [src, s]);
       break;
     }
     case "unet": {
@@ -234,24 +237,24 @@ function makePack(id, C, rank, L) {
     case "transformer": case "decoder": {
       const kw = { heads: chooseHeads(c) };
       if (id === "decoder") kw.causal = true;
-      const a = add("add", ["SRC", add("mha", [add("layernorm", ["SRC"])], kw)]);
+      const a = add("add", [src, add("mha", [add("layernorm", [src])], kw)]);
       const f = conv(add("act", [conv(add("layernorm", [a]), c * 4, 1)], { kind: "gelu" }), c, 1);
       x = add("add", [a, f]);
       break;
     }
     case "mixer": {
       const tok = Math.max(2, L || 16);
-      const t1 = add("permute", [add("layernorm", ["SRC"])]);
+      const t1 = add("permute", [add("layernorm", [src])]);
       const t2 = add("permute", [conv(add("act", [conv(t1, tok * 2, 1)], { kind: "gelu" }), tok, 1)]);
-      const a = add("add", ["SRC", t2]);
+      const a = add("add", [src, t2]);
       const f = conv(add("act", [conv(add("layernorm", [a]), c * 4, 1)], { kind: "gelu" }), c, 1);
       x = add("add", [a, f]);
       break;
     }
     case "vit": x = add("pos_enc", [add("cls_token", [add("patch_embed", ["SRC"], { patch: 4, dim: 32 })])], { mode: "learned" }); break;
     case "mlp": {
-      const f = conv(add("act", [conv(add("layernorm", ["SRC"]), c * 2, 1)], { kind: "gelu" }), c, 1);
-      x = add("add", ["SRC", f]);
+      const f = conv(add("act", [conv(add("layernorm", [src]), c * 2, 1)], { kind: "gelu" }), c, 1);
+      x = add("add", [src, f]);
       break;
     }
     default: throw new Error("모르는 묶음: " + id);

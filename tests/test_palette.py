@@ -111,3 +111,28 @@ def test_for_input_follows_shape():
       L.forInput({type: "conv2d", channels: 4, kernel: 3}, "image", 2).type, L.forInput({type: "conv", channels: 4, kernel: 9}, "image").kernel,
       L.forInput({type: "mha", heads: 2}, "image", 3).type]));""")
     assert r == ["max_pool2d", "conv", 3, "mha"]
+
+
+def test_residual_packs_right_after_input():
+    """지름길로 더하는 묶음(ResNet 등)을 Input 바로 뒤(흑백 그림·한 줄 신호 = 1채널)에 넣어도 모양이 맞음:
+    들어오는 채널 수가 묶음 채널 수와 다르면 1×1로 먼저 맞춤 (2026-12-04 'ResNet 블록을 넣으면 문제' 고침)."""
+    same = _node("process.stdout.write(JSON.stringify(L.PACKS.map((p) => [p.id, p.ranks])));")
+    import torch
+    done = 0
+    for pid, ranks in same:
+        for kind, rank, C, L_, image in (("s", 2, 1, 32, None), ("i", 3, 1, 64, (8, 8)), ("v", 1, 3, 3, None)):
+            if rank not in ranks:
+                continue
+            base = {"version": 2, "nodes": [{"id": "input", "type": "input"}, {"id": "f", "type": "flatten", "inputs": ["input"]},
+                                            {"id": "o", "type": "output", "inputs": ["f"]}]}
+            g = _node(f"""const pk = L.makePack({json.dumps(pid)}, {C}, {rank}, {L_ if rank == 2 else 0});
+              process.stdout.write(JSON.stringify(L.insertPack({json.dumps(base)}, "input", "f", pk).graph));""")
+            c = check_graph(g, L_, 3, image=image)
+            assert c.ok, (pid, kind, [(i.node, i.message) for i in c.issues])
+            net = build_graph_model(g, L_, 3, image=image).eval()
+            X = np.random.default_rng(0).normal(size=(2, L_))
+            with torch.no_grad():
+                y = net(torch.as_tensor(to_model_input(net.kind, X, image=image), dtype=torch.float32))
+            assert tuple(y.shape) == (2, 3), (pid, kind)
+            done += 1
+    assert done >= 20
