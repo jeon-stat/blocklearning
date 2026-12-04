@@ -457,6 +457,13 @@ function renderTask() {
     `<div class="td">${esc(t.desc)}</div><div class="te">언제: ${esc(t.when)}</div></button>`).join("");
   markSteps();
 }
+function bringUp(el, block = "start") {                 // 폰·태블릿: 고른 뒤 다음에 고를 곳이 화면 아래(밖)에 있으면 그리로
+  if (!el || el.hidden || !matchMedia("(max-width: 900px)").matches) return;
+  requestAnimationFrame(() => {
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || (block === "start" ? r.top > innerHeight * 0.5 : r.bottom > innerHeight)) el.scrollIntoView({ behavior: "smooth", block });
+  });
+}
 $("families").onclick = (e) => {
   const b = e.target.closest("[data-f]");
   if (!b) return;
@@ -465,6 +472,7 @@ $("families").onclick = (e) => {
   if (st.fam !== f) { st.fam = f; st.sub = null; st.tpl = null; }
   st.autoTask = false;
   renderTask();
+  bringUp($("subtask-box"));                             // 다음: 어떤 데이터인가요?
 };
 $("btn-skip-task").onclick = () => {                     // 과제 없이: 데이터를 보고 정함
   st.autoTask = true;
@@ -477,13 +485,15 @@ $("subtasks").onclick = (e) => {
   const s = st.fam.subtasks.find((x) => x.id === b.dataset.s);
   if (!s.available) return showMessage(`'${s.name}'은(는) 준비 중입니다`, "같은 큰 틀의 다른 과제를 고르세요");
   st.autoTask = false;
-  if (st.sub !== s) chooseTemplate(st.fam, s, s.templates[0]);
+  if (st.sub !== s) chooseTemplate(st.fam, s, s.templates[0]).then(() => bringUp($("template-box")));   // 다음: 대표 모델
+  else bringUp($("template-box"));
 };
 $("templates").onclick = (e) => {
   const b = e.target.closest("[data-t]");
   if (!b) return;
   st.autoTask = false;
-  chooseTemplate(st.fam, st.sub, st.sub.templates.find((x) => x.id === b.dataset.t));
+  chooseTemplate(st.fam, st.sub, st.sub.templates.find((x) => x.id === b.dataset.t))
+    .then(() => bringUp($("template-box").querySelector(".next"), "center"));   // 다음: [다음: 데이터 넣기]
 };
 async function chooseTemplate(fam, sub, tpl) {
   try { await api("/api/task/select", { family: fam.id, subtask: sub.id, template: tpl.id }); } catch (e) { return showError(e); }

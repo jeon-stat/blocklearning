@@ -392,6 +392,17 @@ def test_score_labels_and_phone_toolbar():
     assert '$("check-status").classList.toggle("bad", !c.ok);' in app
 
 
+def test_phone_moves_to_next_choice():
+    """폰·태블릿: ①에서 고르면 다음에 고를 곳(데이터 종류 → 대표 모델 → [다음])이 화면 아래에 있을 때 그리로. PC는 그대로."""
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    fn = app[app.index("function bringUp("):app.index('$("families").onclick')]
+    assert 'matchMedia("(max-width: 900px)").matches' in fn and "scrollIntoView" in fn
+    assert 'bringUp($("subtask-box"));' in app
+    assert '.then(() => bringUp($("template-box")))' in app
+    assert '.then(() => bringUp($("template-box").querySelector(".next"), "center"))' in app
+    assert 'el.scrollIntoView({ behavior: "smooth", block: "start" })' in app      # ② 데이터를 불러오면 불러온 데이터로
+
+
 def test_old_name_data_still_opens():
     """이름을 BlockLearning으로 바꿔도 예전(DL studio) 데이터가 그대로: 브라우저 보관함·설정 이름, 드라이브 폴더, .dlstudio 파일."""
     store = (STATIC / "store.js").read_text(encoding="utf-8")
