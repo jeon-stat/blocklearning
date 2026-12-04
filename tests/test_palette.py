@@ -136,3 +136,92 @@ def test_residual_packs_right_after_input():
             assert tuple(y.shape) == (2, 3), (pid, kind)
             done += 1
     assert done >= 20
+
+
+def _resnet1d():
+    from blocklearning.tasks import catalog_view
+    sub = next(s for f in catalog_view()["families"] for s in f["subtasks"] if s["id"] == "cls_ts")
+    return next(t for t in sub["templates"] if t["id"] == "resnet1d")["graph"]
+
+
+def _edges(g):
+    out = []
+
+    def walk(nodes):
+        for n in nodes:
+            out.extend((x, n["id"]) for x in n.get("inputs") or [])
+            if n.get("body"):
+                walk(n["body"]["nodes"])
+    walk(g["nodes"])
+    return out
+
+
+def test_blocks_fit_every_edge_of_a_residual_model():
+    """화면에서 블록을 선 위에 넣는 규칙(shapeAt → nodeAt)으로 ResNet1D(32채널, Repeat 안 지름길)의 모든 선에 넣어도 검사 통과:
+    Conv·SeparableConv·GLU는 중간이면 들어온 채널 수 그대로, 순환 층은 뒤가 줄을 받으면 return_sequences,
+    Attention heads·GroupNorm groups·SE ratio는 들어온 채널(Input 바로 뒤 1채널)에 맞춤 (2026-12-04 전수 검사)."""
+    g = _resnet1d()
+    L_ = 128
+    c = check_graph(g, L_, 3)
+    assert c.ok
+    shapes = {k: list(v) for k, v in c.shapes.items()}
+    items = ["conv", "conv:causal", "sep_conv", "glu", "lstm", "gru:bi", "simple_rnn", "mha", "mha:causal", "linear_attn",
+             "groupnorm", "se", "cbam", "conv2d"]
+    edges = [e for e in _edges(g) if e[1] not in ("b5", "b6")]      # GlobalAvgPool 뒤(숫자 묶음)는 줄을 받는 층을 못 씀
+    graphs = _node(f"""const g = {json.dumps(g)}, shapes = {json.dumps(shapes)}, out = [];
+      for (const [from, to] of {json.dumps(edges)}) for (const id of {json.dumps(items)}) {{
+        const sh = L.shapeAt(g, shapes, from, to, [1, {L_}]);
+        out.push([id, from, to, L.insertOnEdge(g, from, to, Object.assign({{id: "zz"}}, L.nodeAt(L.PALETTE[id].make(), "timeseries", sh, from, g, to)))]);
+      }}
+      process.stdout.write(JSON.stringify(out));""")
+    rnn_in_repeat = lambda i, t: i.split(":")[0] in ("lstm", "gru", "simple_rnn") and t.startswith("b3_")   # Repeat 안 순환 층은 원래 안 됨
+    graphs = [x for x in graphs if not rnn_in_repeat(x[0], x[2])]
+    bad = [(i, f, t, [x.message for x in check_graph(gg, L_, 3).issues]) for i, f, t, gg in graphs]
+    bad = [b for b in bad if b[3]]
+    assert not bad, bad[:5]
+    import torch
+    for i, f, t, gg in graphs[::7]:                                 # 검사를 통과하면 만들고 계산도 됨
+        net = build_graph_model(gg, L_, 3).eval()
+        X = np.random.default_rng(0).normal(size=(2, L_))
+        with torch.no_grad():
+            y = net(torch.as_tensor(to_model_input(net.kind, X), dtype=torch.float32))
+        assert tuple(y.shape) == (2, 3), (i, f, t)
+
+
+def test_packs_inside_repeat_use_the_repeat_input_shape():
+    """Repeat 안의 입구('in') 뒤에 묶음을 넣으면 그 Repeat로 들어오는 모양(32채널)을 씀 (전에는 모름 → 16채널로 만들어 Add가 어긋남)."""
+    g = _resnet1d()
+    c = check_graph(g, 128, 3)
+    shapes = {k: list(v) for k, v in c.shapes.items()}
+    packs = _node("process.stdout.write(JSON.stringify(L.PACKS.filter((p) => p.ranks.includes(2)).map((p) => p.id)));")
+    res = _node(f"""const g = {json.dumps(g)}, shapes = {json.dumps(shapes)}, out = [];
+      const sh = L.shapeAt(g, shapes, "in", "b3_0_0", [1, 128]);
+      for (const id of {json.dumps(packs)}) out.push([id, sh, L.insertPack(g, "in", "b3_0_0", L.makePack(id, sh[0], sh.length, sh[1])).graph]);
+      process.stdout.write(JSON.stringify(out));""")
+    assert res[0][1] == [32, 128]
+    for pid, sh, gg in res:
+        if pid in ("dense", "inception", "unet"):                   # 채널·크기를 바꾸는 묶음은 Repeat 지름길과 원래 안 맞음
+            continue
+        cc = check_graph(gg, 128, 3)
+        assert cc.ok, (pid, [(i.node, i.message) for i in cc.issues])
+
+
+def test_packs_stay_within_width_limits():
+    """묶음의 넓히는 층(4배 등)이 검사 한도(Conv 256 · Dense 1024)를 넘지 않게: 128채널 줄 뒤 Transformer·MobileNet·ConvNeXt,
+    Flatten(4096) 뒤 MLP 블록도 통과. MLP-Mixer는 (채널, 길이)에만 넣고 길이가 256을 넘으면 알아듣는 말로 막음."""
+    for pid in ("transformer", "mobilenet", "convnext", "mlp", "resnet"):
+        g = _node(f"""const g = {{version: 2, nodes: [{{id: "input", type: "input"}}, {{id: "c", type: "conv", channels: 128, kernel: 3, stride: 1, inputs: ["input"]}},
+            {{id: "f", type: "flatten", inputs: ["c"]}}, {{id: "o", type: "output", inputs: ["f"]}}]}};
+          process.stdout.write(JSON.stringify(L.insertPack(g, "c", "f", L.makePack({json.dumps(pid)}, 128, 2, 32)).graph));""")
+        cc = check_graph(g, 32, 3)
+        assert cc.ok, (pid, [(i.node, i.message) for i in cc.issues])
+    for pid in ("mlp", "resnet", "bottleneck"):
+        g = _node(f"""const g = {{version: 2, nodes: [{{id: "input", type: "input"}}, {{id: "f", type: "flatten", inputs: ["input"]}},
+            {{id: "o", type: "output", inputs: ["f"]}}]}};
+          process.stdout.write(JSON.stringify(L.insertPack(g, "f", "o", L.makePack({json.dumps(pid)}, 4096, 1, 0)).graph));""")
+        cc = check_graph(g, 4096, 3)
+        assert cc.ok, (pid, [(i.node, i.message) for i in cc.issues])
+    msgs = _node("""const out = [];
+      for (const [r, L_] of [[3, 0], [1, 0], [2, 512]]) { try { L.makePack("mixer", 16, r, L_); out.push(null); } catch (e) { out.push(e.message); } }
+      process.stdout.write(JSON.stringify(out));""")
+    assert all(m and "MLP-Mixer" in m for m in msgs), msgs

@@ -182,8 +182,11 @@ function makePack(id, C, rank, L) {
     nodes.push(node);
     return node.id;
   };
-  const conv = (ins, ch, k = 3) => add("conv", [ins], { channels: Math.max(1, ch), kernel: k, stride: 1 });
-  const c = Math.max(4, C || 16), q = Math.max(1, Math.round(c / 4));
+  const top = rank === 1 ? 1024 : 256;                        // 검사의 한도: Dense units 1024 · Conv filters 256
+  const conv = (ins, ch, k = 3) => add("conv", [ins], { channels: Math.max(1, Math.min(top, ch)), kernel: k, stride: 1 });
+  const c = Math.min(top, Math.max(4, C || 16)), q = Math.max(1, Math.round(c / 4));
+  if (id === "mixer" && rank !== 2) throw new Error(`MLP-Mixer 블록은 (채널, 길이) 모양에만 넣을 수 있음 (지금 ${rank === 3 ? "(채널, 높이, 너비)" : "숫자 묶음"})`);
+  if (id === "mixer" && L > 256) throw new Error(`MLP-Mixer 블록: 길이 ${L}은(는) 너무 김 (256까지). Pool·stride로 줄인 뒤에 넣으세요`);
   let x = "SRC", s;
   // 지름길로 더하는 묶음: 들어오는 채널 수가 묶음 채널 수와 다르면 (흑백 그림 1채널 등) 1×1로 먼저 맞춤 (ResNet의 projection shortcut)
   const src = C && C !== c && SAME_C.includes(id) ? conv("SRC", c, 1) : "SRC";
@@ -1169,6 +1172,57 @@ function forInput(n, input, rank) {
   return n;
 }
 const makeOf = (id) => PALETTE[id].make();
+// 선 from → to로 흐르는 값의 모양 (검사 결과 shapes). Repeat 안의 "in"은 그 Repeat로 들어오는 모양. start: 검사 전 Input 모양
+function shapeAt(g, shapes, from, to, start) {
+  if (from === "input") return (shapes && shapes.input) || start || null;
+  if (from === "in") {
+    const f = to ? findNode(g, to) : null, rep = f && f.parent;
+    return rep && insOf(rep).length ? shapeAt(g, shapes, insOf(rep)[0], rep.id, start) : null;
+  }
+  return (shapes && shapes[from]) || null;
+}
+// 들어오는 모양 sh에 맞춘 설정: 채널을 나누는 값(heads·groups·ratio)이 안 나뉘면 나뉘는 값으로,
+// 채널 수를 정하는 층(Conv·GLU)은 중간에 넣으면 들어온 채널 수 그대로 (뒤의 지름길 Add와 어긋나지 않게). Input 바로 뒤는 기본값
+const WIDTH = { conv: "channels", conv2d: "channels", sep_conv: "channels", sep_conv2d: "channels", glu: "units" };
+function fitTo(n0, sh, from) {
+  if (!Array.isArray(sh) || sh.length < 2) return n0;
+  const n = Object.assign({}, n0), C = sh[0];
+  if (WIDTH[n.type] && from !== "input" && C >= 4 && C <= 256) n[WIDTH[n.type]] = C;
+  if (n.type === "mha" || n.type === "linear_attn") {
+    const ok = (h) => C % h === 0 && (n.pos !== "rope" || (C / h) % 2 === 0);
+    if (!ok(n.heads || 2)) n.heads = [2, 1].find(ok) || [2, 1].find((h) => C % h === 0);
+  }
+  if (n.type === "groupnorm" && C % (n.groups || 4)) n.groups = [32, 16, 8, 4, 2, 1].find((g) => g <= (n.groups || 4) && C % g === 0);
+  if ((n.type === "se" || n.type === "cbam") && Math.floor(C / (n.ratio || 4)) < 1) n.ratio = C >= 2 ? 2 : 1;
+  return n;
+}
+// 순환 층 뒤(to부터 아래로)가 줄(시점)을 받아야 하나: 모양을 그대로 두는 층은 건너뛰고 처음 만나는 층으로 정함.
+// 숫자 묶음을 받는 층(Output·Dense·Flatten·VAE)이면 마지막 값만, 그 밖(Conv·순환·어텐션·GlobalPool·Add 등)과 Repeat 출구는 줄 그대로
+const KEEPS = ["act", "prelu", "bn", "layernorm", "rmsnorm", "dropout", "spatial_dropout", "gaussian_noise", "drop_path", "groupnorm",
+  "instancenorm", "glu"];
+const TAKES_VECTOR = ["output", "dense", "flatten", "vae_latent"];
+function wantsSeq(g, to) {
+  let f = to ? findNode(g, to) : null;
+  for (let i = 0; f && i < 100; i++) {
+    if (!KEEPS.includes(f.node.type)) return !TAKES_VECTOR.includes(f.node.type);
+    const next = users(f.list, f.node.id)[0];
+    if (!next) return !!f.parent;
+    f = { node: next, list: f.list, parent: f.parent };
+  }
+  return false;
+}
+// 넣는 자리에 맞춘 새 층: 1D ↔ 2D (forInput) + 들어오는 모양에 맞춘 설정 (fitTo). sh를 모르면 데이터 종류로.
+// 순환 층을 줄을 받는 층 앞에 넣으면 return_sequences를 켜고, 중간이면 들어온 채널 수 그대로 (g, to: 넣는 선의 아래쪽)
+function nodeAt(n, input, sh, from, g, to) {
+  const rank = sh ? sh.length : from === "input" || from === "in" ? (input === "image" ? 3 : 2) : 0;
+  const m = Object.assign({}, fitTo(forInput(n, input, rank), sh, from));
+  if (RNN_NAMES[m.type] && sh && sh.length === 2 && g && wantsSeq(g, to)) {
+    m.return_sequences = true;
+    const C = sh[0], k = m.bidirectional ? 2 : 1;
+    if (from !== "input" && C >= 4 && C % k === 0 && C / k <= 256) m.hidden = C / k;
+  }
+  return m;
+}
 
 function mount(els, opts) {
   // els: {canvas, palette, settings}; opts: {onChange(graph), getSummary(), getInput(), onHint(msg), onHistory(canUndo, canRedo),
@@ -1457,7 +1511,8 @@ function mount(els, opts) {
     drawPalette();
   });
   const paletteName = (id) => (id.startsWith("pack:") ? (PACKS.find((p) => "pack:" + p.id === id) || {}).name : PALETTE[id].name);
-  const rankAt = (id) => (id === "input" || id === "in" ? (shapes[id] || []).length || (input() === "image" ? 3 : 2) : (shapes[id] || []).length || 0);
+  const shapeFrom = (from, to) => shapeAt(graph, shapes, from, to, summaryShape());       // 선 from → to로 들어오는 모양
+  const makeAt = (t, from, to) => nodeAt(makeOf(t), input(), shapeFrom(from, to), from, graph, to);   // 그 자리에 맞춘 새 층
   function dropPack(id, edge) {                      // 묶음 넣기: 선 위면 그 사이, 아니면 Output 바로 앞
     let from, to;
     if (edge) { from = edge.from; to = edge.to; } else {
@@ -1465,7 +1520,7 @@ function mount(els, opts) {
       if (!out || !insOf(out).length) return hint("묶음은 선 위에 놓으세요");
       from = insOf(out)[0]; to = out.id;
     }
-    const sh = from === "input" ? summaryShape() : shapes[from];
+    const sh = shapeFrom(from, to);
     const pk = PACKS.find((p) => "pack:" + p.id === id), rank = sh ? sh.length : (input() === "image" ? 3 : 2);
     let pack;
     try { pack = makePack(pk.id, sh ? sh[0] : 16, rank, sh && sh.length === 2 ? sh[1] : 0); } catch (err) { return hint(String(err.message || err)); }
@@ -1516,7 +1571,7 @@ function mount(els, opts) {
   }
   function summaryShape() {
     const sm = opts.getSummary();
-    return sm ? (sm.image ? [1].concat(sm.image) : [sm.channels || 1, sm.length]) : null;
+    return sm ? (sm.image ? [sm.channels || 1].concat(sm.image) : [sm.channels || 1, sm.length]) : null;
   }
 
   // ---------------- 마우스로 끌기: 왼쪽 목록 → 판, 상자 옮기기, 선 잇기, 네모 고르기
@@ -1749,7 +1804,7 @@ function mount(els, opts) {
       }
       if (!p || !overCanvas(e) || Math.hypot(p[0] - w.x0, p[1] - w.y0) < 12) return;
       layerMenu(e, (t) => {                          // 빈 곳에 놓음: 층을 골라 바로 이어서 만듦
-        const node = forInput(makeOf(t), input(), out ? rankAt(w.from) : 0), [nw, nh] = sizeOfDefault(node, flowDir);
+        const node = out ? makeAt(t, w.from) : forInput(makeOf(t), input(), 0), [nw, nh] = sizeOfDefault(node, flowDir);
         const ref = L.nodes.find((n) => n.id === (out ? w.from : w.to)) || { ox: 0, oy: 0 };
         const pos = [p[0] - nw / 2 - ref.ox, p[1] - nh / 2 - ref.oy];
         const r = out ? addConnected(graph, w.from, node, pos) : addFeeding(graph, w.to, node, pos);
@@ -1788,7 +1843,7 @@ function mount(els, opts) {
   // 목록에서 고른 층을 판에 넣음: 마우스는 끌어 놓은 자리, 손가락은 누른 자리 (edge: 그 선 사이, 없으면 p 자리에 따로)
   function placeFromPalette(type, p, edge, touch) {
     if (type.startsWith("pack:")) return dropPack(type, edge);
-    const node = forInput(makeOf(type), input(), edge ? rankAt(edge.from) : 0), nid = newId(graph);
+    const node = edge ? makeAt(type, edge.from, edge.to) : forInput(makeOf(type), input(), 0), nid = newId(graph);
     if (edge) {
       change(insertOnEdge(graph, edge.from, edge.to, Object.assign({ id: nid }, node)), [nid]);
       if (isMerge(node)) hint(touch ? "합치기 상자는 입력이 2개 이상이어야 합니다: 다른 상자를 길게 눌러 [선 잇기] → 이 상자를 누르세요"
@@ -1949,7 +2004,7 @@ function mount(els, opts) {
       const next = users(f.list, id)[0];
       if (next) edge = { from: id, to: next.id };
       else if (!type.startsWith("pack:")) {           // 뒤에 아무것도 없는 상자 (묶음의 맨 끝 등): 그 뒤에 이어서
-        const r = addConnected(graph, id, forInput(makeOf(type), input(), rankAt(id)));
+        const r = addConnected(graph, id, makeAt(type, id));
         if (r.id) change(r.graph, [r.id]);
         return placed();
       }
@@ -1995,7 +2050,7 @@ function mount(els, opts) {
       draw();
       if (!p) return;
       return layerMenu(e, (t) => {                                     // 빈 곳: 층을 골라 바로 이어서 만듦 (동그라미를 빈 곳에 놓을 때와 같음)
-        const node = forInput(makeOf(t), input(), rankAt(from)), [nw, nh] = sizeOfDefault(node, flowDir);
+        const node = makeAt(t, from), [nw, nh] = sizeOfDefault(node, flowDir);
         const ref = L.nodes.find((n) => n.id === from) || { ox: 0, oy: 0 };
         const r = addConnected(graph, from, node, [p[0] - nw / 2 - ref.ox, p[1] - nh / 2 - ref.oy]);
         if (r.id) { change(r.graph, [r.id]); picked(); }
@@ -2015,7 +2070,7 @@ function mount(els, opts) {
       if (edge) placeFromPalette(type, p, edge, true);
       else if (type.startsWith("pack:")) dropPack(type, null);
       else {
-        const node = forInput(makeOf(type), input(), rankAt(id)), [nw, nh] = sizeOfDefault(node, flowDir);
+        const node = makeAt(type, id), [nw, nh] = sizeOfDefault(node, flowDir);
         const bx = L.nodes.find((x) => x.id === id) || { x: 0, y: 0, w: 0, h: 0, ox: 0, oy: 0 };
         const c = flowDir === "h" ? [bx.x + bx.w + GAP_X + nw / 2, bx.y + bx.h / 2] : [bx.x + bx.w / 2, bx.y + bx.h + GAP_Y + nh / 2];
         const r = addConnected(graph, id, node, [c[0] - nw / 2 - (bx.ox || 0), c[1] - nh / 2 - (bx.oy || 0)]);
@@ -2119,7 +2174,7 @@ function mount(els, opts) {
         { title: "선" },
         { label: "이 선에 층 넣기…", fn: () => layerMenu(e, (t) => {
           const nid = newId(graph);
-          change(insertOnEdge(graph, from, to, Object.assign({ id: nid }, forInput(makeOf(t), input(), rankAt(from)))), [nid]);
+          change(insertOnEdge(graph, from, to, Object.assign({ id: nid }, makeAt(t, from, to))), [nid]);
         }) },
         { label: "선 지우기", fn: () => change(removeEdge(graph, from, to), []), danger: true },
       ]);
@@ -2241,7 +2296,7 @@ function mount(els, opts) {
     startPlace, cancelMode: () => mode && setMode(null), getMode: () => (mode ? mode.kind : null), reveal };
 }
 
-const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, bigNum, ACT_FN, actPlot, forInput, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,
+const API = { PALETTE, PACKS, makePack, insertPack, RANK, mount, fmtShape, bigNum, ACT_FN, actPlot, forInput, shapeAt, fitTo, nodeAt, labelLines, setBreak, setShift, alignToParent, edgePath, addConnected, addFeeding, setSize, stripView, setPos, clearPos, stripPos, addFree, moveNode, shortLabel, nearestEdge, TYPES, ACT_NAMES, CATS, paletteTypes, fitNote, label, layoutGraph, insertOnEdge, connect, removeNode, removeEdge,
   singleEntryExit, wrapResidual, wrapRepeat, unwrap, splitBranch, copyNodes, pasteAfter, setParam, newId, findNode, history, clone };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof window !== "undefined") window.StudioGraph = API;
