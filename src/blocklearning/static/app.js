@@ -1019,9 +1019,9 @@ function ensureEditor() {
         onSelect: (ids, edge) => {                       // 폰: 상자·선을 누르면 아래 막대가 그 상자 막대로 ([설정]을 눌러야 판), 빈 곳이면 원래 막대
           if (!phoneW()) return;
           const key = JSON.stringify([ids, edge]), on = !!(ids.length || edge);
-          if (key !== st.sideKey) sideEl().scrollTop = 0;
           st.sideKey = key;
           dockSel(on);
+          sideTop();
           if (!on) sheet("side", false);
         },
         onMode: (m) => { if (m) sheet("palette", false); },
@@ -1231,6 +1231,11 @@ $("btn-redo").onclick = () => st.ed && st.ed.redo();
 // ③ 폰(≤640): 블록 목록·설정은 아래에서 올라오는 판, 아래 막대 [＋ 블록] [정보] … [다음: 학습 →]
 const phoneW = () => matchMedia("(max-width: 640px)").matches;
 const sideEl = () => document.querySelector("#step-model .side");
+function sideTop() {                                     // 설정 판: 다른 것을 고른 뒤 처음 보일 때 맨 위부터 (숨은 판은 스크롤을 바꿀 수 없어 보일 때 맞춤)
+  if (!document.body.classList.contains("sheet-side") || st.sideShown === st.sideKey) return;
+  sideEl().scrollTop = 0;
+  st.sideShown = st.sideKey;
+}
 function sheetHead(el, name) {                           // 판 머리: 이름 + ✕ (PC에서는 CSS로 숨김)
   const h = document.createElement("div");
   h.className = "sheet-head";
@@ -1264,6 +1269,7 @@ function sheet(name, on) {
   if (!b.contains("sheet-side") || (name === "side" && on && !was)) b.remove("sheet-tall");
   $("sheet-back").hidden = !b.contains("sheet-palette");
   if (name !== "side" || !on) return;
+  sideTop();
   sideTitle();
   requestAnimationFrame(() => {                          // 고른 상자가 판에 가리지 않게 판 위쪽으로
     if (st.ed) st.ed.reveal(sideEl().getBoundingClientRect().top - $("canvas").getBoundingClientRect().top);

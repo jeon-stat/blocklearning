@@ -441,6 +441,9 @@ def test_phone_block_quick_place_and_dock_bar():
     assert "dockSel(on);" in sel and 'sheet("side", !!(ids.length || edge))' not in sel   # 누르자마자 판을 올리지 않음
     assert '$("dock-sel").onclick = () => sheet("side", true);' in app
     assert '$("dock-side").textContent = on ? "설정" : "정보";' in app
+    top = app[app.index("function sideTop()"):app.index("function sideTop()") + 400]   # 숨은 판은 스크롤을 못 바꿈: 보일 때 맨 위로
+    assert 'classList.contains("sheet-side")' in top and "sideEl().scrollTop = 0;" in top
+    assert "  sideTop();\n  sideTitle();" in app and "dockSel(on);\n          sideTop();" in app
     index = (STATIC / "index.html").read_text(encoding="utf-8")
     assert '<button id="dock-sel" type="button" class="dock-sel" hidden></button>' in index
     css = (STATIC / "style.css").read_text(encoding="utf-8")
