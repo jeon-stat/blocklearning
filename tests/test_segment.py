@@ -105,9 +105,9 @@ def test_keras_code_uses_per_step_loss():
 # ---------------------------------------------------------------- 정답 없는 시점 (상태가 빈 칸 → −1)
 
 def _stage_csv(path, n=40, T=152, blank=(70, 80), lens=None):
-    """공정 단계 같은 모양의 가짜 데이터: 샘플마다 T시점, 상태 0 → 1 → (빈 칸) → 2 → 3 (열 Sample_No, Time_Step, Sensor_Value, Stage)."""
+    """공정 단계 같은 모양의 가짜 데이터: 샘플마다 T시점, 상태 0 → 1 → (빈 칸) → 2 → 3 (열 run_id, step, sensor, Stage)."""
     rng = np.random.default_rng(0)
-    lines = ["Sample_No,Time_Step,Sensor_Value,Stage"]
+    lines = ["run_id,step,sensor,Stage"]
     for s in range(n):
         for t in range(lens[s] if lens else T):
             st = 0 if t < 30 else 1 if t < blank[0] else "" if t < blank[1] else 2 if t < 120 else 3

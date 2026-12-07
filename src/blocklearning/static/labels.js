@@ -8,6 +8,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const ST = () => window.DLStore.labels;
 const W = () => window.DLS_WEB;
 const LB = () => window.DLLabel;
+const TW = () => window.DLTable;
 const when = (t) => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
 const SCHEMA = { class: "클래스", number: "숫자", segments: "구간", boxes: "도형" };
 const svgI = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -63,6 +64,10 @@ function showName() { const el = $("lab-job-name"); if (el) el.textContent = cur
 // ------------------------------------------------------------ 처음 화면: 내 작업
 function jobLine(m) {
   if (!m) return "";
+  if (m.kind === "tablework") {                          // 표 다듬기: 단계 수·결과 크기 (정답 진행이 없으므로 막대 없음)
+    const n = (x) => Number(x || 0).toLocaleString("en-US");
+    return `표 다듬기 · 단계 ${m.steps || 0} · ${n(m.rows)}행 × ${n(m.cols)}열` + (m.group && m.samples ? ` · 샘플 ${n(m.samples)}` : "");
+  }
   const kind = { series_folder: "시계열", long_table: "시계열(긴 표)", image_folder: "이미지", table: "표", audio_folder: "소리" }[m.kind] || "";
   return `${kind} · ${SCHEMA[m.schema] || ""} 정답 · ${m.total}개 중 ${m.labeled}개 붙임` + (m.unconfirmed ? ` (확인 안 함 ${m.unconfirmed})` : "");
 }
@@ -74,11 +79,12 @@ async function render() {
     const items = await ST().list();
     list.innerHTML = items.length ? items.map((p) => {
       const pct = p.meta && p.meta.total ? Math.round((100 * p.meta.labeled) / p.meta.total) : 0;
-      return `<div class="proj-card${cur && cur.id === p.id ? " cur" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}">
-        ${cur && cur.id === p.id ? '<div class="pc-top"><span class="badge rec">지금 연 작업</span></div>' : ""}
+      const tw = p.meta && p.meta.kind === "tablework", on = tw ? TW() && TW().current() === p.id : cur && cur.id === p.id;
+      return `<div class="proj-card${on ? " cur" : ""}" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${tw ? ' data-tw="1"' : ""}>
+        ${on ? '<div class="pc-top"><span class="badge rec">지금 연 작업</span></div>' : ""}
         <div class="pn">${esc(p.name)}</div>
         <div class="pm">${esc(jobLine(p.meta))}</div>
-        <div class="job-bar"><span style="width:${pct}%"></span></div>
+        ${tw ? "" : `<div class="job-bar"><span style="width:${pct}%"></span></div>`}
         <div class="pc-foot"><span class="pt">${esc(when(p.updated))} 저장</span>
           <span class="pa"><button data-a="use" class="ghost" title="studio에서 이 정답으로 학습 데이터 불러오기">studio에서 쓰기 ↗</button>
           <button data-a="rename" class="ghost icon" title="이름 바꾸기" aria-label="이름 바꾸기">${PEN}</button>
@@ -88,6 +94,10 @@ async function render() {
 }
 async function openJob(item) {
   await saveNow();
+  if (item.tw) {                                         // 표 다듬기 작업: tablework.js가 엶
+    const rec = await ST().load(item.id);
+    return TW().openRecord(Object.assign({}, item, { meta: ((await ST().list()).find((x) => x.id === item.id) || {}).meta }), rec);
+  }
   try {
     status("여는 중…");
     const rec = await ST().load(item.id);
@@ -151,7 +161,7 @@ function setup() {
   $("lab-jobs").onclick = async (e) => {
     const card = e.target.closest("[data-id]");
     if (!card) return;
-    const b = e.target.closest("button[data-a]"), item = { id: card.dataset.id, name: card.dataset.name };
+    const b = e.target.closest("button[data-a]"), item = { id: card.dataset.id, name: card.dataset.name, tw: !!card.dataset.tw };
     try {
       if (!b) return openJob(item);
       if (b.dataset.a === "use") { await saveNow(); return useInStudio(item.id); }
@@ -219,7 +229,7 @@ function setup() {
     useInStudio(cur.id, $("lab-confirmed-only").checked);
     LB().showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
   };
-  $("lab-switch").addEventListener("click", () => { saveNow(); render(); $("lab-back-name").textContent = cur ? cur.name : ""; });
+  $("lab-switch").addEventListener("click", () => { saveNow(); render(); $("lab-back-name").textContent = TW() && TW().last() ? TW().name() : cur ? cur.name : ""; });
   // 머리: 작업 이름·저장 상태
   $("lab-progress").insertAdjacentHTML("beforebegin", `<div class="lab-job"><span id="lab-job-name" class="lab-job-name"></span><span id="lab-save" class="proj-status"></span></div>`);
   window.addEventListener("beforeunload", (e) => { if (dirty) { saveNow(); e.preventDefault(); e.returnValue = ""; } });
@@ -232,5 +242,5 @@ async function init() {
   render();
 }
 
-window.DLLabels = { init, saveNow, current: () => cur };
+window.DLLabels = { init, saveNow, render, current: () => cur };
 })();

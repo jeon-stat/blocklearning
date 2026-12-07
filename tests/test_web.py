@@ -229,6 +229,33 @@ def test_record_open_ignores_paths_outside(tmp_path, data_dir):
     assert not (tmp_path / "escape.txt").exists() and not (tmp_path.parent / "escape.txt").exists()
 
 
+def test_record_roundtrip_tablework_result(tmp_path, data_dir):
+    """표 다듬기 결과(웹은 /data/u<n>/에 씀)로 만든 구간 분할 프로젝트: 데이터 사본에 들어가 다시 열림."""
+    import os
+    os.makedirs(f"{data_dir}/u3", exist_ok=True)
+    rows = ["run_id,sensor,Stage"] + [f"{k},{(t * 0.37 + k) % 5:.3f},{'A' if t < 10 else 'B'}" for k in range(1, 7) for t in range(20)]
+    path = f"{data_dir}/u3/long_다듬음.csv"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows))
+    s = web.WebStudio()
+    code, body = s.call("POST", "/api/data/load", {"task": "segmentation", "path": path, "targets": [2], "group": 0, "length": 10})
+    assert code == 200, body
+    g = {"version": 2, "nodes": [{"id": "input", "type": "input"}, {"id": "c", "type": "conv1d", "inputs": ["input"]},
+                                 {"id": "o", "type": "output", "inputs": ["c"]}]}
+    code, body = s.call("POST", "/api/model/check", {"graph": g})
+    assert code == 200, body
+    raw = web.data_zip(s)
+    assert zipfile.ZipFile(io.BytesIO(raw)).namelist() == ["u3/long_다듬음.csv"]
+    (tmp_path / "data.zip").write_bytes(raw)
+    pp = tmp_path / "p.blocklearning"
+    pp.write_bytes(web.record_project(s, None, "다듬은 표"))
+    s2 = web.WebStudio()
+    r = json.loads(web.record_open(s2, str(pp), str(tmp_path / "data.zip")))
+    assert r["status"] == 200, r
+    assert s2.data.task == "segmentation" and s2.data.source["path"].endswith("u3/long_다듬음.csv")
+    assert np.allclose(s2.data.X_train, s.data.X_train)
+
+
 # ---------------------------------------------------------------- 폴더 대신 zip (폰): web.unzip_folder
 def _png(v: int) -> bytes:
     from PIL import Image

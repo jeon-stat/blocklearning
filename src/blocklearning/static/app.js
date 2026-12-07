@@ -53,7 +53,7 @@ function svgImage(vals, H, W, cell = 6) {
 const DET_COLORS = ["#e11d48", "#2563eb", "#16a34a", "#d97706", "#1f5fd1", "#0891b2", "#db2777", "#65a30d"];
 const TASK_NAME = { generation: "생성", multi: "여러 정답", classification: "분류", regression: "회귀", detection: "객체 탐지", forecast: "시계열 예측", anomaly: "이상 탐지",
   segmentation: "구간 분할" };
-const SEG_COLORS = ["#94a3b8", "#1f5fd1", "#14b8a6", "#f97316", "#e11d48", "#a855f7", "#22c55e", "#eab308", "#0ea5e9", "#78716c"];
+const SEG_COLORS = ["#4d7c0f", "#1f5fd1", "#14b8a6", "#f97316", "#e11d48", "#a855f7", "#22c55e", "#eab308", "#0ea5e9", "#78716c"];   // 상태 0은 회색이 아닌 색 (정답 없음 SEG_NONE과 헷갈리지 않게, tablework.js와 같음)
 const SEG_NONE = "#e3e6eb";                               // 정답 없는 시점 (상태 −1)
 function segStrip(states, w = 240, h = 9) {              // 시점마다 상태 → 색 띠 (같은 상태가 이어지면 한 칸)
   const L = states.length;
@@ -64,8 +64,8 @@ function segStrip(states, w = 240, h = 9) {              // 시점마다 상태 
   }
   return s + "</svg>";
 }
-const segLegend = (names, none) => `<p class="muted fc-legend">${names.map((n, k) => `<span style="color:${SEG_COLORS[k % SEG_COLORS.length]}">■</span> ${esc(n)}`).join(" · ")}` +
-  (none ? ` · <span style="color:${SEG_NONE}">■</span> 정답 없음` : "") + `</p>`;
+const segLegend = (names, none) => `<p class="muted fc-legend">${names.map((n, k) => `<span style="color:${SEG_COLORS[k % SEG_COLORS.length]}">■</span>&nbsp;${esc(n)}`).join(" · ")}` +
+  (none ? ` · <span style="color:${SEG_NONE}">■</span>&nbsp;정답&nbsp;없음` : "") + `</p>`;   // 색 네모와 이름이 줄 끝에서 떨어지지 않게
 const segHasNone = (rows) => rows.some((r) => r && r.some((v) => v < 0));
 // 성적 글자: 정확도·mAP는 %, R²·AUC는 0–1, 복원 오차는 그대로 (낮을수록 좋음)
 function metricText(name, v) {
@@ -574,16 +574,24 @@ async function renderLabelJobs() {                      // 웹: 데이터 준비
     const wantKind = { timeseries: "series_folder", tabular: "table", image: "image_folder", audio: "audio_folder" }[sub.input];
     const wantSchema = { classification: "class", regression: "number", detection: "boxes", segmentation: "segments" }[sub.task];
     const all = items.length;
-    items = items.filter((p) => ((p.meta || {}).kind === wantKind || (wantKind === "series_folder" && (p.meta || {}).kind === "long_table" && wantSchema !== "segments"))
-      && (p.meta || {}).schema === wantSchema);
+    items = items.filter((p) => ((p.meta || {}).kind === "tablework" && (sub.input === "tabular" || sub.input === "timeseries")) ||
+      (((p.meta || {}).kind === wantKind || (wantKind === "series_folder" && (p.meta || {}).kind === "long_table" && wantSchema !== "segments"))
+      && (p.meta || {}).schema === wantSchema));
     if (all && !items.length) return void ($("label-jobs").innerHTML = `<p class="muted">${esc(sub.name)}에 맞는 작업이 없습니다</p>`);
   }
   $("label-jobs").innerHTML = items.length ? items.map((p) => {
-    const m = p.meta || {}, ok = m.schema === "class" || m.schema === "number" || (m.schema === "boxes" && m.kind === "image_folder") ||
+    const m = p.meta || {};
+    if (m.kind === "tablework") return `<div class="label-job"><div><b>${esc(p.name)}</b><span class="muted">${esc(tableworkLine(m))}</span></div>` +
+      `<button data-job="${esc(p.id)}">불러오기</button></div>`;
+    const ok = m.schema === "class" || m.schema === "number" || (m.schema === "boxes" && m.kind === "image_folder") ||
       (m.schema === "segments" && m.kind === "series_folder");
     return `<div class="label-job"><div><b>${esc(p.name)}</b><span class="muted">${esc(`${kind[m.kind] || ""} · ${schema[m.schema] || ""} 정답 · ${m.labeled || 0}/${m.total || 0}개`)}</span></div>` +
       (ok ? `<button data-job="${esc(p.id)}">불러오기</button>` : `<span class="muted">학습 과제 준비 중</span>`) + `</div>`;
   }).join("") : `<p class="muted">아직 없습니다. 데이터 준비에서 정답을 붙이면 여기서 불러올 수 있습니다.</p>`;
+}
+function tableworkLine(m) {                             // 표 다듬기 결과: 표 다듬기 · R행 × C열 · 샘플 S
+  const n = (x) => Number(x || 0).toLocaleString("en-US");
+  return `표 다듬기 · ${n(m.rows)}행 × ${n(m.cols)}열` + (m.group && m.samples ? ` · 샘플 ${n(m.samples)}` : "");
 }
 $("label-jobs").onclick = (e) => {
   const b = e.target.closest("[data-job]");
@@ -687,7 +695,16 @@ async function loadData(body) {                       // 성공하면 true
   $("data-issues").innerHTML = "";
   try {
     const r = await api("/api/data/load", body);
-    st.dataName = r.label_name || null;                     // 라벨링한 작업이면 그 이름 (프로젝트 이름에)
+    if (r.tablework) {                                      // 표 다듬기 결과: 바로 불러오지 않고 열 역할 고르기를 엶
+      const t = r.tablework;
+      $("csv-path").value = WEB ? t.path.split(/[\\/]/).pop() : t.path;      // 웹: 칸에는 이름만 (경로는 Pyodide 안)
+      $("csv-path").dataset.path = t.path;
+      st.pickName = r.label_name || null;
+      await openPick(t.path, null, { group: t.group, state: t.state });
+      return false;
+    }
+    st.dataName = r.label_name || st.pickName || null;
+    st.pickName = null;                     // 라벨링한 작업이면 그 이름 (프로젝트 이름에)
     if (!st.sub && st.catalog.length) st.autoTask = true;    // 과제 없이 넣은 데이터: 데이터를 보고 과제를 정함
     if (st.autoTask) { st.summary = r.summary; await autoPick(r.summary); }
     onData(r.summary);
@@ -840,9 +857,9 @@ function drawRoleChips(el, noteEl, cols, roles) {         // 열 칩 (누르면 
   const n = (r) => roles.filter((x) => x === r).length;
   noteEl.textContent = `입력 ${n("input")} · 정답 ${n("target")}` + (n("group") ? " · 샘플 번호 1" : "") + (n("skip") ? ` · 안 씀 ${n("skip")}` : "");
 }
-function groupOk() {                                      // 샘플 번호 역할을 쓸 수 있는 과제: 시계열 분류·회귀·이상 탐지 (과제를 안 골랐으면 늘)
+function groupOk() {                                      // 샘플 번호 역할을 쓸 수 있는 과제: 시계열 분류·회귀·이상 탐지·구간 분할 (과제를 안 골랐으면 늘)
   const sub = st.sub && !st.autoTask ? st.sub : null;
-  return !sub || (sub.input === "timeseries" && !["segmentation", "forecast", "generation"].includes(sub.task));
+  return !sub || (sub.input === "timeseries" && !["forecast", "generation"].includes(sub.task));
 }
 function cycleRoles(e, roles, redraw) {
   const b = e.target.closest("[data-a]");
@@ -865,7 +882,7 @@ function drawPick() {
 }
 $("pick-cols").onclick = (e) => cycleRoles(e, st.pick.roles, drawPick);
 $("pick-sheet").onchange = () => openPick(st.pick.path, $("pick-sheet").value);
-async function openPick(path, sheet) {
+async function openPick(path, sheet, preset) {          // preset: 표 다듬기의 샘플 번호 열·상태 열 이름
   $("data-issues").innerHTML = "";
   try {
     const r = await api("/api/data/columns", sheet ? { path, sheet } : { path });
@@ -877,6 +894,16 @@ async function openPick(path, sheet) {
         st.pick.roles[r.group] !== "target") {                // 샘플 번호로 보이는 열 (값이 덩어리로 이어짐), 샘플마다 다시 세는 순번 열은 안 씀
       st.pick.roles[r.group] = "group";
       for (const j of r.group_skip || []) if (st.pick.roles[j] === "input") st.pick.roles[j] = "skip";
+    }
+    if (preset) {                                            // 표 다듬기 결과: 짐작한 역할에서 다시 (웹·설치형 같은 규칙)
+      const at = (name) => r.columns.findIndex((c) => c.name === name);
+      const sj = preset.state ? at(preset.state) : -1, gj = preset.group ? at(preset.group) : -1;
+      let roles = r.columns.map((c, j) => (j === sj ? "target" : sj >= 0 && c.role === "target" ? "input" : c.role === "group" ? "input" : c.role));
+      if (gj >= 0 && gj !== sj && groupOk() && !(st.sub && !st.autoTask && st.sub.input === "tabular")) {   // 세로로 긴 시계열
+        roles[gj] = "group";
+        if (gj === r.group) for (const j of r.group_skip || []) if (roles[j] === "input") roles[j] = "skip";   // 샘플마다 다시 세는 순번 열
+      }
+      st.pick.roles = roles.map((x, j) => (x === "input" && r.columns[j].kind === "text" ? "skip" : x));   // 글자 열은 안 씀
     }
     const seg = !!st.sub && !st.autoTask && st.sub.task === "segmentation";
     $("pick-file").textContent = $("csv-path").value || path.split(/[\\/]/).pop();

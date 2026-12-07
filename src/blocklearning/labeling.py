@@ -1022,7 +1022,7 @@ class LabelProject:
 
     def export_segment_training(self, file: str, confirmed_only: bool = False) -> dict:
         """구간 정답 → 구간 분할 학습용 긴 표 (파일, 값 열들…, 상태): 구간 정답이 있는 샘플의 모든 행, 칠하지 않은 행은 상태가 빈 칸
-        (segment.load_segment_csv가 그런 창을 뺌). → {samples, rows, columns}."""
+        (그 시점은 손실·성적에서 뺌). → {samples, rows, columns}."""
         from blocklearning.data import DataError, _series_matrix
         if self.schema != "segments" or self.source.kind != "series_folder":
             raise _err("시계열 폴더의 구간 작업만 구간 분할 학습에 쓸 수 있음", "")

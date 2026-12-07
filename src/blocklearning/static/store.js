@@ -90,7 +90,8 @@ const local = {
 };
 
 // ------------------------------------------------------------ 라벨링 작업 (이 브라우저): 목록(labels) + 정답 JSON·데이터 사본(blobs의 L<id>/work·data)
-// 모양: list() → [{id, name, updated, meta}] · create(name) · save(id, {work, data?, meta}) · load(id) → {work, data} · rename · remove
+// 모양: list() → [{id, name, updated, meta}] · create(name) · save(id, {work, data?, out?, meta}) · load(id) → {work, data, out} · rename · remove
+// (out: 표 다듬기의 결과 CSV — ②가 다시 계산하지 않게)
 const labels = {
   kind: "local",
   label: "이 브라우저",
@@ -103,7 +104,7 @@ const labels = {
     await tx(["labels"], "readwrite", (t) => t.objectStore("labels").put(p));
     return p;
   },
-  async save(id, { work, data, meta }) {
+  async save(id, { work, data, out, meta }) {
     await tx(["labels", "blobs"], "readwrite", async (t) => {
       const ls = t.objectStore("labels");
       const p = await req(ls.get(id));
@@ -113,12 +114,13 @@ const labels = {
       ls.put(p);
       if (work !== undefined) t.objectStore("blobs").put(work, "L" + id + "/work");
       if (data !== undefined) t.objectStore("blobs").put(data, "L" + id + "/data");
+      if (out !== undefined) t.objectStore("blobs").put(out, "L" + id + "/out");
     });
   },
   async load(id) {
     return tx(["blobs"], "readonly", async (t) => {
       const b = t.objectStore("blobs");
-      return { work: await req(b.get("L" + id + "/work")), data: await req(b.get("L" + id + "/data")) };
+      return { work: await req(b.get("L" + id + "/work")), data: await req(b.get("L" + id + "/data")), out: await req(b.get("L" + id + "/out")) };
     });
   },
   async rename(id, name) {
@@ -132,6 +134,7 @@ const labels = {
       t.objectStore("labels").delete(id);
       t.objectStore("blobs").delete("L" + id + "/work");
       t.objectStore("blobs").delete("L" + id + "/data");
+      t.objectStore("blobs").delete("L" + id + "/out");
     });
   },
 };

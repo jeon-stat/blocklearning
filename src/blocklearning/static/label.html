@@ -29,6 +29,12 @@
   <section id="lab-start" class="panel">
     <h2>데이터 준비</h2>
     <div id="lab-back-box" class="row" hidden><button id="lab-back">← 지금 작업으로 돌아가기</button> <span id="lab-back-name" class="muted"></span></div>
+    <h3 id="tw-start-title">표 다듬기</h3>
+    <div class="row" id="tw-start-row">
+      <div class="dropzone" id="tw-drop" hidden>CSV·엑셀</div>
+      <input id="tw-path" class="path" placeholder="C:\data\공정.csv">
+      <button id="tw-pick">열기</button>
+    </div>
     <h3>새 작업</h3>
     <div class="row">
       <label>데이터 <select id="lab-kind"><option value="series_folder">시계열: 샘플마다 CSV 하나인 폴더</option>
@@ -65,7 +71,7 @@
     </div>
     <h3>작업 파일 열기</h3>
     <div class="row">
-      <input id="lab-open-file" class="path" placeholder="C:\data\사이클_labels.dllabel">
+      <input id="lab-open-file" class="path" placeholder="C:\data\사이클_labels.dllabel · 공정_다듬음.dltable">
       <button id="lab-open">열기</button>
     </div>
   </section>
@@ -177,10 +183,40 @@
       </aside>
     </div>
   </section>
+
+  <!-- 표 다듬기: 단계(레시피)를 쌓아 새 CSV (계산은 tablework.py, 화면은 tablework.js) -->
+  <section id="tw-work" class="panel" hidden>
+    <div class="row tw-tools" id="tw-tools">
+      <span id="tw-title" class="lab-title"></span>
+      <select id="tw-sheet" hidden></select>
+      <label class="inline">샘플 번호 열 <select id="tw-group"></select></label>
+      <span class="tw-grow"></span>
+      <input id="tw-out" class="path">
+      <button id="tw-download" hidden>내려받기</button>
+      <button id="tw-save" class="primary">저장</button>
+    </div>
+    <div class="tw-layout">
+      <div class="tw-left">
+        <ol id="tw-steps" class="tw-steps"></ol>
+        <button id="tw-add">＋ 단계</button>
+        <div id="tw-kinds" class="tw-kinds" hidden></div>
+        <div id="tw-edit-slot"></div>
+      </div>
+      <div class="tw-right">
+        <div id="tw-busy" class="train-bar indet" hidden><i></i></div>
+        <div id="tw-graph-box"></div>
+        <div class="tw-table-head"><h3>표</h3><div id="tw-mode" class="tw-seg"></div><span class="grow"></span><span id="tw-key" class="tw-key"></span></div>
+        <div id="tw-colmenu" class="tw-colmenu" hidden></div>
+        <div id="tw-table-wrap" class="tw-tablewrap"><table id="tw-table" class="tw-tab"></table></div>
+        <div class="tw-pager"><button id="tw-prev" aria-label="앞 쪽">◀</button><span id="tw-pos"></span><button id="tw-next" aria-label="다음 쪽">▶</button></div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script src="/static/photo.js"></script>
 <script src="/static/audio.js"></script>
 <script src="/static/label.js"></script>
+<script src="/static/tablework.js"></script>
 </body>
 </html>

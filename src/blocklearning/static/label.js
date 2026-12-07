@@ -534,12 +534,15 @@ $("lab-new").onclick = async () => {
   } catch (e) { showError(e); }
 };
 $("lab-open").onclick = async () => {
-  try { start(await L("open", { file: $("lab-open-file").value.trim() })); } catch (e) { showError(e); }
+  const file = $("lab-open-file").value.trim().replace(/^["']|["']$/g, "");
+  if (/\.dltable$/i.test(file) && window.DLTable) return window.DLTable.openFile(file);   // 표 다듬기 레시피
+  try { start(await L("open", { file })); } catch (e) { showError(e); }
 };
 function start(st) {
   let saved = "";
   try { saved = localStorage.getItem("dlstudio-labeler") || ""; } catch (e) { /* 없음 */ }
   if (!st.who && saved) setWho(saved);                    // 이 브라우저에서 쓰던 작업자 이름
+  if (window.DLTable) { window.DLTable.hide(); window.DLTable.forget(); }
   $("lab-start").hidden = true;
   $("lab-work").hidden = false;
   $("lab-switch").hidden = false;
@@ -1370,8 +1373,9 @@ async function undoRedo(op) {
   try { const st = await L(op, {}); if (!st.changed) showMessage(op === "undo" ? "더 되돌릴 것이 없습니다" : "다시 할 것이 없습니다"); await after(st, false); }
   catch (e) { showError(e); }
 }
-$("lab-undo").onclick = () => undoRedo("undo");
-$("lab-redo").onclick = () => undoRedo("redo");
+const twOn = () => window.DLTable && window.DLTable.active();   // 표 다듬기 화면: 되돌리기는 그쪽 (단계 목록)
+$("lab-undo").onclick = () => (twOn() ? window.DLTable.undo() : undoRedo("undo"));
+$("lab-redo").onclick = () => (twOn() ? window.DLTable.redo() : undoRedo("redo"));
 document.addEventListener("keydown", (e) => {
   if ($("lab-work").hidden) return;
   const a = keyAction(e);
@@ -1794,15 +1798,18 @@ $("lab-add-photo").onclick = async () => {               // 사진첩에서 여�
 
 // 시작 화면 ↔ 지금 작업 (열린 작업은 새 작업을 만들거나 다른 파일을 열 때까지 그대로)
 function showStart() {
+  const tw = window.DLTable && window.DLTable.last();      // 마지막에 본 것이 표 다듬기면 그리로 돌아감
+  if (window.DLTable) window.DLTable.hide();
   $("lab-work").hidden = true;
   $("lab-start").hidden = false;
   $("lab-switch").hidden = true;
-  $("lab-back-box").hidden = !S.state;
-  if (S.state) $("lab-back-name").textContent = S.state.file || "";
+  $("lab-back-box").hidden = !S.state && !tw;
+  if (tw) $("lab-back-name").textContent = window.DLTable.name();
+  else if (S.state) $("lab-back-name").textContent = S.state.file || "";
 }
 $("lab-switch").onclick = showStart;
 window.DLLabel = { start, showStart, setState, after, loadItems, showMessage, showError, scan, state: () => S.state };
-$("lab-back").onclick = () => { if (S.state) start(S.state); };
+$("lab-back").onclick = () => { if (window.DLTable && window.DLTable.last()) window.DLTable.show(); else if (S.state) start(S.state); };
 
 // 새로 고쳐도 서버에 남은 작업을 이어서 (studio에서 ?folder= 로 넘어왔으면 시작 화면에 머묾)
 (async () => {

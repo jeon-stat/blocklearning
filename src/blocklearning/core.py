@@ -344,10 +344,89 @@ class Studio:
         r = p.apply_model(prep["targets"], list(d.classes), probs)
         return dict(r, acc=acc, trained_on=int(len(d.y_train) + len(d.y_test)), model=graph_name(prep["kind"]))
 
+    # ------------------------------------------------------------ 표 다듬기 (데이터 준비 안의 작업, tablework.Session 하나)
+    def api_table(self, op: str, b: dict) -> dict:
+        with self.label_lock:
+            return self._api_table(op, b)
+
+    def _api_table(self, op: str, b: dict) -> dict:
+        from blocklearning import tablework as tw
+        pos = {"k": b.get("k"), "start": int(b.get("start") or 0), "n": int(b.get("n") or tw.PAGE), "key": b.get("key")}
+        if op == "open":                                   # 표 파일 (웹: 브라우저가 고른 파일, recipe = 보관함의 레시피)
+            path = _path(b.get("path"))
+            if not path or not os.path.isfile(path):
+                raise UserError(f"표 파일을 찾을 수 없음: {path}", "CSV나 엑셀 파일 경로를 확인하세요")
+            recipe = b.get("recipe")
+            self.table_session = tw.Session(path, b.get("sheet") or None, recipe if isinstance(recipe, dict) else None,
+                                            str(b.get("name") or "") or None)
+            self.table_file = None
+            return self._table_view(pos)
+        if op == "load":                                   # 레시피 파일 (.dltable, 설치형 '작업 파일 열기')
+            file = _path(b.get("file"))
+            if not os.path.isfile(file):
+                raise UserError(f"레시피 파일을 찾을 수 없음: {file}", "표 다듬기에서 저장한 .dltable 파일 경로를 확인하세요")
+            self.table_session, self.table_file = tw.Session.load(file), file
+            return self._table_view(pos)
+        s = getattr(self, "table_session", None)
+        if s is None:
+            raise UserError("표 다듬기 작업이 없음", "표를 다시 고르세요")
+        if op == "set":                                    # 레시피 바꿈 (단계·샘플 번호 열·상태 열) → 고른 단계까지의 결과
+            if isinstance(b.get("recipe"), dict):
+                s.set(b["recipe"])
+            return self._table_view(pos)
+        if op == "sheet":                                  # 엑셀 시트 바꿈: 같은 단계로 다른 시트를 다시 읽음
+            self.table_session = tw.Session(s.path, str(b.get("sheet") or "") or None,
+                                            {"steps": s.recipe["steps"], "result": s.saved}, s.name)
+            return self._table_view(pos)
+        if op == "view":
+            return self._table_view(pos)
+        if op == "page":
+            return s.page(pos["k"] if pos["k"] is not None else s.done(), pos["start"], pos["n"], pos["key"])
+        if op == "series":
+            return s.series(pos["k"] if pos["k"] is not None else s.done(), pos["key"])
+        if op == "profile":
+            cols = b.get("cols")
+            return s.profile(pos["k"] if pos["k"] is not None else s.done(), list(cols) if isinstance(cols, list) else None)
+        if op == "save":                                   # 결과 CSV + (설치형) 같은 이름 .dltable
+            out = _path(b.get("out")) or self._table_out(s)
+            recipe_file = None if self.web else (_path(b.get("recipe_file")) or str(Path(out).with_suffix(".dltable")))
+            r = s.save(out, recipe_file)
+            self.table_file = recipe_file
+            return r
+        raise UserError(f"없는 표 다듬기 요청: {op}", "")
+
+    def _table_out(self, s) -> str:
+        """결과 CSV 기본 경로: 마지막 저장 자리, 없으면 원본 옆 '이름_다듬음.csv'."""
+        if s.saved and s.saved.get("path"):
+            return str(s.saved["path"])
+        src = Path(s.path)
+        return str(src.with_name(src.stem + "_다듬음.csv"))
+
+    def _table_view(self, pos: dict) -> dict:
+        s = self.table_session
+        v = s.view(pos["k"], pos["start"], pos["n"], pos["key"])
+        return dict(v, out=self._table_out(s), file=getattr(self, "table_file", None), saved=s.saved)
+
+    def _table_job(self, path: str) -> dict:
+        """② '준비한 데이터'·studio ?label=<.dltable>: 저장한 결과 CSV를 CSV 칸에서 고른 것처럼 (역할 고르기, 샘플 번호 열은 미리)."""
+        from blocklearning import tablework as tw
+        if not os.path.isfile(path):
+            raise UserError(f"레시피 파일을 찾을 수 없음: {path}", "데이터 준비의 표 다듬기에서 [저장]한 뒤 다시 누르세요")
+        res = tw.load_recipe(path).get("result") or {}
+        out = res.get("path")
+        if out and not os.path.isabs(out):
+            out = str(Path(path).resolve().parent / out)
+        if not out or not os.path.isfile(out):
+            raise UserError(f"표 다듬기 결과 파일을 찾을 수 없음: {out or path}", "데이터 준비에서 그 작업을 열고 [저장]을 다시 누르세요")
+        name = Path(path).name[:-len(".dltable")]
+        return {"tablework": {"path": out, "group": res.get("group"), "state": res.get("state"), "name": name}, "label_name": name}
+
     def _label_job_load(self, file: str, confirmed_only: bool) -> dict:
         """작업 파일의 정답으로 학습 데이터를 불러오고 작업 이름(작업 파일 이름)을 함께 줌 (프로젝트 이름에, 웹의 label_name과 같게)."""
         from blocklearning.labeling import LabelProject
         path = _path(file)
+        if path.lower().endswith(".dltable"):              # 표 다듬기 레시피: 결과 CSV를 역할 고르기로
+            return self._table_job(path)
         with self.label_lock:
             same = self.label is not None and os.path.normcase(os.path.abspath(self.label.file)) == os.path.normcase(os.path.abspath(path))
             if not same and not os.path.isfile(path):
@@ -360,7 +439,7 @@ class Studio:
         """정답을 내보내고 studio 데이터로 불러옴. 시계열·그림 폴더는 정답 표로, 표는 정답 열을 붙인 학습용 CSV로."""
         if p.schema == "boxes":
             return self._label_use_det(p, confirmed_only, file)
-        if p.schema == "segments":                       # 구간 정답 → 긴 표 (파일, 값…, 상태) → 구간 분할 (창은 파일 안에서, 안 칠한 곳은 뺌)
+        if p.schema == "segments":                       # 구간 정답 → 긴 표 (파일, 값…, 상태) → 구간 분할 (창은 파일 안에서, 안 칠한 곳은 정답 없음)
             work = Path(p.file)
             file = file or str(work.with_name(work.name.replace(".dllabel", "") + "_구간.csv"))
             r = p.export_segment_training(file, confirmed_only)
@@ -975,6 +1054,8 @@ class Studio:
                 return 200, {"ok": True}
             if path.startswith("/api/label/"):
                 return 200, _clean(self.api_label(path[len("/api/label/"):], body))
+            if path.startswith("/api/table/"):
+                return 200, _clean(self.api_table(path[len("/api/table/"):], body))
             name = ROUTES.get(path) or self.EXTRA_ROUTES.get(path)
             if name is None:
                 return 404, _err("없는 주소")
