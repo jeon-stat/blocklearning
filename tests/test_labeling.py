@@ -357,6 +357,17 @@ def _images(tmp, sub=("밝음", "어두움"), n=6):
     return root
 
 
+def test_image_folder_drops_the_default_classes_when_subfolders_name_them(tmp_path):
+    pytest.importorskip("PIL")
+    root = _images(tmp_path)                                                   # 하위 폴더 '밝음'·'어두움'
+    p = LabelProject.new(str(root), "", ["정상", "이상"], str(tmp_path / "i.dllabel"), kind="image_folder")
+    assert [c["name"] for c in p.state()["classes"]] == ["밝음", "어두움"]      # 화면 기본값은 빈 클래스로 남지 않음
+    q = LabelProject.new(str(root), "", ["정상", "이상"], str(tmp_path / "a.dllabel"), kind="image_folder", purpose="anomaly")
+    assert [c["name"] for c in q.state()["classes"]][:2] == ["정상", "이상"]    # 이상 탐지 작업은 그대로
+    r = LabelProject.new(str(root), "", ["흐림"], str(tmp_path / "b.dllabel"), kind="image_folder")
+    assert [c["name"] for c in r.state()["classes"]] == ["흐림", "밝음", "어두움"]   # 직접 적은 클래스는 그대로
+
+
 def test_image_folder_project(tmp_path):
     pytest.importorskip("PIL")
     from blocklearning.data import load_image_folder

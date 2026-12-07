@@ -333,6 +333,9 @@ class LabelProject:
                 "items": {}, "updated": ""}
         p = cls(file, meta)
         if schema == "class":                              # 클래스별 하위 폴더 → 처음 정답으로 (확인 전)  (상자·구간·숫자는 아님)
+            folder = set(p._initial.values())
+            if purpose == "general" and names == ["정상", "이상"] and len(folder) >= 2 and not folder & set(names):
+                p.meta["schema"]["classes"] = []           # 화면 기본값 '정상, 이상'은 버리고 폴더 이름만 (빈 클래스 두 개가 앞에 붙지 않게)
             for n, c in p._initial.items():
                 p.meta["items"][n] = {"label": c, "by": "import", "confirmed": False, "note": ""}
             p._add_missing_classes()

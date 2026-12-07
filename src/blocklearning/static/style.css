@@ -132,7 +132,6 @@ table.tab .lab { font-weight: 600; background: var(--accent-bg); }
 .tcard .te { font-size: 12px; color: var(--muted); line-height: 1.4; }
 .badge { display: inline-block; font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; background: #eceef1; color: var(--muted); vertical-align: middle; }
 .badge.rec { background: var(--accent); color: #fff; }
-.badge.fast { background: #e1f5ee; color: #11734f; } .badge.mid { background: #fdf3dc; color: #8a5a00; } .badge.slow { background: #faece7; color: #a8401c; }
 .scatter-box { margin-top: 10px; }
 .series-box { margin: 8px 0; }
 input.path.short { flex: 0 1 260px; min-width: 200px; }
@@ -503,7 +502,6 @@ body.app .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8p
 .step.home-step.active .n { background: var(--accent); color: #fff; }
 .step .sl { display: flex; flex-direction: column; font-size: 14px; font-weight: 600; line-height: 1.25; }
 .step .sl small { font-size: 11.5px; font-weight: 450; color: var(--muted); }
-.step.active .sl small { color: #3e6bb8; }
 .files { margin-top: auto; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding-top: 14px; border-top: 1px solid var(--line); }
 .files button { width: 100%; }
 

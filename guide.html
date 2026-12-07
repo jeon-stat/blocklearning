@@ -601,7 +601,7 @@ c101.csv,  이상</code></pre>
         <li><b>소리 파일로 추론:</b> wav·mp3·m4a·ogg 파일을 하나 이상(50개까지) 고르면 학습 때와 같은 길이로 맞춰 추론합니다. 녹음과 같은 목록에 쌓입니다. 파일은 브라우저 안에서만 읽습니다.</li>
         <li><b>소리 폴더로 추론:</b> 새 소리 폴더를 고르면 한꺼번에 추론합니다. 하위 폴더 이름이 클래스 이름과 같으면 정답으로 보고 맞았는지 표시합니다.</li>
       </ul>
-      <figure><img src="docs/guide/audio-predict.webp" alt="⑤ 추론: 들은 소리 두 개의 목록과 고른 소리의 추론 과정" width="800" height="562" loading="lazy"><figcaption>● 듣고 추론을 켜 두면 소리가 날 때마다 목록 맨 위에 쌓이고, 고른 소리가 모델을 지나는 과정이 오른쪽에 나옵니다</figcaption></figure>
+      <figure><img src="docs/guide/audio-predict.webp" alt="⑤ 추론: 예시 새 데이터 10개의 목록과 고른 소리의 추론 과정" width="800" height="562" loading="lazy"><figcaption>예시 새 데이터 10개로 추론한 목록. ● 듣고 추론으로 들은 소리와 소리 파일도 같은 목록에 쌓이고, 고른 소리가 모델을 지나는 과정이 오른쪽에 나옵니다</figcaption></figure>
 
       <h3>데이터 준비에서 소리 모으기</h3>
       <p>mp3·m4a로 된 소리, 몇 분씩 이어진 긴 녹음, 아직 없는 소리는 <a href="#label">데이터 준비</a>에서 바꾸고·자르고·녹음해 클래스 폴더로 만듭니다. 만든 작업은 <span class="ui">학습 데이터로 쓰기</span>나 ②의 <span class="ui">준비한 데이터</span>로 바로 학습에 씁니다.</p>
@@ -776,7 +776,7 @@ c101.csv,  이상</code></pre>
         <li>학습 기록의 줄을 누르면 그 학습의 모델로 바뀌고, 아래 곡선·결과·샘플도 함께 바뀝니다.</li>
         <li>학습하는 동안은 화면이 꺼지지 않습니다 (화면이 꺼지면 폰 브라우저가 학습을 멈추기 때문). 끝나거나 멈추면 원래대로 돌아갑니다. 다른 앱으로 가면 학습이 멈출 수 있으니 학습 중에는 브라우저를 앞에 두세요.</li>
         <li>폰은 PC보다 학습이 느립니다. 예시 데이터나 작은 데이터로 해 보고, 큰 데이터는 PC(또는 <a href="#install">설치형</a>)에서 하세요.</li>
-        <li>그림 과제의 ⑤에는 <span class="ui">그림 고르고 추론</span>(사진첩에서 여러 장, 또는 zip)과 <span class="ui">사진 찍고 추론</span>(카메라로 한 장)이 있습니다.</li>
+        <li>그림 과제의 ⑤에는 <span class="ui">그림 고르고 추론</span>(사진첩에서 여러 장, 또는 zip)과 <span class="ui">사진 찍고 추론</span>(카메라로 한 장)이 있습니다. 그림판이 있는 모델은 둘 다 <span class="ui">다른 방법으로 추론</span> 아래에 있습니다.</li>
         <li>그림 분류 모델의 ⑤ 그림판에는 손가락으로 그립니다. 그리는 동안 화면이 밀리지 않고, 1·2·3위가 그림판 바로 아래에 나와 손을 떼자마자 답을 봅니다 (<a href="#draw">그려서 추론</a>). 첫 화면의 <a href="#try">바로 써 보기</a> 줄은 옆으로 밀어 넘깁니다.</li>
       </ul>
 
@@ -820,7 +820,7 @@ c101.csv,  이상</code></pre>
       </table></div>
 
       <h3>사진으로 데이터 모으기</h3>
-      <figure class="wide"><img src="docs/guide/phone-photo.webp" alt="폰 카메라로 클래스마다 사진 찍기, 찍은 사진에 붙은 정답, ⑤ 사진 찍고 추론 결과" width="800" height="562" loading="lazy"><figcaption>왼쪽부터: 카메라 화면(아래 칩이 찍을 클래스) · 찍은 사진이 정답과 함께 들어간 작업 · ⑤에서 사진 찍고 추론한 결과</figcaption></figure>
+      <figure class="wide"><img src="docs/guide/phone-photo.webp" alt="폰 카메라로 클래스마다 사진 찍기, 사진에 붙은 정답, ⑤ 다른 방법으로 추론에서 사진 한 장을 추론한 결과" width="800" height="562" loading="lazy"><figcaption>왼쪽부터: 카메라 화면(아래 칩이 찍을 클래스) · 찍은 사진이 정답과 함께 들어간 작업 · ⑤의 <span class="ui">다른 방법으로 추론</span>에서 사진 한 장을 추론한 결과</figcaption></figure>
       <ol class="steps">
         <li><b>사진으로 시작</b>데이터 준비의 새 작업에서 <span class="ui">데이터</span>를 <span class="ui">이미지 폴더</span>로 두고 <span class="ui">● 사진으로 시작</span>. 클래스 이름을 쉼표로 적고 <span class="ui">새 작업 만들기</span>.</li>
         <li><b>찍기</b>작업 화면의 <span class="ui">● 찍기</span>로 카메라를 엽니다. 아래 칩에서 클래스를 고르고 주황 단추를 누를 때마다 한 장씩 그 클래스로 들어갑니다. 칩을 바꿔 가며 클래스마다 찍으세요 (칩 옆 숫자 = 지금까지 장수). <span class="ui">⟲</span>는 앞·뒤 카메라, <span class="ui">✕</span>는 닫기.</li>

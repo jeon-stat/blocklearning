@@ -1553,7 +1553,7 @@ $("lab-normal-cand").onclick = async () => {
 };
 $("lab-export-normal").onclick = async () => {
   const file = $("lab-export-file").value.trim().replace(/_정답\.csv$/, "") + "_정상목록.csv";
-  try { const r = await L("export_normals", { file, confirmed_only: $("lab-confirmed-only").checked }); showMessage(`정상 ${r.rows}개 목록을 내보냈음: ${file}`, "정상만으로 학습하는 이상 탐지(오토인코더) 과제에 씁니다 (studio 과제는 준비 중)", "", true); }
+  try { const r = await L("export_normals", { file, confirmed_only: $("lab-confirmed-only").checked }); showMessage(`정상 ${r.rows}개 목록을 내보냈음: ${file}`, "정상만으로 학습하는 이상 탐지(오토인코더) 과제에 씁니다", "", true); }
   catch (e) { showError(e); }
 };
 $("lab-cluster-go").onclick = async () => {

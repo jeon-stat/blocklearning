@@ -71,7 +71,7 @@ function paintSteps(p) {                                // 고른 (열지 않은
   set("train", p.train === true, p.train === "stale", !p.data);
   set("predict", false, false, !p.data || !p.train);
 }
-const day = (t) => { const d = new Date(t); return isNaN(d) ? "" : `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, "0")}`; };
+const day = (t) => { const d = new Date(t); return isNaN(d) ? "" : mmdd(d); };   // 이름 꼬리와 같은 꼴 "12-07"
 function metaParts(meta) {                              // 한 줄 요약 "과제 · 학습 n번 · 최고 …" → 첫 화면 칸의 과제와 성적 (76.0% · R² 0.804 · 0.123)
   const parts = String(meta || "").split(" · "), last = parts[parts.length - 1] || "";
   const task = parts.length > 1 && !/^학습 \d+번$|최고|최저|학습함|아직/.test(parts[0]) ? parts[0] : "";
@@ -84,7 +84,7 @@ const scoreHtml = (score, label) =>                     // 큰 숫자 위에 작
 function shortName(name, task) {                       // 칸 안에서는 자동 이름의 " · 과제 (11. 27.)" 꼬리를 뺌 (위 작은 줄에 이미 있음). 실제 이름은 그대로
   const s = String(name), key = ` · ${task} (`, i = task ? s.indexOf(key) : -1;
   if (i < 0) return s;
-  const m = s.slice(i + key.length).match(/^\d+\. \d+\.\)/);
+  const m = s.slice(i + key.length).match(/^(\d{2}-\d{2}|\d+\. \d+\.)\)/);   // 지금 꼴 (12-07), 예전 꼴 (11. 27.)
   return m ? (s.slice(0, i) + s.slice(i + key.length + m[0].length)).replace(/\s+/g, " ").trim() || s : s;
 }
 function metaText() {                                   // 첫 화면 카드의 한 줄 요약: 과제 · 학습 횟수 · 최고 시험 성적
