@@ -411,6 +411,8 @@ class Studio:
                 file = _path(file)
             t = tw.right_table(file, b.get("sheet") or None, s._base())
             return {"file": file, "names": list(t.names), "n_rows": t.n}
+        if op == "pandas":                                 # 레시피를 pandas 코드로 (내려받기: <원본 이름>_recipe.py)
+            return {"name": Path(s.name).stem + "_recipe.py", "code": s.pandas_code(full_paths=not self.web)}
         if op == "save":                                   # 결과 CSV + (설치형) 같은 이름 .dltable
             out = _path(b.get("out")) or self._table_out(s)
             recipe_file = None if self.web else (_path(b.get("recipe_file")) or str(Path(out).with_suffix(".dltable")))

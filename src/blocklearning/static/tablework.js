@@ -5,7 +5,8 @@
 
 // ------------------------------------------------------------ 순수 함수 (node 시험)
 const KINDS = [["drop_cols", "열 빼기"], ["rename", "이름 바꾸기"], ["fill", "빈 칸 처리"], ["replace", "값 바꾸기"], ["filter", "행 거르기"], ["sort", "정렬"],
-  ["formula", "식으로 새 열"], ["summarize", "샘플마다 한 행으로"], ["join", "다른 표와 잇기"], ["melt", "넓은 → 긴"], ["pivot", "긴 → 넓은"]];
+  ["formula", "식으로 새 열"], ["datetime", "날짜·시각"], ["summarize", "샘플마다 한 행으로"], ["join", "다른 표와 잇기"], ["stack", "다른 표 아래에 붙이기"],
+  ["melt", "넓은 → 긴"], ["pivot", "긴 → 넓은"]];
 const KIND_SEP = 6;                                      // ＋ 단계 격자: 칸·행을 고치는 것 | 표 모양을 바꾸는 것
 const KIND = Object.fromEntries(KINDS);
 const SUM_HOWS = [["mean", "평균"], ["std", "표준편차"], ["min", "최소"], ["max", "최대"], ["first", "처음"], ["last", "마지막"],
@@ -19,6 +20,9 @@ const SAMPLE_CHIPS = ["lag(x)", "lead(x)", "diff(x)", "cumsum(x)", "rolling_mean
 const chipName = (c) => c.slice(0, c.indexOf("("));
 const FUNC_NAMES = new Set(FN_CHIPS.concat(SAMPLE_CHIPS).map(chipName));   // tablexpr.FUNCS
 const KEYWORDS = new Set(["and", "or", "not"]);
+const DT_PARTS = [["year", "연"], ["month", "월"], ["day", "일"], ["hour", "시"], ["minute", "분"], ["second", "초"], ["weekday", "요일"],
+  ["yday", "연중 날짜"], ["elapsed", "지난 초"]];                 // tablework.DT_PARTS
+const DT_LABEL = Object.fromEntries(DT_PARTS);
 const HOW = { prev: "앞 값", next: "뒤 값", interp: "보간", value: "정한 값", drop_rows: "행 빼기" };
 const CMP = { "=": "=", "!=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥", empty: "빈 칸", not_empty: "빈 칸 아님" };
 const PAGE = 50;
@@ -50,9 +54,11 @@ function stepSummary(s) {                                // 단계 목록의 한
   }
   if (s.op === "melt") return `${(s.value_cols || []).length}열 → ${s.name_col || "열"}·${s.value_col || "값"}`;
   if (s.op === "pivot") return `열 이름: ${s.columns || ""} · 값: ${s.values || ""}`;
+  if (s.op === "stack") return s.file ? String(s.file).split(/[\\/]/).pop() + (s.source ? ` · ${s.source}` : "") : "";
+  if (s.op === "datetime") return [s.col || "", (s.parts || []).map((p) => DT_LABEL[p] || p).join("·"), s.minus ? `− ${s.minus}` : ""].filter(Boolean).join(" · ");
   return "";
 }
-const SHAPE = new Set(["formula", "summarize", "join", "melt", "pivot"]);
+const SHAPE = new Set(["formula", "datetime", "summarize", "join", "stack", "melt", "pivot"]);
 function stepDelta(rep, prev) {                          // 단계가 바꾼 양 (목록 오른쪽): −1열 · −1,200행 · 빈 −1,440 · 바뀜 6 · +1열 · +120행
   if (!rep || rep.error) return rep && rep.error ? "!" : "";
   const out = [];
@@ -222,7 +228,7 @@ function followRename(steps, from, to) {                 // 이름 바꾸기를 
 function renameInStep(s0, from, to, sw) {                // 단계 안의 열 from → to (tablework.rename_in_step과 같음: 식 안·요약·잇기·모양 바꾸기도)
   sw = sw || ((c) => (c === from ? to : c));
   const s = Object.assign({}, s0);
-  for (const k of ["col", "columns", "values"]) if (typeof s[k] === "string") s[k] = sw(s[k]);
+  for (const k of ["col", "columns", "values", "minus"]) if (typeof s[k] === "string") s[k] = sw(s[k]);
   for (const k of ["cols", "left_on", "id_cols", "value_cols", "index"]) if (Array.isArray(s[k])) s[k] = s[k].map(sw);
   if (typeof s.by === "string") s.by = sw(s.by);
   if (Array.isArray(s.by)) s.by = s.by.map((b) => Object.assign({}, b, { col: sw(b.col) }));
@@ -251,6 +257,11 @@ function defaultStep(op, col, cols, group, melted) {     // 새 단계의 처음
     return { op, by, aggs: cols.filter((c) => c.name !== by && c.kind !== "text").map((c) => ({ col: c.name, how: "mean" })), counts: [] };
   }
   if (op === "join") return { op, file: "", left_on: [], right_on: [], how: "left" };
+  if (op === "stack") return { op, file: "", source: "" };
+  if (op === "datetime") {
+    const text = cols.filter((c) => c.kind === "text" && c.name !== group);
+    return { op, col: pick || (text[0] || {}).name || first, format: "", parts: group ? ["elapsed"] : ["year", "month", "day", "hour"], minus: null, unit: "s" };
+  }
   if (op === "melt") {
     const ids = cols.filter((c) => c.kind === "text" || c.name === group || c.ident).map((c) => c.name);   // 글 열·샘플 번호 열·번호 열(정수, 행마다 다름)
     return { op, id_cols: ids, value_cols: names.filter((n) => !ids.includes(n)), name_col: "열", value_col: "값" };
@@ -289,7 +300,7 @@ function stateOrder(values) {                            // 상태 값 → 색 �
 }
 function sizeText(r0, c0, r, c) { return `${num(r0)}×${num(c0)} → ${num(r)}×${num(c)}`; }
 
-const API = { KINDS, KIND, uniqueName, stepSummary, stepDelta, stepWarn, followName, originName, followRename, renameInStep, defaultStep, moveStep, stateOrder,
+const API = { KINDS, KIND, DT_PARTS, uniqueName, stepSummary, stepDelta, stepWarn, followName, originName, followRename, renameInStep, defaultStep, moveStep, stateOrder,
   sizeText, pairsOf, exprTokens, exprRename, colText, cpToUnit, exprContext, popItems, popInsert, chipInsert, roleGroups, meltRoles,
   FUNC_NAMES: [...FUNC_NAMES], SUM_HOWS };
 if (typeof module !== "undefined") module.exports = API;
@@ -656,10 +667,7 @@ function renderEditor(live) {
       (cc ? `<div class="tw-checks" id="tw-counts">` + (cvals || []).map((x) => `<label class="tw-check"><input type="checkbox" data-cv="${esc(x)}"${picked.has(x) ? " checked" : ""}> <code>${esc(blank(x))}</code></label>`).join("") + `</div>` : "") + `</div>`;
   } else if (s.op === "join") {
     const r = joinInfo(i, s);
-    const file = s.file ? `<span class="fn">${esc(String(s.file).split(/[\\/]/).pop())}${r ? ` <i>· ${num(r.n_rows)}행 × ${num(r.names.length)}열</i>` : ""}</span>` : "";
-    const pick = WEB ? `<button type="button" id="tw-join-pick">표 고르기</button>`
-      : `<input id="tw-join-path" class="path" value="${esc(s.file && !r ? s.file : "")}" placeholder="C:\\data\\표.csv" spellcheck="false"><button type="button" id="tw-join-open">열기</button>`;
-    body = `<div class="tw-fld">표<div class="tw-file">${file}${pick}</div></div>`;
+    body = `<div class="tw-fld">표<div class="tw-file">${fileName(s, r)}${filePick(s, r)}</div></div>`;
     if (s.file && r) {
       const L = s.left_on || [], R = s.right_on || [], keys = new Set(R), names = cols.map((c) => c.name);
       const taken = new Set(names), getCols = (s.cols && s.cols.length ? s.cols : r.names.filter((n) => !keys.has(n)));
@@ -675,6 +683,19 @@ function renderEditor(live) {
           return `<label class="tw-check"><input type="checkbox" data-jc="${esc(n)}"${getCols.includes(n) ? " checked" : ""}> <code>${esc(n)}</code>${to !== n && getCols.includes(n) ? `<span class="tw-new">→ ${esc(to)}</span>` : ""}</label>`;
         }).join("") + `</div></div>`;
     }
+  } else if (s.op === "stack") {
+    const r = joinInfo(i, s), on = !!s.source;
+    body = `<div class="tw-fld">표<div class="tw-file">${fileName(s, r)}${filePick(s, r)}</div></div>` +
+      `<div class="tw-fld"><label class="tw-check"><input type="checkbox" data-f="src_on"${on ? " checked" : ""}> 파일 이름 열</label>` +
+      (on ? `<input data-f="source" value="${esc(s.source)}"${String(s.source).trim() ? "" : ' class="bad"'}>` : "") + `</div>`;
+  } else if (s.op === "datetime") {
+    const parts = new Set(s.parts || []), others = cols.filter((c) => c.name !== s.col);
+    body = `<label class="tw-fld">열${colSelect(cols, s.col, 'data-f="col"', false)}</label>` +
+      `<label class="tw-fld">형식<input data-f="format" value="${esc(s.format ?? "")}" placeholder="자동" spellcheck="false" autocomplete="off"></label>` +
+      `<div class="tw-fld">새 열<div class="tw-checks">` + DT_PARTS.map(([p, l]) =>
+        `<label class="tw-check"><input type="checkbox" data-dp="${p}"${parts.has(p) ? " checked" : ""}> ${l}</label>`).join("") + `</div></div>` +
+      `<div class="tw-fld">빼기<div class="tw-cond"><select data-f="minus">${opt("", "(없음)", !s.minus)}${others.map((c) => opt(c.name, c.name, c.name === s.minus)).join("")}</select>` +
+      (s.minus ? seg('data-f="unit"', [["s", "초"], ["d", "일"]], s.unit || "s") : "") + `</div></div>`;
   } else if (s.op === "melt") {
     const names = cols.map((c) => c.name), roles = meltRoles(names, s), left = names.filter((n, j) => roles[j] === "keep");
     const RN = { keep: "그대로", melt: "늘어놓기", skip: "뺌" };
@@ -695,6 +716,13 @@ function renderEditor(live) {
     `<button type="button" data-mv="1" aria-label="아래로"${i >= T.recipe.steps.length ? " disabled" : ""}>↓</button><span class="grow"></span>` +
     `<button type="button" class="ghost danger" data-del="1">단계 지우기</button></div></div>`;
   updateEff(slot.querySelector(".tw-edit"));
+}
+function fileName(s, r) {                                // 잇기·아래에 붙이기: 고른 표 이름 · 크기
+  return s.file ? `<span class="fn">${esc(String(s.file).split(/[\\/]/).pop())}${r ? ` <i>· ${num(r.n_rows)}행 × ${num(r.names.length)}열</i>` : ""}</span>` : "";
+}
+function filePick(s, r) {
+  return WEB ? `<button type="button" id="tw-join-pick">표 고르기</button>`
+    : `<input id="tw-join-path" class="path" value="${esc(s.file && !r ? s.file : "")}" placeholder="C:\\data\\표.csv" spellcheck="false"><button type="button" id="tw-join-open">열기</button>`;
 }
 function updateEff(box) {                                // 고치기 칸의 오류 줄·효과 줄
   const v = T.v, i = T.k, s = T.recipe.steps[i - 1], rep = v.steps[i - 1], e = box.querySelector(".tw-err"), f = box.querySelector(".tw-eff");
@@ -729,7 +757,7 @@ function updateEff(box) {                                // 고치기 칸의 오
       const c = (v.cols || []).find((q) => q.name === s.to);
       t = rep.added && rep.added.length ? `새 열 <b>${esc(s.to)}</b>` : `${esc(s.to)} 바꿈 · 바뀐 칸 <b>${num(rep.changed)}</b>`;
       if (c) t += ` · ${c.kind === "number" ? "수" : "글"} · 빈 <b>${num(c.empty)}</b>`;
-    } else if (s.op === "join" && !s.file) t = "";
+    } else if ((s.op === "join" || s.op === "stack") && !s.file) t = "";
     else if (s.op === "summarize") t = `샘플 ${num(rep.n_rows)} → <b>${num(rep.n_rows)}</b>행 · ${num(prev.n_cols)}열 → <b>${num(rep.n_cols)}</b>열`;
     else if (SHAPE.has(s.op)) {
       t = `${num(prev.n_rows)}행 → <b>${num(rep.n_rows)}</b>행 · ${num(prev.n_cols)}열 → <b>${num(rep.n_cols)}</b>열`;
@@ -1008,6 +1036,7 @@ function onEditor(e) {
       if (f === "keep") return edit((x) => { x.keep = val === "1"; }, "", true);
       if (sg.dataset.sd !== undefined) return edit((x) => { x.by[Number(sg.dataset.sd)].desc = val === "1"; }, "", true);
       if (f === "agg") return edit((x) => { x.agg = val; }, "", true);
+      if (f === "unit") return edit((x) => { x.unit = val; }, "", true);
     }
     if (b.dataset.ic !== undefined || b.dataset.if !== undefined) return insertChip(b);
     if (b.id === "tw-join-pick") return pickJoin();
@@ -1035,7 +1064,13 @@ function onEditor(e) {
   if (t.dataset.drop !== undefined) return edit((x) => { const c = new Set(colsOf(x)); if (t.checked) c.add(t.dataset.drop); else c.delete(t.dataset.drop);
     x.cols = inCols(T.k).map((q) => q.name).filter((n) => c.has(n)); }, "", true);
   if (t.dataset.rn !== undefined) return editRename(t);
-  if (f === "col") return edit((x) => { if (x.op === "filter") x.col = t.value; else x.cols = [t.value]; }, "", true);
+  if (f === "col") return edit((x) => { if (x.op === "filter" || x.op === "datetime") x.col = t.value; else x.cols = [t.value]; }, "", true);
+  if (f === "format") return edit((x) => { x.format = t.value; }, "fmt" + T.k, false);
+  if (t.dataset.dp !== undefined) return edit((x) => { const on = new Set(x.parts || []); if (t.checked) on.add(t.dataset.dp); else on.delete(t.dataset.dp);
+    x.parts = DT_PARTS.map(([p]) => p).filter((p) => on.has(p)); }, "", true);
+  if (f === "minus") return edit((x) => { x.minus = t.value || null; x.unit = x.unit || "s"; }, "", true);
+  if (f === "src_on") return edit((x) => { x.source = t.checked ? x.source || "파일" : ""; }, "", true);
+  if (f === "source") return edit((x) => { x.source = t.value; }, "src" + T.k, false);
   if (f === "value") return edit((x) => { x.value = t.value; }, "v" + T.k, false);
   if (f === "per_sample") return edit((x) => { x.per_sample = t.checked; }, "", true);
   if (f === "cmp") return edit((x) => { x.cmp = t.value; if (x.cmp !== "empty" && x.cmp !== "not_empty" && x.value === undefined) x.value = ""; }, "", true);
@@ -1199,6 +1234,7 @@ async function setJoinFile(file) {                       // 고른 표의 열을
   try { r = await TA("right", { file }); } catch (e) { return err(e); }
   T.rights[JSON.stringify([r.file, null])] = r;
   if (T.k !== i) return;
+  if (T.recipe.steps[i - 1].op === "stack") return edit((x) => { x.file = r.file; delete x.sheet; delete x.file_rel; }, "", true);
   const names = inCols(i).map((c) => c.name);
   const left = stepGroup(i) || names[0];
   const same = names.filter((n) => r.names.includes(n));
@@ -1291,6 +1327,18 @@ async function saveWeb() {
   T.dirty = false; T.savedAt = "저장됨 " + hhmm(); T.savedKey = recipeKey(T.recipe);
   if (window.DLLabels && window.DLLabels.render) window.DLLabels.render();
 }
+async function pandasCode() {                            // 레시피 → pandas 코드 (<원본 이름>_recipe.py)
+  await flush();
+  try {
+    const r = await TA("pandas");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([r.code], { type: "text/x-python" }));
+    a.download = r.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  } catch (e) { err(e); }
+}
 async function download() {                              // 웹: 결과 CSV 내려받기 (저장과 따로)
   await flush();
   try {
@@ -1327,6 +1375,7 @@ function setup() {
   }
   $("tw-save").onclick = save;
   $("tw-download").onclick = download;
+  $("tw-pandas").onclick = pandasCode;
   $("tw-group").onchange = () => { remember(); T.recipe.group = $("tw-group").value || null; T.key = null; compute(true); };
   $("tw-sheet").onchange = async () => {
     try { T.v = await TA("sheet", { sheet: $("tw-sheet").value, k: T.k, n: PAGE }); T.recipe = clone(T.v.recipe); T.dirty = true; T.profiles = {}; afterView(); }

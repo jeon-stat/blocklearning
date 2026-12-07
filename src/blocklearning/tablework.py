@@ -31,16 +31,25 @@
   melt      {id_cols, value_cols?, name_col='열', value_col='값'}   넓은 표 → 긴 표 (행마다 값 열 수만큼)
   pivot     {index, columns, values, agg: first|last|mean|sum|count}     긴 표 → 넓은 표 (새 열은 값이 처음 나온 순)
                                           새 열 이름은 값에 따라 정해지므로 뒤 단계는 계산할 때 검사.
+  stack     {file, sheet?, source?}       다른 표를 아래에 붙이기 (열은 이름으로 맞춤, 한쪽에 없는 열은 빈 칸).
+                                          source = 파일 이름을 넣을 열 이름 (이쪽 행은 원본 파일 이름). file은 join과 같은 규칙.
+                                          ⑤ 추론에서는 늘 건너뜀 (다른 파일의 행을 추론할 표에 섞지 않음).
+  datetime  {col, format?, parts: [...], minus?, unit: s|d}
+                                          날짜·시각 열 → 부분 열 '열_part' (DT_PARTS), minus = 다른 날짜 열과의 차 '열-minus_unit'.
+                                          format이 없으면 2026-12-07 · 2026/12/07 · 2026.12.07 · 20261207 (+ HH:MM[:SS[.f]]).
+                                          elapsed = 샘플 안 첫 날짜부터 지난 초. 읽을 수 없는 칸은 빈 칸. 같은 이름 열은 덮어씀.
 빈 칸 = 아무것도 없거나 공백뿐인 칸. "NA" 같은 글자는 빈 칸이 아님 (replace로 ""로 바꾼 뒤 채움).
 """
 from __future__ import annotations
 
 import bisect
 import csv
+import datetime as _dt
 import json
 import math
 import operator
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Optional
@@ -51,7 +60,12 @@ from blocklearning.data import DataError, Issue, _num, _read_table
 VERSION = 1
 OPS = {"drop_cols": "열 빼기", "rename": "이름 바꾸기", "fill": "빈 칸 채우기", "replace": "값 바꾸기",
        "filter": "행 고르기", "sort": "정렬", "formula": "식으로 열 만들기", "summarize": "샘플마다 요약",
-       "join": "다른 표 붙이기", "melt": "넓은 표 → 긴 표", "pivot": "긴 표 → 넓은 표"}
+       "join": "다른 표 붙이기", "melt": "넓은 표 → 긴 표", "pivot": "긴 표 → 넓은 표", "stack": "다른 표 아래에 붙이기",
+       "datetime": "날짜·시각"}
+FILE_OPS = ("join", "stack")                               # 다른 파일을 읽는 단계 (붙일 파일 경로·사본·상대 경로)
+DT_PARTS = {"year": "연", "month": "월", "day": "일", "hour": "시", "minute": "분", "second": "초", "weekday": "요일(월=0)",
+            "yday": "연중 날짜", "elapsed": "지난 초"}
+DT_UNITS = {"s": 1.0, "d": 86400.0}
 FILL_HOWS = ("prev", "next", "interp", "value", "drop_rows")
 SUMMARY_HOWS = {"mean": "평균", "std": "표준편차", "min": "최소", "max": "최대", "first": "처음 값", "last": "마지막 값",
                 "count": "값 개수", "blank": "빈 칸 수", "median": "중앙값", "mode": "가장 많은 값", "nunique": "값 종류 수"}
@@ -408,7 +422,50 @@ def _check_step(k: int, s, names: list, group: Optional[str], base) -> tuple:
         if s.get("agg", "first") not in PIVOT_AGGS:
             raise _err(k, s, f"모으는 방법 '{s.get('agg')}'을(를) 모름", "first·last·mean·sum·count 중에서 고르세요")
         names, group = None, (group if group in index else None)
+    elif op == "stack":
+        file = s.get("file")
+        if not isinstance(file, str) or not file.strip():      # 아직 파일을 고르지 않은 단계: 아무것도 하지 않음
+            return names, group
+        try:
+            right = right_table(file, s.get("sheet"), base)
+        except DataError as e:
+            raise _err(k, s, e.issues[0].message, e.issues[0].hint) from None
+        names = _stack_names(names, right.names, _text(s.get("source")) or None)
+    elif op == "datetime":
+        col, minus = s.get("col"), s.get("minus")
+        need([col] if isinstance(col, str) else [])
+        parts = s.get("parts") or []
+        if not isinstance(parts, list) or any(p not in DT_PARTS for p in parts):
+            raise _err(k, s, "모르는 날짜 부분", "·".join(DT_PARTS) + " 중에서 고르세요")
+        if minus is not None and minus != "":
+            need([minus] if isinstance(minus, str) else [])
+            if s.get("unit", "s") not in DT_UNITS:
+                raise _err(k, s, f"단위 '{s.get('unit')}'을(를) 모름", "s(초)·d(일) 중에서 고르세요")
+        fmt = s.get("format")
+        if fmt not in (None, "") and (not isinstance(fmt, str) or "%" not in fmt):
+            raise _err(k, s, "날짜 형식에 %Y 같은 자리가 없음", "예: %Y-%m-%d %H:%M (비우면 저절로 읽음)")
+        outs = _dt_names(s)
+        if not outs:
+            raise _err(k, s, "만들 열을 고르지 않음", "연·월·일 같은 부분이나 다른 날짜 열과의 차를 고르세요")
+        unique(outs)
+        names = names + [c for c in outs if c not in names]
     return names, group
+
+
+def _stack_names(names: list, right_names: list, source: Optional[str]) -> list:
+    """아래에 붙인 뒤의 열 이름: 이쪽 열 + (파일 이름 열) + 저쪽에만 있는 열 (pandas.concat과 같은 순서)."""
+    out = list(names) + ([source] if source and source not in names else [])
+    have = set(out)
+    return out + [c for c in right_names if c not in have]
+
+
+def _dt_names(s: dict) -> list:
+    """날짜·시각 단계가 만드는 열 이름들."""
+    col = s.get("col")
+    out = [f"{col}_{p}" for p in s.get("parts") or [] if p in DT_PARTS]
+    if isinstance(s.get("minus"), str) and s["minus"]:
+        out.append(f"{col}-{s['minus']}_{s.get('unit', 's')}")
+    return out
 
 
 def _summary_name(a: dict) -> str:
@@ -461,6 +518,8 @@ def step_refs(s: dict, group: Optional[str] = None) -> list:
         return (_str_list(s.get("id_cols") or []) or []) + (_str_list(s.get("value_cols") or []) or [])
     if op == "pivot":
         return (_str_list(s.get("index") or []) or []) + [c for c in (s.get("columns"), s.get("values")) if isinstance(c, str)]
+    if op == "datetime":
+        return [c for c in (s.get("col"), s.get("minus")) if isinstance(c, str) and c]
     return []
 
 
@@ -468,7 +527,7 @@ def rename_in_step(s: dict, old: str, new: str) -> dict:
     """단계 안의 열 old를 new로 (앞 단계의 이름 바꾸기를 고쳤을 때 뒤 단계를 따라가게; 식 안의 열 이름도)."""
     s = dict(s)
     sub = lambda v: new if v == old else v
-    for key in ("col", "columns", "values", "by"):
+    for key in ("col", "columns", "values", "by", "minus"):
         if isinstance(s.get(key), str):
             s[key] = sub(s[key])
     for key in ("cols", "left_on", "id_cols", "value_cols", "index"):
@@ -488,6 +547,12 @@ def rename_in_step(s: dict, old: str, new: str) -> dict:
 # ------------------------------------------------------------ 붙일 표 (join)
 
 _RIGHT: dict = {}           # (경로, 시트, 고친 시각, 크기) → 표 (같은 파일을 단계마다 다시 읽지 않음)
+
+
+def _src_name(recipe: dict) -> str:
+    """원본 파일 이름 (아래에 붙이기의 파일 이름 열: 이쪽 행)."""
+    src = recipe.get("source") if isinstance(recipe, dict) else None
+    return Path(src).name if src else ""
 
 
 def _base_of(recipe: dict) -> Optional[str]:
@@ -534,7 +599,7 @@ def attached(recipe: dict, base=None) -> list:
     base = base if base is not None else _base_of(recipe)
     out = []
     for k, s in enumerate(recipe.get("steps") or []):
-        if isinstance(s, dict) and s.get("op") == "join" and isinstance(s.get("file"), str) and s["file"].strip():
+        if isinstance(s, dict) and s.get("op") in FILE_OPS and isinstance(s.get("file"), str) and s["file"].strip():
             p = join_path(s["file"], base)
             out.append({"step": k, "file": s["file"], "sheet": s.get("sheet"), "path": str(p), "exists": p.is_file()})
     return out
@@ -542,7 +607,7 @@ def attached(recipe: dict, base=None) -> list:
 
 def relink(recipe: dict, files: dict) -> dict:
     """join 파일 경로를 바꾼 레시피 {옛 경로: 새 경로} (웹: 보관함의 사본을 새 자리에 풀었을 때)."""
-    steps = [dict(s, file=files[s["file"]]) if isinstance(s, dict) and s.get("op") == "join" and s.get("file") in files else s
+    steps = [dict(s, file=files[s["file"]]) if isinstance(s, dict) and s.get("op") in FILE_OPS and s.get("file") in files else s
              for s in recipe.get("steps") or []]
     return dict(recipe, steps=steps)
 
@@ -1058,7 +1123,121 @@ def _step_pivot(t: Table, s: dict) -> tuple:
     return out, info
 
 
-def _step(t: Table, s: dict, k: int, names: dict, base=None) -> tuple:
+def _step_stack(t: Table, s: dict, base, group: Optional[str], src: str) -> tuple:
+    """다른 표를 아래에 (열은 이름으로 맞춤). src = 이쪽 행의 파일 이름 (파일 이름 열을 새로 만들 때)."""
+    if not isinstance(s.get("file"), str) or not s["file"].strip():
+        return t, _info()
+    right = right_table(s["file"], s.get("sheet"), base)
+    source = _text(s.get("source")) or None
+    names = _stack_names(t.names, right.names, source)
+    here = dict(zip(t.names, t.cols))
+    if source and source not in here:
+        here[source] = [src] * t.n
+    there = dict(zip(right.names, right.cols))
+    if source:
+        there[source] = [Path(s["file"]).name] * right.n
+    blank_l, blank_r = [""] * t.n, [""] * right.n
+    cols = [here.get(c, blank_l) + there.get(c, blank_r) for c in names]
+    out = Table(names, cols, t.n + right.n, t.rn + right.rn)
+    info = _info(grown=right.n, added=[c for c in names if c not in t.names])
+    if group and group in t.names and group in right.names:
+        same = (set(t.col(group)) & set(right.col(group))) - {""}
+        if same:
+            info["warnings"].append(f"이쪽과 같은 샘플 번호 {len(same)}개 — 같은 샘플로 합쳐짐")
+    return out, info
+
+
+_DT_SEP = re.compile(r"(?P<y>\d{4})(?P<s>[-/.])(?P<m>\d{1,2})(?P=s)(?P<d>\d{1,2})"
+                     r"(?:[ T](?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:\.(?P<f>\d{1,6}))?)?)?")
+_DT_COMPACT = re.compile(r"(?P<y>\d{4})(?P<m>\d{2})(?P<d>\d{2})"
+                         r"(?:[ T](?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:\.(?P<f>\d{1,6}))?)?)?")
+
+
+def parse_dt(v: str, fmt: Optional[str] = None):
+    """칸 글자 → datetime (읽을 수 없으면 None). fmt가 있으면 strptime, 없으면 2026-12-07 · 2026/12/07 · 2026.12.07 · 20261207
+    (뒤에 ' HH:MM', ' HH:MM:SS', 'THH:MM:SS.ffffff')."""
+    if not v:
+        return None
+    if fmt:
+        try:
+            return _dt.datetime.strptime(v, fmt)
+        except ValueError:
+            return None
+    m = _DT_SEP.fullmatch(v) or _DT_COMPACT.fullmatch(v)
+    if not m:
+        return None
+    g = m.groupdict()
+    try:
+        return _dt.datetime(int(g["y"]), int(g["m"]), int(g["d"]), int(g["H"] or 0), int(g["M"] or 0), int(g["S"] or 0),
+                            int((g["f"] or "0").ljust(6, "0")))
+    except ValueError:
+        return None
+
+
+def _dates(c: list, fmt: Optional[str]) -> tuple:
+    """칸마다 datetime|None, 읽을 수 없는 칸 수 (빈 칸 빼고). 같은 글자는 한 번만 읽음."""
+    memo: dict = {}
+    out, bad = [], 0
+    for v in c:
+        d = memo.get(v, memo)
+        if d is memo:
+            d = memo[v] = parse_dt(v, fmt)
+        if d is None and v:
+            bad += 1
+        out.append(d)
+    return out, bad
+
+
+def _seconds(td) -> float:
+    return td.total_seconds()
+
+
+def _step_datetime(t: Table, s: dict, group: Optional[str]) -> tuple:
+    fmt = s.get("format") or None
+    col = s["col"]
+    ds, bad = _dates(t.col(col), fmt)
+    outs: list = []
+    for p in s.get("parts") or []:
+        if p == "elapsed":
+            out = [""] * t.n
+            for m in _members(t, group if group != col else None):
+                t0 = next((ds[i] for i in m if ds[i] is not None), None)
+                if t0 is not None:
+                    for i in m:
+                        if ds[i] is not None:
+                            out[i] = _fmt(_seconds(ds[i] - t0))
+        elif p == "weekday":
+            out = ["" if d is None else str(d.weekday()) for d in ds]
+        elif p == "yday":
+            out = ["" if d is None else str(d.timetuple().tm_yday) for d in ds]
+        else:
+            out = ["" if d is None else str(getattr(d, p)) for d in ds]
+        outs.append(out)
+    if isinstance(s.get("minus"), str) and s["minus"]:
+        d2, bad2 = _dates(t.col(s["minus"]), fmt)
+        bad += bad2 if s["minus"] != col else 0
+        unit = DT_UNITS[s.get("unit", "s")]
+        outs.append(["" if a is None or b is None else _fmt(_seconds(a - b) / unit) for a, b in zip(ds, d2)])
+    names, cols = list(t.names), list(t.cols)
+    info = _info(added=[])
+    for name, out in zip(_dt_names(s), outs):
+        if name in names:
+            j = names.index(name)
+            done = [i for i, (a, b) in enumerate(zip(cols[j], out)) if a != b]
+            cols[j] = out
+            if done:
+                info["cells"][name] = done
+                info["changed"] += len(done)
+        else:
+            names.append(name)
+            cols.append(out)
+            info["added"].append(name)
+    if bad:
+        info["warnings"].append(f"날짜로 읽을 수 없는 칸 {bad}개는 빈 칸")
+    return t.with_cols(names, cols), info
+
+
+def _step(t: Table, s: dict, k: int, names: dict, base=None, src: str = "") -> tuple:
     """단계 하나 → (새 표, 정보(cells 포함)). names = {"group", "state"} 이름을 이름 바꾸기·열 빼기·모양 바꾸기에 따라 고침.
     계산 전에 지금 표의 열로 단계를 검사 (긴 표 → 넓은 표 뒤의 단계는 여기서 처음 검사됨)."""
     _check_step(k, s, t.names, names.get("group"), base)
@@ -1097,6 +1276,10 @@ def _step(t: Table, s: dict, k: int, names: dict, base=None) -> tuple:
         t, info = _step_join(t, s, base)
     elif op == "melt":
         t, info = _step_melt(t, s)
+    elif op == "stack":
+        t, info = _step_stack(t, s, base, group, src)
+    elif op == "datetime":
+        t, info = _step_datetime(t, s, group)
     else:
         t, info = _step_pivot(t, s)
         g = names["group"]
@@ -1140,7 +1323,7 @@ def _run(t: Table, recipe: dict, until: Optional[int], stop: bool = False) -> tu
     report, last = [], {}
     for k, s in enumerate(steps):
         try:
-            t, info = _step(t, s, k, names, base)
+            t, info = _step(t, s, k, names, base, _src_name(recipe))
         except DataError as e:
             e.step = k
             if not stop:
@@ -1337,7 +1520,7 @@ def save_recipe(path, recipe: dict) -> None:
     base = _base_of(r)
     steps = []
     for st in r.get("steps") or []:                           # 붙일 파일도 레시피 파일 기준 상대 경로를 함께
-        if isinstance(st, dict) and st.get("op") == "join" and isinstance(st.get("file"), str):
+        if isinstance(st, dict) and st.get("op") in FILE_OPS and isinstance(st.get("file"), str):
             st = {k: v for k, v in st.items() if k != "file_rel"}
             fr = rel(join_path(st["file"], base))
             if fr:
@@ -1358,7 +1541,7 @@ def load_recipe(path) -> dict:
             r["source"] = str(cand)
     base = _base_of(r)
     for st in r["steps"]:                                     # 붙일 파일: 그 자리에 없으면 레시피 파일 기준 상대 경로
-        if st.get("op") == "join" and isinstance(st.get("file"), str) and isinstance(st.get("file_rel"), str):
+        if st.get("op") in FILE_OPS and isinstance(st.get("file"), str) and isinstance(st.get("file_rel"), str):
             if not join_path(st["file"], base).is_file() and (here / st["file_rel"]).is_file():
                 st["file"] = str(here / st["file_rel"])
     return r
@@ -1411,6 +1594,8 @@ def _adapt(s: dict, cols: list, group: Optional[str]) -> tuple:
                 return dict(s, value_cols=vals), miss
     elif op in ("join", "pivot"):
         fatal = miss[0]
+    elif op == "datetime" and s.get("col") in have and s.get("parts"):     # 다른 날짜 열만 없음: 차는 빼고 부분 열만
+        return dict(s, minus=None), miss
     if fatal is not None:
         raise _err(None, s, f"열 '{fatal}'이(가) 없음 — 이 단계({OPS[op]})는 건너뛸 수 없음",
                    "새 파일에 그 열이 있는지 확인하세요")
@@ -1435,6 +1620,10 @@ def run_recipe_on(recipe: dict, path, *, sheet: Optional[str] = None, skip_missi
     report, skipped = [], []
     for k, s in enumerate(recipe.get("steps") or []):
         _check_op(k, s)
+        if s["op"] == "stack":                              # 다른 파일의 행은 추론할 표에 섞지 않음
+            if isinstance(s.get("file"), str) and s["file"].strip():
+                skipped.append({"step": k, "op": "stack", "missing": [s["file"]], "partial": False})
+            continue
         if skip_missing:
             try:
                 s2, miss = _adapt(s, t.names, names["group"])
@@ -1522,6 +1711,10 @@ def _origin(name: str, steps: list) -> tuple:
             name = s.get("col")
         elif op == "formula" and _text(s.get("to")) == name:
             return name, k
+        elif op == "datetime" and name in _dt_names(s):
+            return name, k
+        elif op == "stack" and name == (_text(s.get("source")) or None):
+            return name, k
         elif op in ("summarize", "melt", "pivot", "join"):
             return name, k
     return name, None
@@ -1541,6 +1734,8 @@ def _sources(name: str, steps: list, depth: int = 0) -> Optional[set]:
             used = tablexpr.refs(s.get("expr"))
         except tablexpr.FormulaError:
             return None
+    elif s.get("op") == "datetime":
+        used = [c for c in (s.get("col"), s.get("minus")) if isinstance(c, str) and c]
     elif s.get("op") == "summarize":
         hit = [a for a in s.get("aggs") or [] if isinstance(a, dict) and _summary_name(a) == o] +               [c for c in s.get("counts") or [] if isinstance(c, dict) and _count_name(c) == o]
         if o == s.get("by"):
@@ -1663,7 +1858,7 @@ class Session:
         return str(Path(self.path).parent)
 
     def _key(self, steps: list) -> str:
-        stamps = [_file_stamp(s.get("file"), self._base()) for s in steps if isinstance(s, dict) and s.get("op") == "join"]
+        stamps = [_file_stamp(s.get("file"), self._base()) for s in steps if isinstance(s, dict) and s.get("op") in FILE_OPS]
         return json.dumps([self.recipe["group"], steps, stamps], ensure_ascii=False, sort_keys=True)
 
     def _origin(self) -> tuple:
@@ -1699,7 +1894,7 @@ class Session:
             _, t, _, _, names = self._cache[i - 1]
             names = dict(names)
             try:
-                t2, info = _step(t, steps[i - 1], i - 1, names, self._base())
+                t2, info = _step(t, steps[i - 1], i - 1, names, self._base(), Path(self.path).name)
             except DataError as e:
                 e.step = i - 1
                 self.error = _error(e)
@@ -1827,6 +2022,18 @@ class Session:
                 "samples": len(sample_keys(t, nm["group"])) if nm["group"] else None, "group": nm["group"], "state": nm["state"],
                 "task": guess_task(t, nm["group"], nm["state"]), "target": nm["state"] or guess_target(t, nm["group"]),
                 "names": list(t.names), "source_names": list(self.t0.names)}
+
+    def pandas_code(self, full_paths: bool = False) -> str:
+        """레시피를 pandas 코드로 (tablepandas.to_pandas). 틀린 단계가 있으면 DataError (저장과 같음)."""
+        if self.error:
+            e = self.error
+            raise _err(e["step"], self.recipe["steps"][e["step"]], e["message"], e["hint"])
+        from blocklearning.tablepandas import to_pandas
+        steps = self.recipe["steps"]
+        groups = [self._cache[i][4]["group"] for i in range(len(steps))]
+        headers = {self.path: self.t0.names != [f"열 {j + 1}" for j in range(len(self.t0.names))]}
+        return to_pandas(dict(self.recipe, source=self.path), None if full_paths else self.name,
+                         full_paths=full_paths, groups=groups, headers=headers)
 
     def attached(self) -> list:
         """붙이는 파일들 (웹: 보관함에 사본을 같이 넣을 때) — tablework.attached."""
