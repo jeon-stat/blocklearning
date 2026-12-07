@@ -1262,7 +1262,7 @@ async function save() {
 }
 function studioLink(href) {
   const a = document.createElement("a");
-  a.className = "btn-link"; a.href = href; a.target = "_blank"; a.textContent = "studio에서 쓰기 ↗";
+  a.className = "btn-link"; a.href = href; a.target = "_blank"; a.textContent = "② 데이터에서 쓰기 ↗";
   return a;
 }
 function uniqueName(name, taken) {                     // 겹치면 'name (2)', 'name (3)'…

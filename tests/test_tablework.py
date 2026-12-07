@@ -35,7 +35,7 @@ def _steps(*steps, group=None):
 def test_read_and_table_shape(tmp_path):
     t = tw.read(_long(tmp_path))
     assert t.names == ["run_id", "step", "sensor", "Stage", "Tool"]
-    assert t.n == 120 and t.rows(0, 2)[0] == ["1", "0", "0.100", "", "A"] and t.rn[:2] == [2, 3]   # 파일 줄 번호 (머리글 = 1)
+    assert t.n == 120 and t.rows(0, 2)[0] == ["1", "0", "0.100", "", "A"] and t.rn[:2] == [1, 2]   # 데이터 행 번호 (머리글 다음 행 = 1)
 
 
 def test_from_rows_pads_dedupes_and_strips():
@@ -293,7 +293,7 @@ def test_session_caches_steps_before_the_edited_one(tmp_path):
     assert s._cache[1][1] is first                                               # 앞 단계는 다시 계산하지 않음
     assert s.view(1)["n_cols"] == 4 and s.view(0)["n_cols"] == 5
     p = s.page(2, 0, 3, key="2")
-    assert p["total"] == 20 and p["rows"][0][0] == "2" and p["rn"][0] == 22
+    assert p["total"] == 20 and p["rows"][0][0] == "2" and p["rn"][0] == 21
     sr = s.series(2, "3")
     assert sr["key"] == "3" and len(sr["rows"]) == 20 and len(sr["state"]) == 20
     assert s.profile(2, ["Stage"])["columns"][0]["name"] == "Stage"

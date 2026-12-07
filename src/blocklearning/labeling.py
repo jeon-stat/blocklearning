@@ -48,6 +48,15 @@ def _err(message: str, hint: str = "") -> DataError:
     return DataError([Issue(None, None, message, hint)])
 
 
+_DIGITS = re.compile(r"([0-9]+)")
+
+
+def natural_key(name: str) -> tuple:
+    """이름 정렬: 숫자 부분은 숫자로 ('행 2' < '행 10', 'c9.csv' < 'c10.csv'). 같으면 원래 글자 순."""
+    parts = _DIGITS.split(str(name))
+    return tuple(int(p) if i % 2 else p for i, p in enumerate(parts)), str(name)
+
+
 ORIG_DIR = ".원본"              # 소리 작업: 자르기 전 원본 (점으로 시작해 토막 목록에는 안 잡힘, 데이터 사본에는 함께 들어감)
 
 
@@ -537,18 +546,19 @@ class LabelProject:
         names = self._filtered(filter)
         key = (sort or {}).get("key", "name")
         desc = bool((sort or {}).get("desc"))
+        nk = natural_key                                   # 이름은 자연 순서 (행 1, 행 2, …, 행 10)
         if key == "uncertainty":                           # 모델 제안 중 헷갈리는 것(확률 낮은 것)부터, 나머지는 뒤
-            withp = sorted((n for n in names if self._it(n).get("p") is not None), key=lambda n: (self._it(n)["p"], n))
-            names = withp + sorted(n for n in names if self._it(n).get("p") is None)
+            withp = sorted((n for n in names if self._it(n).get("p") is not None), key=lambda n: (self._it(n)["p"], nk(n)))
+            names = withp + sorted((n for n in names if self._it(n).get("p") is None), key=nk)
         elif key == "label" and self.schema == "number":   # 숫자 정답 순 (정답 없는 것은 뒤)
-            ok = sorted((n for n in names if _has(self._it(n))), key=lambda n: (self._it(n)["label"], n), reverse=desc)
-            names = ok + sorted(n for n in names if not _has(self._it(n)))
+            ok = sorted((n for n in names if _has(self._it(n))), key=lambda n: (self._it(n)["label"], nk(n)), reverse=desc)
+            names = ok + sorted((n for n in names if not _has(self._it(n))), key=nk)
         elif key in self.stat_names:                       # 오류 샘플(요약값 없음)은 맨 뒤
             ok = [n for n in names if self.samples[n]["stats"]]
-            ok.sort(key=lambda n: (self.samples[n]["stats"][key], n), reverse=desc)
-            names = ok + sorted(n for n in names if not self.samples[n]["stats"])
+            ok.sort(key=lambda n: (self.samples[n]["stats"][key], nk(n)), reverse=desc)
+            names = ok + sorted((n for n in names if not self.samples[n]["stats"]), key=nk)
         else:
-            names.sort(reverse=desc)
+            names.sort(key=nk, reverse=desc)
         size = max(1, int(size))
         if find in names:
             page = names.index(find) // size

@@ -11,10 +11,11 @@
   <div class="brand"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2f5aa8"/><path d="M8 22l5-5 4 3 7-9" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="11" r="2.4" fill="#fff"/></svg><span class="bt">BlockLearning<span class="sub">데이터 준비</span></span></div>
   <div id="lab-progress" class="lab-progress"></div>
   <div class="files">
-    <button id="lab-switch" hidden title="다른 데이터·다른 정답 종류로 새 작업을 만들거나 다른 작업 파일을 엽니다">새 작업 · 다른 작업 열기</button>
-    <button id="lab-undo" title="Ctrl+Z" disabled>↶ 되돌리기</button>
-    <button id="lab-redo" title="Ctrl+Y" disabled>↷ 다시 하기</button>
-    <a class="btn-link" href="/" target="_blank">studio 열기 ↗</a>
+    <button id="lab-switch" class="lab-menu-item" hidden title="다른 데이터·다른 정답 종류로 새 작업을 만들거나 다른 작업 파일을 엽니다">새 작업 · 다른 작업 열기</button>
+    <button id="lab-undo" title="Ctrl+Z" aria-label="되돌리기" disabled>↶<span class="t"> 되돌리기</span></button>
+    <button id="lab-redo" title="Ctrl+Y" aria-label="다시 하기" disabled>↷<span class="t"> 다시 하기</span></button>
+    <a class="btn-link lab-menu-item" href="/" target="_blank">BlockLearning 열기 ↗</a>
+    <button type="button" id="lab-menu-btn" class="more-btn" aria-expanded="false">더 보기</button>
   </div>
 </header>
 
@@ -29,50 +30,56 @@
   <section id="lab-start" class="panel">
     <h2>데이터 준비</h2>
     <div id="lab-back-box" class="row" hidden><button id="lab-back">← 지금 작업으로 돌아가기</button> <span id="lab-back-name" class="muted"></span></div>
-    <h3 id="tw-start-title">표 다듬기</h3>
-    <div class="row" id="tw-start-row">
-      <div class="dropzone" id="tw-drop" hidden>CSV·엑셀</div>
-      <input id="tw-path" class="path" placeholder="C:\data\공정.csv">
-      <button id="tw-pick">열기</button>
-    </div>
-    <h3>새 작업</h3>
-    <div class="row">
-      <label>데이터 <select id="lab-kind"><option value="series_folder">시계열: 샘플마다 CSV 하나인 폴더</option>
-        <option value="image_folder">이미지 폴더 (하위 폴더 포함)</option><option value="audio_folder">소리: 소리 파일 폴더 (wav·mp3·m4a·ogg)</option>
-        <option value="table">표: CSV·엑셀 한 파일 (한 행 = 샘플)</option>
-        <option value="long_table">시계열: 세로로 긴 표 한 파일 (한 행 = 한 시점, 샘플 번호 열)</option></select></label>
-      <label>목적 <select id="lab-purpose"><option value="general">일반</option><option value="anomaly">이상 탐지 (정상·이상)</option></select></label>
-      <label>정답 <select id="lab-schema"><option value="class">클래스 (분류)</option><option value="number">숫자 (회귀)</option><option value="segments">구간 (시계열 시점별 단계·상태)</option><option value="boxes">도형: 상자·다각형·점 (이미지)</option></select></label>
-    </div>
-    <div class="row" id="lab-path-row">
-      <input id="lab-folder" class="path" placeholder="C:\data\사이클 (샘플마다 CSV 하나)">
-      <button id="lab-scan">살펴보기</button><button id="lab-photo-start" hidden>● 사진으로 시작</button>
-    </div>
-    <div id="lab-audio-src" class="lab-audio-src" hidden>
-      <button id="lab-audio-dir">소리 폴더 고르기</button><button id="lab-audio-files">소리 파일 고르기</button><button id="lab-audio-rec">● 녹음으로 시작</button>
-    </div>
-    <div id="lab-new-box" hidden>
-      <div id="lab-scan-info" class="series-info"></div>
-      <div class="grid4">
-        <label id="lab-group-box" hidden>샘플 번호 열 (같은 번호의 행 = 샘플 하나) <select id="lab-group"></select></label>
-        <label id="lab-column-box">기준 열 (정렬·규칙·학습에 씀) <select id="lab-column"></select></label>
-        <div id="lab-extra-box" class="wide lab-extra" hidden><span>함께 볼 열 (선택, 7개까지) — 여러 센서를 위아래로 함께 보며 붙입니다</span>
-          <div id="lab-extra-cols" class="lab-extra-cols"></div></div>
-        <label id="lab-idcol-box" hidden>ID 열 (선택, 비우면 '행 번호') <input id="lab-idcol" placeholder="예: lot"></label>
-        <label id="lab-cut-box" hidden>자르기 <select id="lab-cut"><option value="whole">통째로 (파일 하나 = 샘플 하나)</option>
-          <option value="fixed">고정 길이로</option><option value="quiet">조용한 곳에서 나누기</option></select></label>
-        <label id="lab-cut-len-box" hidden>길이 <select id="lab-cut-len"><option value="0.5">0.5초</option><option value="1" selected>1초</option>
-          <option value="2">2초</option><option value="4">4초</option><option value="8">8초</option></select></label>
-        <label id="lab-classes-box">클래스 (쉼표로 나눔, 9개까지) <input id="lab-classes-input" value="정상, 이상"></label>
-        <label class="wide">작업 파일 (.dllabel) <input id="lab-file" class="path"></label>
+    <div class="lab-sec" id="lab-sec-open">
+      <h3>작업 파일 열기</h3>
+      <div class="row">
+        <input id="lab-open-file" class="path" placeholder="C:\data\사이클_labels.dllabel · 공정_다듬음.dltable">
+        <button id="lab-open">열기</button>
       </div>
-      <div class="row"><button id="lab-new" class="primary">새 작업 만들기</button></div>
-      <div id="lab-new-bar" class="train-bar" hidden><i></i></div>
     </div>
-    <h3>작업 파일 열기</h3>
-    <div class="row">
-      <input id="lab-open-file" class="path" placeholder="C:\data\사이클_labels.dllabel · 공정_다듬음.dltable">
-      <button id="lab-open">열기</button>
+    <div class="lab-sec" id="lab-sec-new">
+      <h3>새 작업</h3>
+      <div class="row">
+        <label>데이터 <select id="lab-kind"><option value="series_folder">시계열: 샘플마다 CSV 하나인 폴더</option>
+          <option value="image_folder">이미지 폴더 (하위 폴더 포함)</option><option value="audio_folder">소리: 소리 파일 폴더 (wav·mp3·m4a·ogg)</option>
+          <option value="table">표: CSV·엑셀 한 파일 (한 행 = 샘플)</option>
+          <option value="long_table">시계열: 세로로 긴 표 한 파일 (한 행 = 한 시점, 샘플 번호 열)</option></select></label>
+        <label>목적 <select id="lab-purpose"><option value="general">일반</option><option value="anomaly">이상 탐지 (정상·이상)</option></select></label>
+        <label>정답 <select id="lab-schema"><option value="class">클래스 (분류)</option><option value="number">숫자 (회귀)</option><option value="segments">구간 (시계열 시점별 단계·상태)</option><option value="boxes">도형: 상자·다각형·점 (이미지)</option></select></label>
+      </div>
+      <div class="row" id="lab-path-row">
+        <input id="lab-folder" class="path" placeholder="C:\data\사이클 (샘플마다 CSV 하나)">
+        <button id="lab-scan">살펴보기</button><button id="lab-photo-start" hidden>● 사진으로 시작</button>
+      </div>
+      <div id="lab-audio-src" class="lab-audio-src" hidden>
+        <button id="lab-audio-dir">소리 폴더 고르기</button><button id="lab-audio-files">소리 파일 고르기</button><button id="lab-audio-rec">● 녹음으로 시작</button>
+      </div>
+      <div id="lab-new-box" hidden>
+        <div id="lab-scan-info" class="series-info"></div>
+        <div class="grid4">
+          <label id="lab-group-box" hidden>샘플 번호 열 (같은 번호의 행 = 샘플 하나) <select id="lab-group"></select></label>
+          <label id="lab-column-box">기준 열 (정렬·규칙·학습에 씀) <select id="lab-column"></select></label>
+          <div id="lab-extra-box" class="wide lab-extra" hidden><span>함께 볼 열 (선택, 7개까지) — 여러 센서를 위아래로 함께 보며 붙입니다</span>
+            <div id="lab-extra-cols" class="lab-extra-cols"></div></div>
+          <label id="lab-idcol-box" hidden>ID 열 (선택, 비우면 '행 번호') <input id="lab-idcol" placeholder="예: lot"></label>
+          <label id="lab-cut-box" hidden>자르기 <select id="lab-cut"><option value="whole">통째로 (파일 하나 = 샘플 하나)</option>
+            <option value="fixed">고정 길이로</option><option value="quiet">조용한 곳에서 나누기</option></select></label>
+          <label id="lab-cut-len-box" hidden>길이 <select id="lab-cut-len"><option value="0.5">0.5초</option><option value="1" selected>1초</option>
+            <option value="2">2초</option><option value="4">4초</option><option value="8">8초</option></select></label>
+          <label id="lab-classes-box">클래스 (쉼표로 나눔, 9개까지) <input id="lab-classes-input" value="정상, 이상"></label>
+          <label class="wide">작업 파일 (.dllabel) <input id="lab-file" class="path"></label>
+        </div>
+        <div class="row"><button id="lab-new" class="primary">새 작업 만들기</button></div>
+        <div id="lab-new-bar" class="train-bar" hidden><i></i></div>
+      </div>
+    </div>
+    <div class="lab-sec" id="lab-sec-tw">
+      <h3 id="tw-start-title">표 다듬기</h3>
+      <div class="row" id="tw-start-row">
+        <div class="dropzone" id="tw-drop" hidden>CSV·엑셀</div>
+        <input id="tw-path" class="path" placeholder="C:\data\공정.csv">
+        <button id="tw-pick">열기</button>
+      </div>
     </div>
   </section>
 
@@ -147,7 +154,7 @@
       <div id="lab-add-bar" class="train-bar" hidden><i></i></div>
     </div>
     <div id="lab-export" class="box lab-panel" hidden>
-      <h3>내보내기 <span id="lab-export-note" class="muted">정답 표 CSV (file,label). studio의 '정답 표 CSV' 칸에 넣어 씁니다</span></h3>
+      <h3>내보내기 <span id="lab-export-note" class="muted">정답 표 CSV (file,label). ② 데이터의 '정답 표 CSV' 칸에 넣어 씁니다</span></h3>
       <div class="row" id="lab-export-audio" hidden><input id="lab-wav-dir" class="path" placeholder="C:\data\소리_준비"><button id="lab-wav-go" class="primary">클래스 폴더로 저장</button></div>
       <div class="row"><input id="lab-export-file" class="path"><button id="lab-export-go" class="primary">내보내기</button></div>
       <div class="row" id="lab-export-det" hidden>

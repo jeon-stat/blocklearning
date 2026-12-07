@@ -67,7 +67,7 @@ SERIES_LIMIT = 20000      # sample_series: 샘플 번호 열이 없을 때 그�
 
 class Table:
     """열 단위 표: names[j] = 열 이름, cols[j] = 그 열의 칸 글자들 (모든 열의 길이가 같음), rn[i] = i번 행의 원본 행 번호
-    (파일의 줄 번호, 행을 빼거나 정렬해도 따라감). 열 목록은 단계끼리 함께 쓰므로 고치지 말 것."""
+    (원본 표의 데이터 행 번호 = 머리글 다음 행이 1, 화면에 보이는 번호. 행을 빼거나 정렬해도 따라감). 열 목록은 단계끼리 함께 쓰므로 고치지 말 것."""
     __slots__ = ("names", "cols", "n", "rn")
 
     def __init__(self, names: list, cols: list, n: Optional[int] = None, rn: Optional[list] = None):
@@ -124,7 +124,7 @@ def read(path, sheet: Optional[str] = None) -> Table:
     names, rows = _read_table(path, sheet)
     if not names:
         raise DataError([Issue(None, None, f"{Path(path).name}: 파일이 비어 있음", "값이 든 CSV나 엑셀 파일을 고르세요")])
-    return Table.from_rows(names, [r for _, r in rows], strip=False, rn=[k for k, _ in rows])   # _read_rows가 이미 공백을 뗌
+    return Table.from_rows(names, [r for _, r in rows], strip=False)   # _read_rows가 이미 공백을 뗌. 행 번호 = 데이터 행 1부터
 
 
 # ------------------------------------------------------------ 칸 판단

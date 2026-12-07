@@ -105,7 +105,8 @@ def test_page_wiring():
                "tw-steps", "tw-add", "tw-kinds", "tw-graph-box", "tw-table-wrap", "tw-colmenu"):
         assert f'id="{el}"' in html, el
     assert 'class="row tw-tools"' in html and "lab-tools" not in html[html.index('id="tw-work"'):]   # 폰에서 [저장]이 밀려 숨지 않게
-    assert html.index('id="tw-start-title"') < html.index("<h3>새 작업</h3>")
+    start = html[html.index('id="lab-start"'):html.index('id="lab-work"')]                  # 처음 화면 세 칸: 내 작업(작업 파일 열기) / 새 작업 / 표 다듬기
+    assert start.index('id="lab-sec-open"') < start.index('id="lab-sec-new"') < start.index('id="lab-sec-tw"') < start.index('id="tw-start-title"')
     boot = (STATIC / "boot.js").read_text(encoding="utf-8")
     assert '"label.js", "tablework.js", "labels.js"' in boot
     web = (STATIC / "web.js").read_text(encoding="utf-8")

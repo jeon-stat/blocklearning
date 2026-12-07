@@ -283,7 +283,7 @@ table.cm td.diag { background: var(--ok-bg); color: var(--ok); font-weight: 600;
 .btn-link { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); text-decoration: none; }
 .lab-progress { flex: 1; max-width: 640px; }
 .lab-bar { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; display: flex; }
-.lab-bar .done { background: var(--ok); } .lab-bar .unconf { background: #e0b44c; }
+.lab-bar .done { background: var(--ink); } .lab-bar .unconf { background: var(--line-2); }
 .lab-bar-text { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .lab-title { font-weight: 600; margin-right: 8px; }
 .lab-panel { margin: 8px 0; }
@@ -297,8 +297,8 @@ table.cm td.diag { background: var(--ok-bg); color: var(--ok); font-weight: 600;
 .lab-filters label { display: flex; align-items: center; gap: 4px; font-size: 13px; }
 .lab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
 .lab-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--card); cursor: pointer; user-select: none; }
-.lab-card:hover { border-color: #b8bfca; }
-.lab-card.sel { outline: 2px solid var(--accent); outline-offset: -1px; background: #f5f7ff; }
+.lab-card:hover { border-color: var(--line-2); }
+.lab-card.sel { outline: 2px solid var(--ink); outline-offset: -1px; background: #ececea; }
 .lab-card.cur { box-shadow: 0 0 0 3px rgba(47, 90, 168, .25); }
 .lab-card.bad { border-color: var(--bad); }
 .lab-card svg { width: 100%; height: 46px; display: block; }
@@ -657,8 +657,8 @@ body.lab > .message.ok { border-left-color: var(--ok); }
 .lab-progress { flex: 1; min-width: 220px; }
 .lab-tools { gap: 8px; }
 
-.job-bar { height: 6px; border-radius: 999px; background: #eef0f4; overflow: hidden; margin-top: 4px; }
-.job-bar span { display: block; height: 100%; background: var(--ok); }
+.job-bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 4px; }
+.job-bar span { display: block; height: 100%; background: var(--ink); }
 .lab-chip { min-height: 32px; box-shadow: none; }
 /* studio ② 라벨링한 데이터 */
 .label-jobs { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
@@ -1107,6 +1107,19 @@ main > #step-home { padding: 0 0 24px; }
 /* 데이터 준비 페이지 */
 body.lab > .top { background: var(--card); border-bottom: 1px solid var(--ink); }
 .lab-card.cur { box-shadow: inset 0 0 0 2px var(--ink); }
+/* 처음 화면: 내 작업(설치형은 작업 파일 열기) / 새 작업 / 표 다듬기 — 판 끝까지 닿는 1px 선으로 세 칸 */
+#lab-start .lab-sec { margin: 0 -24px; padding: 16px 24px 18px; border-top: 1px solid var(--line); }
+#lab-start .lab-sec:last-child { padding-bottom: 0; }
+#lab-start #lab-sec-open { border-top: none; padding-top: 0; }
+#lab-sec-open .proj-cards { margin-bottom: 0; }
+#lab-start #lab-back-box { margin-bottom: 14px; }
+#lab-start .lab-sec > h3:first-child, #lab-start .lab-sec > .sec-title:first-child { margin-top: 0; }
+@media (max-width: 1000px) { #lab-start .lab-sec { margin: 0 -14px; padding-left: 14px; padding-right: 14px; } }
+@media (max-width: 640px) { #lab-start .lab-sec { margin: 0 -10px; padding: 12px 10px 14px; } }
+/* 웹: 고른 데이터는 입력 칸이 아니라 이름 한 줄 (고르기 전에는 없음) */
+body.lab.web #lab-path-row > input.path { order: 2; flex: 1 1 200px; border: none; background: transparent; box-shadow: none; padding: 0 2px;
+  min-height: 0; font: 13px var(--mono); color: var(--ink); text-overflow: ellipsis; pointer-events: none; }
+body.lab.web #lab-path-row > input.path:placeholder-shown { display: none; }
 .next .back.primary, #predict-inputs button.primary { background: var(--card); border-color: var(--ink); font-weight: 600; }
 .next .back.primary:hover:not(:disabled), #predict-inputs button.primary:hover:not(:disabled) { background: #e6e6e2; }
 button.rec.on { background: var(--bad); border-color: var(--ink); color: #fff; }
@@ -1188,12 +1201,22 @@ button.rec.on { background: var(--bad); border-color: var(--ink); color: #fff; }
 }
 
 table.cm tr:first-child th:first-child { white-space: nowrap; }   /* 정답↓ 예측→ 칸이 세로로 쪼개지지 않게 */
-@media (max-width: 640px) {                               /* 데이터 준비 페이지 (폰) */
+@media (max-width: 640px) {                               /* 데이터 준비 페이지 (폰): 머리 = [상표 … ↶ ↷ 더 보기] / (펼치면) 메뉴 두 단추 / 작업 이름·저장 / 진행 */
   body.lab > .top { padding: 6px 10px; gap: 6px; }
   body.lab .brand .sub { display: none; }
   body.lab > .top { position: static; }
-  body.lab .files { gap: 4px; flex-wrap: wrap; margin-left: 0; }
-  body.lab .lab-progress { min-width: 0; flex-basis: 100%; }
+  body.lab .files { display: contents; }
+  body.lab .brand { order: 0; }
+  body.lab #lab-undo { order: 1; margin-left: auto; }
+  body.lab #lab-redo { order: 2; }
+  body.lab #lab-menu-btn { order: 3; }
+  body.lab #lab-undo .t, body.lab #lab-redo .t { display: none; }
+  body.lab .files .lab-menu-item { order: 4; display: none; flex: 1 1 calc(50% - 3px); justify-content: center; align-items: center; }
+  body.lab .top.menu-open .files .lab-menu-item:not([hidden]) { display: inline-flex; }
+  body.lab .lab-job { order: 5; flex: 1 1 100%; max-width: none; flex-direction: row; align-items: baseline; gap: 8px; }
+  body.lab .lab-job-name { min-width: 0; }
+  body.lab .lab-progress { order: 6; min-width: 0; flex-basis: 100%; }
+  body.lab .lab-progress:empty, body.lab.tw .lab-progress { display: none; }
   body.lab .files button, body.lab .btn-link { min-height: 30px; padding: 2px 8px; font-size: 12.5px; }
   body.lab > main { padding: 8px; }
 }

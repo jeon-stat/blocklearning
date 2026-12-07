@@ -157,7 +157,7 @@ function showMessage(msg, hint = "", detail = "", ok = false) {
 const showError = (e) => showMessage(e.message || String(e), e.hint || "", e.detail || "");
 $("msg-close").onclick = () => ($("message").hidden = true);
 const fmt = (v) => (typeof v === "number" ? Number(v.toPrecision(4)) : v);
-function spark(vals, w, h, color = "#2f6fde") {
+function spark(vals, w, h, color = "#111") {
   if (!vals || !vals.length) return `<svg width="${w}" height="${h}"></svg>`;
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (hi - lo < 1e-12) { lo -= 1; hi += 1; }
@@ -195,7 +195,7 @@ const isRegion = () => isSeg() || isBox();
 function segStrip(segs, n, w, h) {                       // 카드·차트 아래 구간 띠
   if (!segs || !segs.length || !n) return "";
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="lab-strip">` +
-    segs.map(([a, b, c]) => `<rect x="${(Number(a) / n) * w}" y="0" width="${Math.max(1, ((Number(b) - Number(a)) / n) * w)}" height="${h}" fill="${colorOf(c)}"><title>${esc(c)} ${Number(a)}–${Number(b)}</title></rect>`).join("") + `</svg>`;
+    segs.map(([a, b, c]) => `<rect x="${(Number(a) / n) * w}" y="0" width="${Math.max(1, ((Number(b) - Number(a)) / n) * w)}" height="${h}" fill="${colorOf(c)}"><title>${esc(c)} ${segText(a, b)}</title></rect>`).join("") + `</svg>`;
 }
 const kindOf = () => (S.state ? S.state.source.kind : $("lab-kind").value);
 function svgGray(vals, n, px) {                          // 그림 썸네일 (n×n 흑백 0–1)
@@ -209,7 +209,7 @@ function bars(vals, w, h) {                              // 표 썸네일: 열�
   const bw = (w - 4) / vals.length, mid = h / 2;
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">` + vals.map((v, i) => {
     const hh = Math.min(mid - 2, Math.abs(v) * (mid - 2) / 3);
-    return `<rect x="${(2 + i * bw).toFixed(1)}" y="${(v >= 0 ? mid - hh : mid).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${Math.max(0.5, hh).toFixed(1)}" fill="#7f77dd"/>`;
+    return `<rect x="${(2 + i * bw).toFixed(1)}" y="${(v >= 0 ? mid - hh : mid).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${Math.max(0.5, hh).toFixed(1)}" fill="#8f8f8a"/>`;
   }).join("") + `<line x1="0" x2="${w}" y1="${mid}" y2="${mid}" stroke="#e3e6eb"/></svg>`;
 }
 function sparks(ts, w, h, color) {                      // 여러 열: 위아래로 작은 선
@@ -249,6 +249,7 @@ function thumbOf(it, w, h, color) {
   if (it.thumbs && it.thumbs.length > 1) return sparks(it.thumbs, w, h, color);
   return spark(it.thumb, w, h, color);
 }
+const segText = (a, b) => `${Number(a) + 1}–${Number(b)}`;   // 구간 [a, b) (0부터) → 보이는 행 a+1–b (1부터)
 const labelText = (v) => (typeof v === "number" ? String(fmt(v)) : String(v));
 
 // ------------------------------------------------------------ 처음 화면
@@ -678,7 +679,7 @@ function renderGrid() {
   const au = isAudioJob();
   $("lab-grid").innerHTML = S.items.length ? S.items.map((it) => {
     const has = (it.label !== null && it.label !== undefined) || (it.segments && it.segments.length > 0) || (it.boxes && it.boxes.length > 0);
-    const chip = isBox() ? (has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:#4b5563">도형 ${it.boxes.length}</span>` : `<span class="lab-tag none">도형 없음</span>`) : isSeg() ? (has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:#4b5563">구간 ${it.segments.length}</span>` : `<span class="lab-tag none">구간 없음</span>`) : has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:${isNum() ? "#2f6fde" : colorOf(it.label)}">${esc(labelText(it.label))}</span>` : `<span class="lab-tag none">정답 없음</span>`;
+    const chip = isBox() ? (has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:#4b5563">도형 ${it.boxes.length}</span>` : `<span class="lab-tag none">도형 없음</span>`) : isSeg() ? (has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:#4b5563">구간 ${it.segments.length}</span>` : `<span class="lab-tag none">구간 없음</span>`) : has ? `<span class="lab-tag${it.confirmed ? "" : " unconf"}" style="--c:${isNum() ? "#111" : colorOf(it.label)}">${esc(labelText(it.label))}</span>` : `<span class="lab-tag none">정답 없음</span>`;
     return `<div class="lab-card${au ? " audio" : ""}${S.sel.has(it.name) ? " sel" : ""}${S.cur === it.name ? " cur" : ""}${it.error ? " bad" : ""}" data-n="${esc(it.name)}">` +
       `<div class="lab-name" title="${esc(it.name)}">${esc(it.name)}</div>` + (au && !it.error ? sndBtn(clipKey(it.name), true) : "") +
       (it.error ? `<div class="lab-err">${esc(it.error)}</div>` : `<div class="lab-thumb">${thumbOf(it, 150, 46, has && !isNum() && !isSeg() ? colorOf(it.label) : "#6b7280")}</div>`) +
@@ -847,7 +848,7 @@ function bigView() {                                     // 데이터 종류마�
   const d = S.detail;
   if (d.audio) {                                          // 소리: 파형(정답 색) + 스펙트로그램 (누른 곳부터 재생, 빨간 세로선이 함께 지나감)
     const key = clipKey(d.name);
-    return `<div class="lab-wave">${sndBtn(key)}${wavePic(d.env, 46, key, d.label ? colorOf(d.label) : "#334155")}</div>` + specAxes(d, 140, key) + cutView(d);
+    return `<div class="lab-wave">${sndBtn(key)}${wavePic(d.env, 46, key, d.label ? colorOf(d.label) : "#111")}</div>` + specAxes(d, 140, key) + cutView(d);
   }
   if (d.image && isBox()) return shapeTools() + `<div class="lab-boxwrap tool-${S.tool || "box"}"><img class="lab-boximg${(d.width || 0) < 256 ? " px" : ""}" ${imgSrc(d.name)} alt="${esc(d.name)}" draggable="false">` +
     `<svg id="lab-boxsvg" viewBox="0 0 1000 1000" preserveAspectRatio="none">${boxOverlay()}</svg></div>` +
@@ -855,7 +856,7 @@ function bigView() {                                     // 데이터 종류마�
   if (d.image) return `<img class="lab-bigimg${(d.width || 0) < 256 ? " px" : ""}" ${imgSrc(d.name)} alt="${esc(d.name)}">` +
     `<div class="muted">${d.width}×${d.height} 픽셀</div>`;
   if (d.row) return `<div class="kv lab-row">` + Object.entries(d.row).map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join("") +
-    `</div><div class="muted">원본 ${d.line}행</div>`;
+    `</div>` + (d.row_no && d.name !== `행 ${d.row_no}` ? `<div class="muted">행 ${esc(d.row_no)}</div>` : "");   // ID 열로 이름을 정했을 때만 (데이터 행 1부터)
   return bigChart();
 }
 const CH_COLORS = ["#1f5fd1", "#0ea5e9", "#f97316", "#10b981", "#e11d48", "#a855f7", "#64748b", "#ca8a04"];
@@ -892,7 +893,7 @@ function bigChart() {                                     // 크게 보기: 열�
 function renderDetail() {
   const d = S.detail;
   if (!d) return;
-  const st = d.stats ? Object.entries(d.stats).map(([k, v]) => `<div class="k">${esc(statLabel(k))}</div><div class="v">${fmt(v)}</div>`).join("") : "";
+  const st = d.stats && !d.row ? Object.entries(d.stats).map(([k, v]) => `<div class="k">${esc(statLabel(k))}</div><div class="v">${fmt(v)}</div>`).join("") : "";
   const has = (d.label !== null && d.label !== undefined) || (d.segments && d.segments.length > 0);
   const btns = S.state.classes.map((k, i) => `<button class="lab-chip${d.label === k.name ? " on" : ""}" data-i="${i}" style="--c:${colorOf(k.name)}"><span class="key">${i + 1}</span>${esc(k.name)}</button>`).join("");
   $("lab-detail").innerHTML = `<div class="row lab-dhead"><button id="lab-d-prev">◀</button><b class="lab-dname">${esc(d.name)}</b><button id="lab-d-next">▶</button></div>` +
@@ -906,7 +907,7 @@ function renderDetail() {
         `<span class="x" data-del-shape="${i}" title="지우기" aria-label="지우기">×</span></button>`).join("") || '<span class="muted">도형 없음 — 위에서 도구를 고르고 그림 위에 그리세요</span>'}</div>`
     : isSeg() ? `<div class="lab-dlabels"><span class="muted">붓:</span>${S.state.classes.map((k, i) => `<button class="lab-chip${S.brush === i ? " on" : ""}" data-brush="${i}" style="--c:${colorOf(k.name)}"><span class="key">${i + 1}</span>${esc(k.name)}</button>`).join("")}` +
       `<button class="lab-chip${S.brush == null ? " on" : ""}" data-brush="">0 지우개</button>` + (has && !d.confirmed ? `<button id="lab-d-confirm" class="lab-chip">Enter 확인</button>` : "") + `</div>` +
-      `<div class="lab-seglist">${(d.segments || []).map(([a, b, c]) => `<span class="lab-tag" style="--c:${colorOf(c)}">${esc(c)} ${Number(a)}–${Number(b)}</span>`).join(" ") || '<span class="muted">구간 없음</span>'}</div>`
+      `<div class="lab-seglist">${(d.segments || []).map(([a, b, c]) => `<span class="lab-tag" style="--c:${colorOf(c)}">${esc(c)} ${segText(a, b)}</span>`).join(" ") || '<span class="muted">구간 없음</span>'}</div>`
     : isNum() ? `<div class="row lab-dlabels"><input id="lab-d-num" type="number" step="any" inputmode="decimal" enterkeyhint="next" value="${has ? esc(d.label) : ""}" placeholder="숫자 정답">` +
       `<button id="lab-d-num-go" class="primary">넣기 (Enter)</button><button id="lab-d-clear" class="lab-chip">지우기</button>` +
       (has && !d.confirmed ? `<button id="lab-d-confirm" class="lab-chip">확인</button>` : "") + `</div>`
@@ -1560,7 +1561,7 @@ $("lab-cluster-go").onclick = async () => {
     const r = await L("cluster", { k: Number($("lab-cluster-k").value) || 6 });
     $("lab-f-cluster").innerHTML = `<option value="">전부</option>` + r.groups.map((g) => `<option value="${g.id}">묶음 ${g.id + 1} (${g.size})</option>`).join("");
     $("lab-cluster-groups").innerHTML = r.groups.map((g) => `<div class="lab-group" data-id="${g.id}">` +
-      `<div class="lab-name">묶음 ${g.id + 1} · ${g.size}개</div><div class="lab-thumb">${thumbOf({ thumb: g.thumb }, 150, 40, "#2f6fde")}</div>` +
+      `<div class="lab-name">묶음 ${g.id + 1} · ${g.size}개</div><div class="lab-thumb">${thumbOf({ thumb: g.thumb }, 150, 40, "#111")}</div>` +
       `<div class="lab-gl">${Object.entries(g.labels).map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</div>` +
       `<div class="row"><button data-a="show">보기</button><button data-a="pick">전부 고르기</button></div></div>`).join("");
   } catch (e) { showError(e); }
@@ -1666,10 +1667,10 @@ $("lab-export-go").onclick = async () => {
     showMessage(`정답 ${r.rows}개를 내보냈음: ${$("lab-export-file").value.trim()}`, "", "", true);
   } catch (e) { showError(e); }
 };
-$("lab-use").onclick = () => {                           // 웹과 같게: studio를 새 탭으로 열어 새 프로젝트로 불러옴 (작업 이름·과제는 studio가 정함)
+$("lab-use").onclick = () => {                           // 웹과 같게: 앱을 새 탭으로 열어 새 프로젝트로 불러옴 (작업 이름·과제는 앱이 정함)
   if (!S.state) return;
   window.open("/?label=" + encodeURIComponent(S.state.file) + ($("lab-confirmed-only").checked ? "&confirmed=1" : ""), "_blank");
-  showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
+  showMessage("BlockLearning을 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
 };
 
 // ------------------------------------------------------------ 사진 작업: 카메라로 클래스마다 찍기 (● 찍기) · 사진첩에서 더하기 (+ 사진 더하기)
@@ -1808,6 +1809,10 @@ function showStart() {
   else if (S.state) $("lab-back-name").textContent = S.state.file || "";
 }
 $("lab-switch").onclick = showStart;
+const topBar = document.querySelector("header.lab-top");     // 폰: [새 작업 · 다른 작업 열기]·[BlockLearning 열기]는 [더 보기] 안 (그 자리에서 펼침)
+function labMenu(open) { topBar.classList.toggle("menu-open", open); $("lab-menu-btn").setAttribute("aria-expanded", String(open)); }
+$("lab-menu-btn").onclick = () => labMenu(!topBar.classList.contains("menu-open"));
+topBar.querySelectorAll(".lab-menu-item").forEach((el) => el.addEventListener("click", () => labMenu(false)));
 window.DLLabel = { start, showStart, setState, after, loadItems, showMessage, showError, scan, state: () => S.state };
 $("lab-back").onclick = () => { if (window.DLTable && window.DLTable.last()) window.DLTable.show(); else if (S.state) start(S.state); };
 

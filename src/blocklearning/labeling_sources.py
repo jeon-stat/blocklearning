@@ -153,6 +153,7 @@ class TableSource:
         self.stat_names: tuple = ()
         self.header: list = []
         self.rows: dict = {}
+        self.row_no: dict = {}                           # 이름 → 데이터 행 번호 (머리글 다음 행 = 1, 화면에 보이는 번호)
 
     @staticmethod
     def key(s: str) -> str:
@@ -180,16 +181,17 @@ class TableSource:
             if self.id_col:
                 n = cells[names.index(self.id_col)].strip() if names.index(self.id_col) < len(cells) else ""
                 if not n:
-                    raise _err(f"{rn}행의 ID 칸이 비어 있음", "ID 열의 모든 칸을 채우거나 ID 열 없이 만드세요")
+                    raise _err(f"{r + 1}행의 ID 칸이 비어 있음", "ID 열의 모든 칸을 채우거나 ID 열 없이 만드세요")
                 if n in seen:
-                    raise _err(f"ID '{n}'이(가) {seen[n]}행과 {rn}행에 겹침", "ID 열 값은 행마다 달라야 합니다")
-                seen[n] = rn
+                    raise _err(f"ID '{n}'이(가) {seen[n]}행과 {r + 1}행에 겹침", "ID 열 값은 행마다 달라야 합니다")
+                seen[n] = r + 1
             else:
                 n = f"행 {r + 1}"
             self.rows[n] = (rn, cells)
+            self.row_no[n] = r + 1
             bad = [c for c in nums if idx[c] >= len(cells) or _num(cells[idx[c]]) is None]
             if bad:
-                samples[n] = _sample(error=f"{rn}행 '{bad[0]}' 칸이 숫자가 아님")
+                samples[n] = _sample(error=f"{r + 1}행 '{bad[0]}' 칸이 숫자가 아님")
                 continue
             vals[r] = [_num(cells[idx[c]]) for c in nums]
             samples[n] = _sample(stats={c: float(vals[r][j]) for j, c in enumerate(nums)}, row=rn)
@@ -203,7 +205,7 @@ class TableSource:
     def detail(self, name: str, s: dict) -> dict:
         rn, cells = self.rows[name]
         return {"row": {c: (cells[j] if j < len(cells) else "") for j, c in enumerate(self.header)}, "line": rn,
-                "n": 0, "values": []}
+                "row_no": self.row_no.get(name), "n": 0, "values": []}
 
     def write_training(self, file: str, labels: dict) -> int:
         """정답 있는 행만: 숫자 열 + 마지막 열 label (studio CSV 불러오기 형식)."""

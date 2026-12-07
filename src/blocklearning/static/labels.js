@@ -1,4 +1,4 @@
-// BlockLearning 웹 버전의 데이터 준비 페이지: 작업 목록(이 브라우저 보관함)·자동 저장·데이터 고르기·내려받기·studio로 보내기.
+// BlockLearning 웹 버전의 데이터 준비 페이지: 작업 목록(이 브라우저 보관함)·자동 저장·데이터 고르기·내려받기·② 데이터로 보내기.
 // 화면과 계산은 label.js(로컬 실행과 같음)가 하고, 여기서는 웹에서만 다른 부분(파일 고르기·저장)을 맡는다.
 // 작업 = 정답 JSON(work) + 데이터 사본 zip(data, 처음 한 번 — 소리 작업은 토막을 더할 때마다 다시). store.js의 DLStore.labels.
 (function () {
@@ -86,7 +86,7 @@ async function render() {
         <div class="pm">${esc(jobLine(p.meta))}</div>
         ${tw ? "" : `<div class="job-bar"><span style="width:${pct}%"></span></div>`}
         <div class="pc-foot"><span class="pt">${esc(when(p.updated))} 저장</span>
-          <span class="pa"><button data-a="use" class="ghost" title="studio에서 이 정답으로 학습 데이터 불러오기">studio에서 쓰기 ↗</button>
+          <span class="pa"><button data-a="use" class="ghost">② 데이터에서 쓰기 ↗</button>
           <button data-a="rename" class="ghost icon" title="이름 바꾸기" aria-label="이름 바꾸기">${PEN}</button>
           <button data-a="remove" class="ghost danger icon" title="지우기" aria-label="지우기">${TRASH}</button></span></div></div>`;
     }).join("") : `<div class="empty"><b>아직 작업이 없습니다</b><span>아래 [새 작업]에서 데이터를 고르고 정답 종류를 정하면 시작합니다. 붙인 정답은 이 브라우저에 자동으로 저장됩니다.</span></div>`;
@@ -110,7 +110,7 @@ async function openJob(item) {
     status("열었음");
   } catch (e) { status(""); LB().showError(e); }
 }
-function useInStudio(id, confirmed) {                   // studio(새 탭)에서 이 작업의 정답으로 학습 데이터
+function useInStudio(id, confirmed) {                   // 앱(새 탭)의 ② 데이터에서 이 작업의 정답으로 학습 데이터
   window.open("./?label=" + encodeURIComponent(id) + (confirmed ? "&confirmed=1" : ""), "_blank");
 }
 
@@ -119,15 +119,16 @@ function setup() {
   document.body.classList.add("web");
   const studio = document.querySelector("a.btn-link");
   if (studio) studio.href = "./";
-  // 처음 화면: 작업 목록 + 데이터 고르기 (경로 칸 대신)
-  document.querySelector("#lab-start h2").insertAdjacentHTML("afterend", `<div class="sec-title"><h3>내 작업</h3><span class="muted">이 브라우저에 저장됩니다. studio ② 데이터의 '준비한 데이터'에서 불러 씁니다</span>
+  // 처음 화면: 작업 목록(작업 파일 열기 칸 자리) + 데이터 고르기 (경로 칸 대신)
+  $("lab-sec-open").insertAdjacentHTML("afterbegin", `<div class="sec-title"><h3>내 작업</h3><span class="muted">이 브라우저에 저장됩니다. ② 데이터의 '준비한 데이터'에서 불러 씁니다</span>
     <span class="grow"></span><button id="lab-import-bundle">작업 묶음 가져오기 (.dllabel.zip)</button></div>
     <div id="lab-jobs" class="proj-cards"></div>`);
   for (const h of document.querySelectorAll("#lab-start h3")) if (h.textContent.trim() === "작업 파일 열기") { h.hidden = true; h.nextElementSibling.hidden = true; }
   const fileLabel = $("lab-file") && $("lab-file").closest("label");
   if (fileLabel) fileLabel.hidden = true;
-  $("lab-folder").readOnly = true;
-  $("lab-folder").placeholder = "[데이터 고르기]로 고르세요 (브라우저 안에서만 읽음)";
+  $("lab-folder").readOnly = true;                       // 고른 뒤에만 이름이 글자 줄로 보임 (빈 칸은 숨김, style.css)
+  $("lab-folder").tabIndex = -1;
+  $("lab-folder").placeholder = " ";
   $("lab-scan").textContent = "데이터 고르기";
   $("lab-scan").onclick = async () => {
     const table = $("lab-kind").value === "table" || $("lab-kind").value === "long_table";   // 파일 하나
@@ -227,7 +228,7 @@ function setup() {
     if (!cur) return;
     await saveNow();
     useInStudio(cur.id, $("lab-confirmed-only").checked);
-    LB().showMessage("studio를 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
+    LB().showMessage("BlockLearning을 새 탭에서 열어 이 정답으로 학습 데이터를 불러옵니다", "데이터 준비는 이 탭에서 계속할 수 있습니다", "", true);
   };
   $("lab-switch").addEventListener("click", () => { saveNow(); render(); $("lab-back-name").textContent = TW() && TW().last() ? TW().name() : cur ? cur.name : ""; });
   // 머리: 작업 이름·저장 상태

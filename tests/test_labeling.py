@@ -393,6 +393,26 @@ def test_table_project_and_training_csv(tmp_path):
     assert d.classes == ["불량", "양품"] and d.length == 2                     # 숫자 열(온도·압력) + 정답
 
 
+def test_names_sort_naturally_and_rows_count_from_one(tmp_path):
+    """이름 정렬은 숫자를 숫자로 (행 1, 행 2, …, 행 10). 보이는 행 번호는 데이터 행 1부터 (머리글은 세지 않음)."""
+    from blocklearning.labeling import natural_key
+    assert sorted(["c10.csv", "c9.csv", "c1.csv", "b2"], key=natural_key) == ["b2", "c1.csv", "c9.csv", "c10.csv"]
+    f = tmp_path / "t.csv"
+    f.write_text("온도,압력\n" + "\n".join(f"{20 + i},{i % 3}" for i in range(12)) + "\n,x\n", encoding="utf-8")
+    p = LabelProject.new(str(f), "", ["a", "b"], str(tmp_path / "t.dllabel"), kind="table")
+    names = [x["name"] for x in p.items(size=60)["items"]]
+    assert names == [f"행 {i}" for i in range(1, 14)]
+    assert [x["name"] for x in p.items(sort={"key": "name", "desc": True}, size=3)["items"]] == ["행 13", "행 12", "행 11"]
+    d = p.item("행 10")
+    assert d["row_no"] == 10 and d["row"] == {"온도": "29", "압력": "0"}          # 머리글 다음 열 번째 행
+    assert p.samples["행 13"]["error"].startswith("13행 ")                       # 오류 글도 같은 번호
+    g = tmp_path / "g.csv"
+    g.write_text("lot,온도\nA,1\nB,2\nA,3\n", encoding="utf-8")
+    with pytest.raises(DataError) as e:
+        LabelProject.new(str(g), "", ["a"], str(tmp_path / "g.dllabel"), kind="table", id_col="lot")
+    assert "1행과 3행" in str(e.value)
+
+
 def test_number_schema(tmp_path):
     root = _folder(tmp_path, n=12, peak=lambda i: float(i))
     p = LabelProject.new(str(root), "v", [], str(tmp_path / "n.dllabel"), schema="number")
