@@ -36,6 +36,20 @@ def test_save_open_roundtrip(tmp_path):
         assert torch.allclose(m(X), m2(X))
 
 
+def test_draft_graph_is_kept_only_with_weights(tmp_path):
+    m = build_graph_model(GRAPH, 12, 2, seed=3).eval()
+    draft = from_blocks(CNN[:1] + CNN[1:])
+    draft["nodes"] = [dict(n, x=n.get("x", 0) + 40) for n in draft["nodes"]]
+    p = str(tmp_path / "a.blocklearning")
+    save_project(p, GRAPH, SRC, SETTINGS, m, {}, draft=draft)
+    pr = open_project(p)
+    assert pr["graph"] == GRAPH and pr["draft"] == draft                      # 가중치는 graph, ③은 draft
+    save_project(p, GRAPH, SRC, SETTINGS, m, {}, draft=GRAPH)
+    assert open_project(p)["draft"] is None                                   # 같으면 따로 두지 않음
+    save_project(p, GRAPH, SRC, SETTINGS, None, {}, draft=draft)
+    assert open_project(p)["draft"] is None                                   # 가중치 없으면 graph가 곧 ③
+
+
 def test_save_without_model(tmp_path):
     p = str(tmp_path / "a.blocklearning")
     save_project(p, GRAPH, SRC, SETTINGS, None, {})

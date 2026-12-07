@@ -914,7 +914,8 @@ class Studio:
             raise UserError("저장할 모델이 없음", "③ 모델 단계에서 층을 놓으세요")
         save_project(b["path"], graph, d.source, self.train_settings,
                      None if self.model is None else self.strip_frozen(graph, self.model.state_dict()), self.results, self.selection,
-                     runs=self.runs, run_weights=self.run_weights, current_run=self.current_run)
+                     runs=self.runs, run_weights=self.run_weights, current_run=self.current_run,
+                     draft=self.graph if self.model is not None else None)   # 학습 뒤 ③에서 고친 그래프도 함께
         return {"ok": True, "files": self.wrote(b["path"])}
 
     def api_project_open(self, b: dict) -> dict:
@@ -926,13 +927,13 @@ class Studio:
         pr = open_project(b["path"])
         summary = self.load_source(pr["data_source"])
         from blocklearning.graph import model_from_saved
-        self.graph = pr["graph"]
+        self.graph = pr.get("draft") or pr["graph"]       # 학습 뒤 ③에서 고친 것이 있으면 그것 (가중치는 학습한 그래프)
         self.train_settings, self.results, self.selection = pr["train_settings"], pr["results"], pr["selection"]
         m = model_from_saved(pr, self.data.length, self.data.n_out, image=self.data.image)
         if m is not None:
             self.model, self.model_graph = m.eval(), pr["graph"]
         self.set_runs(pr)
-        return {"graph": pr["graph"], "summary": summary, "train_settings": pr["train_settings"],
+        return {"graph": self.graph, "trained_graph": pr["graph"] if m is not None else None, "summary": summary, "train_settings": pr["train_settings"],
                 "results": pr["results"], "trained": self.model is not None, "selection": self.selection,
                 "runs": self.runs_view(), "predict_kinds": self.predict_kinds()}
 

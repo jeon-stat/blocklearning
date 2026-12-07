@@ -14,15 +14,19 @@ FORMAT, VERSION = "dlstudio", 1
 
 def save_project(path, graph: dict, data_source: dict, train_settings: dict, model, results: dict,
                  selection: dict = None, extra_files: Optional[dict] = None, name: str = "",
-                 runs: Optional[list] = None, run_weights: Optional[dict] = None, current_run=None) -> None:
+                 runs: Optional[list] = None, run_weights: Optional[dict] = None, current_run=None,
+                 draft: Optional[dict] = None) -> None:
     """path: 파일 경로 또는 쓸 수 있는 파일(BytesIO). model: torch 모델, 또는 가중치 dict(이름 → 배열, 웹 버전).
     extra_files: zip에 함께 넣을 {이름: 바이트} (웹 버전의 데이터 사본 data/...). name: 프로젝트 이름.
-    runs: 학습 기록 목록, run_weights: 기록 번호 → 가중치 dict (runs/<번호>.npz)."""
+    runs: 학습 기록 목록, run_weights: 기록 번호 → 가중치 dict (runs/<번호>.npz).
+    draft: 학습한 뒤 ③에서 고친 그래프 (graph = 가중치와 맞는 학습한 그래프와 다를 때만)."""
     if isinstance(path, (str, Path)):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     meta = {"format": FORMAT, "version": VERSION, "name": name, "graph": graph, "data_source": data_source,
             "train_settings": train_settings, "results": results, "selection": selection,
             "runs": runs or [], "current_run": current_run}
+    if draft and draft != graph:
+        meta["draft"] = draft
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr("project.json", json.dumps(meta, ensure_ascii=False, indent=1))
         for arc, raw in (extra_files or {}).items():
@@ -63,7 +67,8 @@ def open_project(path: str) -> dict:
     return {"graph": meta["graph"], "data_source": meta["data_source"], "train_settings": meta["train_settings"],
             "name": meta.get("name", ""),
             "results": meta.get("results", {}), "selection": meta.get("selection"), "state_dict": state,
-            "runs": meta.get("runs") or [], "run_weights": run_weights, "current_run": meta.get("current_run")}
+            "runs": meta.get("runs") or [], "run_weights": run_weights, "current_run": meta.get("current_run"),
+            "draft": meta.get("draft") if state is not None else None}
 
 
 def _export_module(model, data):

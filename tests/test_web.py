@@ -120,6 +120,24 @@ def test_project_bytes_roundtrip_with_weights(tmp_path):
     assert np.allclose(np.array(w["data"]).reshape(w["shape"]), net.state_dict()["mods.m_b0.weight"].numpy())
 
 
+def test_project_keeps_the_graph_edited_after_training(tmp_path):
+    """학습한 뒤 ③에서 고친 그래프도 저장: 열면 ③은 고친 그래프, 가중치는 학습한 그래프 (화면은 '다시 학습' 표시)."""
+    s = _studio_with_example()
+    d, g = s.data, _graph()
+    net = build_graph_model(g, d.length, d.n_out, seed=4).eval()
+    s.call("POST", "/api/model/check", {"graph": g})
+    web.set_trained(s, json.dumps(g), json.dumps({"epochs": 3}), json.dumps({"test_metric": 0.5, "metric_name": "accuracy"}))
+    g2 = json.loads(json.dumps(g))
+    g2["nodes"] = [dict(n, x=n.get("x", 0) + 40) for n in g2["nodes"]]       # ③에서 고침 (학습은 안 함)
+    s.call("POST", "/api/model/check", {"graph": g2})
+    p = tmp_path / "p.blocklearning"
+    p.write_bytes(web.project_bytes(s, _state_js(net)))
+    assert json.loads(zipfile.ZipFile(p).read("project.json"))["draft"] == g2
+    b = json.loads(web.open_project(web.WebStudio(), str(p)))["body"]
+    assert b["response"]["trained"] and b["response"]["graph"] == g2 and b["response"]["trained_graph"] == g
+    assert set(b["state"]) == {q[0] for st in b["plan"]["steps"] for q in st["params"]}   # 가중치는 학습한 그래프와 맞음
+
+
 def test_open_project_needs_data_when_not_example(tmp_path):
     from blocklearning.project import save_project
     p = tmp_path / "q.blocklearning"

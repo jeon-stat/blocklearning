@@ -2784,8 +2784,8 @@ function applyOpened(r) {                                // 연 프로젝트를 
   setGraph(r.graph);
   st.graphJson = sig(r.graph);
   st.trained = r.trained;
-  st.trainedJson = r.trained ? st.graphJson : "";
-  st.trainedGraph = r.trained ? r.graph : null;
+  st.trainedGraph = r.trained ? (r.trained_graph || r.graph) : null;   // 학습 뒤 ③에서 고친 그래프를 열면 '다시 학습' 표시
+  st.trainedJson = r.trained ? sig(st.trainedGraph) : "";
   if (r.trained && r.results && r.results.metric_name) { renderTrainResult(r.results); $("sample-box").hidden = false; showSample(); }
   applySettings(r.train_settings);
   st.runs = r.runs || [];

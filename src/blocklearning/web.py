@@ -179,7 +179,9 @@ def _opened(studio: Studio, pr: dict) -> dict:
     else:
         studio.model_graph = None
     studio.set_runs(pr)
-    res = {"graph": pr["graph"], "summary": d.summary(), "train_settings": pr["train_settings"], "results": pr["results"],
+    if state is not None and pr.get("draft"):              # 학습 뒤 ③에서 고친 그래프 (가중치는 학습한 그래프 pr["graph"])
+        studio.graph = pr["draft"]
+    res = {"graph": studio.graph, "trained_graph": pr["graph"] if state is not None else None, "summary": d.summary(), "train_settings": pr["train_settings"], "results": pr["results"],
            "trained": state is not None, "selection": studio.selection, "runs": studio.runs_view(),
            "predict_kinds": studio.predict_kinds(), "notice": notice}
     return {"response": _clean(res), "state": state, "plan": plan_}
@@ -284,7 +286,7 @@ def project_bytes(studio: Studio, state) -> bytes:
     buf = io.BytesIO()
     save_project(buf, graph, d.source, studio.train_settings, studio.strip_frozen(graph, _arrays(state)) if state is not None else None,
                  studio.results, studio.selection, runs=studio.runs, run_weights=studio.run_weights,
-                 current_run=studio.current_run)
+                 current_run=studio.current_run, draft=studio.graph if state is not None else None)
     return buf.getvalue()
 
 
@@ -386,7 +388,8 @@ def record_project(studio: Studio, state, name: str = "", with_data: bool = Fals
     buf = io.BytesIO()
     save_project(buf, graph, _portable_source(d.source), studio.train_settings,
                  studio.strip_frozen(graph, _arrays(state)) if state is not None else None, studio.results, studio.selection, extra, name,
-                 runs=studio.runs, run_weights=studio.run_weights, current_run=studio.current_run)
+                 runs=studio.runs, run_weights=studio.run_weights, current_run=studio.current_run,
+                 draft=studio.graph if state is not None else None)   # 학습 뒤 ③에서 고친 그래프도 함께
     return buf.getvalue()
 
 
