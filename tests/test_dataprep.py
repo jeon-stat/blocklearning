@@ -28,14 +28,14 @@ def test_segment_job_becomes_segmentation_data(tmp_path):
     root = _stage_folder(tmp_path)
     p = LabelProject.new(str(root), "v", [], str(tmp_path / "g.dllabel"), schema="segments", columns=["v", "w"])
     p.import_column("stage")
-    p.paint("c00.csv", 20, 30, None)                       # 칠하지 않은 곳: 그 부분이 든 창은 뺌
+    p.paint("c00.csv", 20, 30, None)                       # 칠하지 않은 곳: 정답 없음 (−1, 손실·성적에서 뺌)
     s = Studio()
     r = s._label_use(p, False, None)
     d = s.data
     assert d.task == "segmentation" and d.classes == ["A", "B", "C"] and d.source["group"] == 0
     assert d.source["channel_names"] == ["v", "w"]          # 값 열 두 개 = 채널 두 개
     L = d.source["length"]
-    assert L == 24 and len(d.X_train) + len(d.X_test) == 26 and d.source["empty_windows"] == 2   # 파일마다 앞 창 + 끝에 맞춘 창
+    assert L == 30 and len(d.X_train) + len(d.X_test) == 14 and d.source["ignored_steps"] == 10   # 파일 하나 = 창 하나 (길이가 모두 같음)
     assert (np.concatenate([d.y_train, d.y_test]) == 2).any()     # 끝에만 있는 상태 C도 들어감
     assert r["label_file"].endswith("_구간.csv")
     assert s.load_source(d.source)["task"] == "segmentation"   # 프로젝트 다시 열기

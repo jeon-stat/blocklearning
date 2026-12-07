@@ -3,6 +3,7 @@
 데이터: 신호를 길이 L의 창으로 자르고, 창 안 시점마다 상태 번호 (y: (창 수, L)).
 모델: 길이를 줄이지 않는 층들 → 출력 블록이 시점마다 1×1 합성곱으로 상태 점수 K개 → (K, L)을 펼친 K·L개 (상태가 먼저).
 손실: 시점마다 교차 엔트로피. 성적: 시점 정확도 (맞힌 시점 비율).
+정답이 없는 시점 (상태 −1, 데이터 준비에서 칠하지 않은 곳 등)은 손실·성적·혼동 행렬에서 뺀다 (평균은 정답 있는 시점 수로).
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from pathlib import Path
 import numpy as np
 
 MIN_TRAIN = 10          # 학습 창이 이보다 적으면 안 됨
+NONE = -1               # 정답 없는 시점의 상태 번호 (손실·성적에서 뺌)
+WHOLE_MAX = 512         # 기록 길이가 모두 같고 이 이하면 기본 창 = 기록 하나 통째
 N_SHOW = 4              # 결과 화면에 그릴 시험 창 (상태가 가장 많이 바뀌는 것부터)
 
 
@@ -63,16 +66,24 @@ def predicted(out: np.ndarray, n: int, K: int) -> np.ndarray:
     return np.asarray(out).reshape(n, K, -1).argmax(1)
 
 
+def accuracy(p, y):
+    """맞힌 시점의 비율 (정답 없는 시점은 세지 않음). 정답 있는 시점이 없으면 None."""
+    p, y = np.asarray(p), np.asarray(y)
+    ok = y >= 0
+    return float((p[ok] == y[ok]).mean()) if ok.any() else None
+
+
 def metric(out: np.ndarray, y: np.ndarray, K: int) -> float:
-    """시점 정확도: 맞힌 시점의 비율."""
+    """시점 정확도: 맞힌 시점의 비율 (정답 없는 시점은 뺌)."""
     y = np.asarray(y)
-    return float((predicted(out, len(y), K) == y).mean())
+    a = accuracy(predicted(out, len(y), K), y)
+    return float("nan") if a is None else a
 
 
 def torch_loss(out, target, K: int):
-    """시점마다 교차 엔트로피 (평균)."""
+    """시점마다 교차 엔트로피 (정답 있는 시점의 평균, 정답 −1은 뺌)."""
     import torch.nn.functional as F
-    return F.cross_entropy(out.reshape(len(target), K, -1), target)
+    return F.cross_entropy(out.reshape(len(target), K, -1), target, ignore_index=NONE)
 
 
 def runs(labels) -> list:
@@ -87,8 +98,8 @@ def runs(labels) -> list:
 
 
 def states_text(labels, classes: list, limit: int = 5) -> str:
-    """'대기 → 동작 1–10 → 긴 단계' (구간이 많으면 줄임)."""
-    names = [classes[r[0]] for r in runs(labels)]
+    """'대기 → 동작 1–10 → 긴 단계' (구간이 많으면 줄임, 정답 없는 구간은 건너뜀)."""
+    names = [classes[r[0]] for r in runs(labels) if r[0] >= 0]
     return " → ".join(names[:limit]) + (f" … (구간 {len(names)}개)" if len(names) > limit else "")
 
 
@@ -97,13 +108,14 @@ def result(out: np.ndarray, out_tr: np.ndarray, d) -> dict:
     K = len(d.classes)
     p = predicted(out, len(d.y_test), K)
     y = np.asarray(d.y_test)
+    ok = y >= 0                                             # 정답 없는 시점은 세지 않음
     cm = np.zeros((K, K), dtype=int)
-    np.add.at(cm, (y.ravel(), p.ravel()), 1)
+    np.add.at(cm, (y[ok], p[ok]), 1)
     rec = [None if cm[k].sum() == 0 else float(cm[k, k] / cm[k].sum()) for k in range(K)]
     order = np.argsort([-len(runs(r)) for r in y], kind="stable")[:N_SHOW]
     raw = d.raw(d.X_test)
     show = [{"index": int(i), "x": np.round(raw[i][:d.length], 4).tolist(), "truth": y[i].tolist(), "pred": p[i].tolist(),
-             "acc": float((p[i] == y[i]).mean())} for i in order]
+             "acc": accuracy(p[i], y[i])} for i in order]
     return {"confusion": cm.tolist(), "recall": rec, "seg_samples": show,
             "train_metric": metric(out_tr, d.y_train, K)}
 
@@ -119,12 +131,12 @@ def table(d, names: list, out: np.ndarray, truth=None) -> dict:
     rows = []
     for i, nm in enumerate(names):
         for j, k in enumerate(p[i]):
-            w.writerow([nm, j, d.classes[k]] + ([d.classes[int(t[i][j])]] if t is not None else []))
-        acc = None if t is None else float((p[i] == t[i]).mean())
+            w.writerow([nm, j, d.classes[k]] + ([d.classes[int(t[i][j])] if t[i][j] >= 0 else ""] if t is not None else []))
+        acc = None if t is None else accuracy(p[i], t[i])
         rows.append({"name": nm, "pred": states_text(p[i], d.classes), "label": None if t is None else states_text(t[i], d.classes),
                      "ok": None if acc is None else acc >= 0.9, "acc": acc, "seg_pred": p[i].tolist(),
                      "seg_truth": None if t is None else t[i].tolist()})
-    acc = None if t is None else float((p == t).mean())
+    acc = None if t is None else accuracy(p, t)
     summary = {"n": len(names), "task": "segmentation", "accuracy": acc, "classes": list(d.classes)}
     return {"summary": summary, "rows": rows, "shown": len(rows), "csv": "﻿" + buf.getvalue(), "has_label": t is not None}
 
@@ -133,8 +145,10 @@ def load_segment_csv(path: str, state_col=None, skip=None, length=None, normaliz
                      seed: int = 0, group=None, sheet=None):
     """긴 시계열 CSV·엑셀 (한 행 = 한 시점, 시간 순서) → 구간 분할 Dataset. state_col: 상태 열 번호 (없으면 마지막 열),
     값 열 = 나머지 숫자 열 (글자뿐인 열·skip은 안 씀, 여러 개면 채널). length: 창 길이 (없으면 시점 수에 맞춰), 겹치지 않게 자름.
-    group: 기록 번호 열 (여러 기록·파일을 한 표에 이어 붙였을 때): 창은 기록 안에서만 자르고, 상태가 빈 시점이 든 창은 뺌
-    (데이터 준비의 구간 정답: 칠하지 않은 곳). group이 없으면 빈 상태는 오류. sheet: 엑셀 시트 이름."""
+    group: 기록 번호 열 (여러 기록·파일을 한 표에 이어 붙였을 때): 창은 기록 안에서만 자르고, 기록 길이가 모두 같고
+    WHOLE_MAX 이하면 기본 창 = 기록 하나 통째. 상태가 빈 시점은 정답 없음(−1: 손실·성적에서 뺌), 상태가 모두 빈 창만 뺌
+    (데이터 준비의 구간 정답: 칠하지 않은 곳). group이 없으면 빈 상태는 오류 (한 기록 안의 빈 칸은 빠뜨린 것일 가능성이 큼).
+    sheet: 엑셀 시트 이름."""
     from blocklearning.data import DataError, Issue, _column_values, _numeric_columns, _num, _read_table
     name = Path(path).name
     names, rows = _read_table(path, sheet)
@@ -165,11 +179,14 @@ def load_segment_csv(path: str, state_col=None, skip=None, length=None, normaliz
     if len(uniq) > 50:
         raise DataError([Issue(None, None, f"상태가 {len(uniq)}가지 (50가지 넘음)", "상태 열이 맞는지 확인하세요 (숫자 측정값 열이 아니어야 함)")])
     idx = {v: k for k, v in enumerate(uniq)}
+    lens = {len(v) for v in runs.values()}
     T = int(np.median([len(v) for v in runs.values()])) if g is not None else len(rows)
     L = int(length) if length else int(min(512, max(32, (T // (4 if g is not None else 20)) // 8 * 8)))
     if g is not None and not length:
         L = max(8, min(L, T // 8 * 8 or T))                 # 짧은 기록: 창이 기록보다 길지 않게
-    Xs, Ys, empty = [], [], 0
+        if len(lens) == 1 and 8 <= T <= WHOLE_MAX and len(runs) >= MIN_TRAIN + 2:
+            L = T                                           # 기록 길이가 모두 같음: 기록 하나 = 창 하나 (기록이 너무 적으면 위 규칙)
+    Xs, Ys, empty, ignored = [], [], 0, 0
     for key, rs in runs.items():
         V = np.stack([_column_values(f"{name} {key}".strip(), names, rs, names[j]) for j in cols])
         y = np.asarray([idx.get((r[sc] if sc < len(r) else "").strip(), -1) for _, r in rs], dtype=np.int64)
@@ -178,14 +195,15 @@ def load_segment_csv(path: str, state_col=None, skip=None, length=None, normaliz
             starts.append(len(y) - L)
         for a in starts:
             yy = y[a:a + L]
-            if (yy < 0).any():                              # 상태가 빈 시점이 든 창 (정답을 다 칠하지 않은 곳)
+            if not (yy >= 0).any():                         # 상태가 모두 빈 창 (정답을 칠하지 않은 곳): 뺌
                 empty += 1
                 continue
+            ignored += int((yy < 0).sum())                  # 일부만 빈 창: 빈 시점은 정답 없음 (−1)
             Xs.append(np.concatenate([V[c, a:a + L] for c in range(len(cols))]))
             Ys.append(yy)
     n = len(Xs)
     if L < 8 or n < MIN_TRAIN + 2:
-        why = f" (상태가 빈 시점이 든 창 {empty}개는 뺌)" if empty else ""
+        why = f" (상태가 모두 빈 창 {empty}개는 뺌)" if empty else ""
         raise DataError([Issue(None, None, f"길이 {L} 창이 {n}개뿐임{why} (최소 {MIN_TRAIN + 2}개)",
                                "창 길이를 줄이거나, 더 긴 기록을 넣거나, 구간 정답을 더 칠하세요")])
     X, Y = np.stack(Xs), np.stack(Ys)
@@ -193,5 +211,6 @@ def load_segment_csv(path: str, state_col=None, skip=None, length=None, normaliz
     src = {"path": str(path), "task": "segmentation", "label_col": sc, "targets": [sc],
            "skip": [j for j in range(len(names)) if j not in used], "length": L, "columns": list(names),
            "channel_names": [names[j] for j in cols], "seed": seed,
-           **({"group": g} if g is not None else {}), **({"sheet": sheet} if sheet else {}), **({"empty_windows": empty} if empty else {})}
+           **({"group": g} if g is not None else {}), **({"sheet": sheet} if sheet else {}), **({"empty_windows": empty} if empty else {}),
+           **({"ignored_steps": ignored} if ignored else {})}
     return make_segment_dataset(X, Y, uniq, test_ratio=test_ratio, seed=seed, normalize=normalize, source=src, channels=len(cols))

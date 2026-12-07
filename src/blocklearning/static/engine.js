@@ -979,6 +979,7 @@ function aeMetric(out, X, y) {
 }
 // 손실 조립 (losses.py와 같은 식): 전체 = Σ w × 항. ctx: {seg, det, cw (클래스 가중치 — 정답 여러 개면 {정답 이름: 가중치}), reg,
 // heads (정답 여러 개의 머리: 정답 항은 head 이름으로 그 머리 칸·정답 열만, 정답 yb는 (B, 정답 수))}
+// 구간 분할의 정답 없는 시점 (상태 −1 → 원-핫이 모두 0): 0번 상태로 계산하고 무게 0, 평균은 정답 있는 시점 수로 (losses.py와 같음)
 function buildLoss(spec, ctx) {
   const cwOf = {};
   if (Array.isArray(ctx.cw)) cwOf[""] = tf.tensor1d(Float32Array.from(ctx.cw));
@@ -986,9 +987,10 @@ function buildLoss(spec, ctx) {
   const heads = ctx.heads ? Object.fromEntries(ctx.heads.map((h, j) => [h.name, [j, h]])) : null;
   const flat = (out, yb) => [out.reshape([-1, ctx.seg.n_cls, ctx.seg.length]).transpose([0, 2, 1]).reshape([-1, ctx.seg.n_cls]),
     yb.reshape([-1, ctx.seg.n_cls])];                      // 구간 분할: (B, K·L)·(B, L, K) → 시점마다 한 줄 (B·L, K)
-  const wmean = (per, oh, t, cwT) => {
-    if (!t.balance || !cwT) return per.mean();
-    const w = tf.matMul(oh, cwT.reshape([-1, 1])).reshape([-1]);
+  const wmean = (per, oh, t, cwT, keep) => {
+    if ((!t.balance || !cwT) && !keep) return per.mean();
+    let w = t.balance && cwT ? tf.matMul(oh, cwT.reshape([-1, 1])).reshape([-1]) : null;
+    w = w && keep ? w.mul(keep) : w || keep;
     return per.mul(w).sum().div(tf.maximum(w.sum(), 1e-12));
   };
   const term = (t, out, yb, net, rec) => {
@@ -1011,16 +1013,22 @@ function buildLoss(spec, ctx) {
     switch (t.term) {
       case "ce": case "focal": {
         // log-softmax = o − logΣexp(o): tf.logSoftmax의 기울기는 WebGL에서 묶음 크기가 홀수 등일 때 NaN이 됨
-        const [p, oh] = seg ? flat(o, y) : [o, y], K = p.shape[1], logp = p.sub(tf.logSumExp(p, 1, true));
+        let [p, oh] = seg ? flat(o, y) : [o, y], keep = null;
+        const K = p.shape[1], logp = p.sub(tf.logSumExp(p, 1, true));
+        if (seg) {                                          // 정답 없는 시점: 원-핫을 0번 상태로 (torch의 clamp_min(0)), 무게 keep = 0
+          keep = oh.sum(1);
+          oh = oh.add(tf.scalar(1).sub(keep).reshape([-1, 1]).mul(tf.oneHot(tf.tensor1d([0], "int32"), K).toFloat()));
+        }
         if (t.term === "ce") {
           const sm = t.smooth || 0, q = oh.mul(1 - sm).add(sm / K);
-          return wmean(q.mul(logp).sum(1).neg(), oh, t, cwT);
+          return wmean(q.mul(logp).sum(1).neg(), oh, t, cwT, keep);
         }
         const lp = oh.mul(logp).sum(1);
-        return wmean(tf.pow(tf.relu(tf.scalar(1).sub(tf.exp(lp))), t.gamma).mul(lp).neg(), oh, t, cwT);
+        return wmean(tf.pow(tf.relu(tf.scalar(1).sub(tf.exp(lp))), t.gamma).mul(lp).neg(), oh, t, cwT, keep);
       }
       case "dice": {
-        const K = ctx.seg.n_cls, p = tf.softmax(o.reshape([-1, K, ctx.seg.length]).transpose([0, 2, 1]));   // (B, L, K)
+        const K = ctx.seg.n_cls, keep = y.sum(2, true);          // 정답 없는 시점 (원-핫이 모두 0): 예측도 세지 않음
+        const p = tf.softmax(o.reshape([-1, K, ctx.seg.length]).transpose([0, 2, 1])).mul(keep);   // (B, L, K)
         const inter = p.mul(y).sum([0, 1]), tot = p.sum([0, 1]).add(y.sum([0, 1]));
         return tf.scalar(1).sub(inter.mul(2).add(1).div(tot.add(1))).mean();
       }
@@ -1070,16 +1078,23 @@ function multiMetric(out, y, heads, nOut) {
   return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
 }
 
-// 구간 분할 (segment.py와 같음): 시점 정확도. out은 창마다 (상태 K, 길이 L)을 펼친 것
+// 구간 분할 (segment.py와 같음): 시점 정확도 (정답 없는 시점 −1은 세지 않음). out은 창마다 (상태 K, 길이 L)을 펼친 것
 function segMetric(out, y, K, L) {
   const n = y.length / L;
-  let ok = 0;
+  let ok = 0, m = 0;
   for (let i = 0; i < n; i++) for (let t = 0; t < L; t++) {
+    if (y[i * L + t] < 0) continue;
     let b = 0;
     for (let k = 1; k < K; k++) if (out[(i * K + k) * L + t] > out[(i * K + b) * L + t]) b = k;
+    m++;
     if (b === y[i * L + t]) ok++;
   }
-  return ok / (n * L);
+  return m ? ok / m : NaN;
+}
+// 구간 분할의 기본 손실 (segment.torch_loss와 같음): 시점마다 교차 엔트로피, 정답 없는 시점 (원-핫이 모두 0)은 빼고 정답 있는 시점의 평균
+function segCE(yb, logits) {
+  const per = yb.mul(logits.sub(tf.logSumExp(logits, -1, true))).sum(-1).neg();
+  return per.sum().div(tf.maximum(yb.sum(), 1e-12));
 }
 function argmax(out, i, k) { let b = 0; for (let j = 1; j < k; j++) if (out[i * k + j] > out[i * k + b]) b = j; return b; }
 function confusion(out, y, k) {
@@ -1204,7 +1219,7 @@ async function train(plan, d, s, onEpoch, isCancelled) {
     ? net.kl.reduce((a, [b, k]) => a.add(k.mul(b / yb.shape[1])), loss) : loss);
   const lossOf = (out, yb, rec) => (custom ? custom(out, yb, net, rec).total
     : det ? detLoss(out, yb, det.grid, det.per_cell)
-    : seg ? tf.losses.softmaxCrossEntropy(yb, out.reshape([-1, seg.n_cls, seg.length]).transpose([0, 2, 1]))   // 시점마다
+    : seg ? segCE(yb, out.reshape([-1, seg.n_cls, seg.length]).transpose([0, 2, 1]))   // 시점마다
     : reg ? tf.losses.meanSquaredError(yb, out) : tf.losses.softmaxCrossEntropy(yb, out));
   // 가장 좋은 epoch·조기 종료 (jobs.fit과 같음): 학습 몫의 10%를 검증 몫으로 떼어 검증 손실(탐지는 검증 mAP)로 고름
   const ctr = labTr ? tf.tensor1d(labTr, "int32") : null;
@@ -1522,7 +1537,7 @@ function topProbs(out, classes, k = 5) {
     .map(([j, p]) => ({ name: String(classes[j]), p: Math.round(p * 1e6) / 1e6 }));
 }
 
-const API = { Net, train, fitDistance, segMetric, buildLoss, multiMetric, saliency, ensurePretrained, setPretrained, frozenHead, toInput, metric, confusion, regressionView, thin, attnView, topProbs, onCpu, checkedPredict, distrustGpu, onSafe, ACT, tf, fcMetric, aeScores, aeAuc, aeMetric,
+const API = { Net, train, fitDistance, segMetric, segCE, buildLoss, multiMetric, saliency, ensurePretrained, setPretrained, frozenHead, toInput, metric, confusion, regressionView, thin, attnView, topProbs, onCpu, checkedPredict, distrustGpu, onSafe, ACT, tf, fcMetric, aeScores, aeAuc, aeMetric,
   DET, detLoss, detDecode, detAP, detPR, detMetric, detResult, genMetric, optimConfig, optimStep, lrAt, OPT_MOMENTUM,
   SCHED, T_STEPS, genKind, condClasses, genPredict };
 if (typeof module !== "undefined") module.exports = API;

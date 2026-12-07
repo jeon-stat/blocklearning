@@ -6,6 +6,7 @@
 PyTorch(여기·jobs.fit)·웹 엔진(static/engine.js buildLoss)·내보내는 코드(codegen)가 같은 식을 쓴다.
 교차 엔트로피·Focal은 직접 계산: 샘플(시점)마다 −Σ q·log p (q = 라벨 스무딩한 정답), 클래스 가중치를 쓰면
 Σ w·손실 / Σ w (정답 클래스의 가중치로 가중 평균).
+구간 분할에서 정답이 −1인 시점 (정답 없음)은 모든 항에서 뺀다: 평균은 정답 있는 시점 수로, Dice는 그 시점의 예측도 세지 않음.
 """
 from __future__ import annotations
 
@@ -98,8 +99,9 @@ def is_default(spec: list, task: str, heads: list = None) -> bool:
 
 
 def class_weights(y, K: int) -> np.ndarray:
-    """드문 클래스를 무겁게: 가중치 = 전체 수 / (K × 그 클래스 수). 없는 클래스는 0."""
-    c = np.bincount(np.asarray(y).astype(np.intp).ravel(), minlength=K).astype(np.float64)   # intp: 웹(Pyodide, 32비트)의 bincount는 int64를 못 받음
+    """드문 클래스를 무겁게: 가중치 = 전체 수 / (K × 그 클래스 수). 없는 클래스는 0. 정답 없음(−1)은 세지 않음."""
+    y = np.asarray(y).astype(np.intp).ravel()
+    c = np.bincount(y[y >= 0], minlength=K).astype(np.float64)   # intp: 웹(Pyodide, 32비트)의 bincount는 int64를 못 받음
     w = np.where(c > 0, c.sum() / (K * np.maximum(c, 1)), 0.0)
     return w.astype(np.float32)
 
@@ -120,24 +122,26 @@ def label(t: dict) -> str:
 
 # ---------------------------------------------------------------- PyTorch
 
-def _ce(logp, t, K, smooth, cw):
+def _mean(per, t, cw, keep):
+    """시점(샘플)마다 손실 → 평균. cw: 정답 클래스의 가중치로 가중 평균, keep: 정답 있는 시점 1·없는 시점 0 (구간 분할)."""
+    if cw is None and keep is None:
+        return per.mean()
+    w = keep if cw is None else cw[t] if keep is None else cw[t] * keep
+    return (per * w).sum() / w.sum().clamp_min(1e-12)
+
+
+def _ce(logp, t, K, smooth, cw, keep=None):
     """logp (M, K) · 정답 t (M,) → 가중 평균 교차 엔트로피 (라벨 스무딩)."""
     import torch
     q = torch.nn.functional.one_hot(t, K).to(logp.dtype) * (1 - smooth) + smooth / K
     per = -(q * logp).sum(1)
-    if cw is None:
-        return per.mean()
-    w = cw[t]
-    return (per * w).sum() / w.sum().clamp_min(1e-12)
+    return _mean(per, t, cw, keep)
 
 
-def _focal(logp, t, K, gamma, cw):
+def _focal(logp, t, K, gamma, cw, keep=None):
     lp = logp.gather(1, t[:, None])[:, 0]
     per = -((1 - lp.exp()).clamp_min(0) ** gamma) * lp
-    if cw is None:
-        return per.mean()
-    w = cw[t]
-    return (per * w).sum() / w.sum().clamp_min(1e-12)
+    return _mean(per, t, cw, keep)
 
 
 def build(spec: list, task: str, n_cls: int = 0, cw=None, det=None, seg_K: int = 0, heads: list = None):
@@ -166,16 +170,21 @@ def build(spec: list, task: str, n_cls: int = 0, cw=None, det=None, seg_K: int =
             else:
                 out, y = out[:, 0], y[:, j]
         if n in ("ce", "focal"):
-            if task == "segmentation":
+            keep = None
+            if task == "segmentation":                      # 정답 없는 시점 (−1): 0번 상태로 계산하고 무게 0
                 logp = F.log_softmax(out.reshape(len(y), seg_K, -1), 1).transpose(1, 2).reshape(-1, seg_K)
                 yy, K = y.reshape(-1), seg_K
+                keep, yy = (yy >= 0).to(logp.dtype), yy.clamp_min(0)
             else:
                 logp, yy = F.log_softmax(out, 1), y
             w = w if t.get("balance") else None
-            return _ce(logp, yy, K, t.get("smooth", 0.0), w) if n == "ce" else _focal(logp, yy, K, t["gamma"], w)
+            return (_ce(logp, yy, K, t.get("smooth", 0.0), w, keep) if n == "ce"
+                    else _focal(logp, yy, K, t["gamma"], w, keep))
         if n == "dice":                                     # 상태마다 1 − (2·겹침 + 1) / (예측 합 + 정답 합 + 1), 평균
             p = F.softmax(out.reshape(len(y), seg_K, -1), 1)
-            oh = F.one_hot(y, seg_K).permute(0, 2, 1).to(p.dtype)
+            keep = (y >= 0).to(p.dtype)[:, None, :]             # 정답 없는 시점은 예측도 세지 않음
+            oh = F.one_hot(y.clamp_min(0), seg_K).permute(0, 2, 1).to(p.dtype) * keep
+            p = p * keep
             inter, tot = (p * oh).sum((0, 2)), p.sum((0, 2)) + oh.sum((0, 2))
             return (1 - (2 * inter + 1) / (tot + 1)).mean()
         if n == "mse":

@@ -54,16 +54,19 @@ const DET_COLORS = ["#e11d48", "#2563eb", "#16a34a", "#d97706", "#1f5fd1", "#089
 const TASK_NAME = { generation: "생성", multi: "여러 정답", classification: "분류", regression: "회귀", detection: "객체 탐지", forecast: "시계열 예측", anomaly: "이상 탐지",
   segmentation: "구간 분할" };
 const SEG_COLORS = ["#94a3b8", "#1f5fd1", "#14b8a6", "#f97316", "#e11d48", "#a855f7", "#22c55e", "#eab308", "#0ea5e9", "#78716c"];
+const SEG_NONE = "#e3e6eb";                               // 정답 없는 시점 (상태 −1)
 function segStrip(states, w = 240, h = 9) {              // 시점마다 상태 → 색 띠 (같은 상태가 이어지면 한 칸)
   const L = states.length;
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="seg-strip">`;
   for (let i = 0, j = 0; i < L; i = j) {
     while (j < L && states[j] === states[i]) j++;
-    s += `<rect x="${((i * w) / L).toFixed(2)}" y="0" width="${(((j - i) * w) / L).toFixed(2)}" height="${h}" fill="${SEG_COLORS[states[i] % SEG_COLORS.length]}"/>`;
+    s += `<rect x="${((i * w) / L).toFixed(2)}" y="0" width="${(((j - i) * w) / L).toFixed(2)}" height="${h}" fill="${states[i] < 0 ? SEG_NONE : SEG_COLORS[states[i] % SEG_COLORS.length]}"/>`;
   }
   return s + "</svg>";
 }
-const segLegend = (names) => `<p class="muted fc-legend">${names.map((n, k) => `<span style="color:${SEG_COLORS[k % SEG_COLORS.length]}">■</span> ${esc(n)}`).join(" · ")}</p>`;
+const segLegend = (names, none) => `<p class="muted fc-legend">${names.map((n, k) => `<span style="color:${SEG_COLORS[k % SEG_COLORS.length]}">■</span> ${esc(n)}`).join(" · ")}` +
+  (none ? ` · <span style="color:${SEG_NONE}">■</span> 정답 없음` : "") + `</p>`;
+const segHasNone = (rows) => rows.some((r) => r && r.some((v) => v < 0));
 // 성적 글자: 정확도·mAP는 %, R²·AUC는 0–1, 복원 오차는 그대로 (낮을수록 좋음)
 function metricText(name, v) {
   if (v === null || v === undefined || Number.isNaN(v)) return "-";
@@ -792,7 +795,7 @@ function onData(s) {
       `<p class="muted fc-legend"><span style="color:${FC_COLORS.hist}">━</span> 모델이 보는 지난 값 · <span style="color:${FC_COLORS.y}">━</span> 맞힐 다음 값</p>`
     : seg
     ? s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${svgChannels(p.values, s.channels, 240, 60)}${segStrip(p.states, 240)}</div>`).join("") +
-      segLegend(s.classes) + chLegend(s.channel_names)
+      segLegend(s.classes, segHasNone(s.preview.map((p) => p.states))) + chLegend(s.channel_names)
     : s.preview.map((p) => `<div class="pv"><div class="lab">${esc(p.label)}</div>${svgChannels(p.values, s.channels, 240, 60)}</div>`).join("") +
       chLegend(s.channel_names);
   renderAutoTask();
@@ -911,9 +914,10 @@ $("btn-role-reload").onclick = () => {
   const grp = pick("group");
   if (grp.length && pick("target").length !== 1) return showMessage("샘플 번호로 묶을 때는 정답 열을 하나만 고르세요", "열 이름을 눌러 '정답'을 하나만 남기세요");
   const sameGroup = grp.length && st.summary.columns[grp[0]].role === "group";   // 묶음이 그대로면 길이 칸 값을 씀
+  const keepGroup = (grp.length ? grp[0] : -1) === st.summary.columns.findIndex((c) => c.role === "group");   // 구간 분할: 묶음이 바뀌면 창 길이를 다시 짐작
   loadData({ roles_reload: { targets: pick("target"), skip: pick("skip"), channels: Number($("role-channels").value) || 1,
     group: grp.length ? grp[0] : null,
-    length: st.summary.task === "segmentation" || sameGroup ? Number($("role-length").value) || 0 : 0 } });
+    length: (st.summary.task === "segmentation" && keepGroup) || sameGroup ? Number($("role-length").value) || 0 : 0 } });
 };
 function renderFcBox(s) {                               // 예측 데이터: 맞힐 열·입력·예측 길이·간격을 바꿔 다시 만들기
   const fc = s.forecast;
@@ -1437,7 +1441,7 @@ function renderSegResult(r) {                             // 구간 분할: 시�
   $("det-box").hidden = false;
   $("det-box").innerHTML = `<h3>test 창 (상태가 많이 바뀌는 것)</h3><div class="seg-gallery">` + r.seg_samples.map((p) =>
     `<div class="fc-card">${svgLine(p.x, 300, 60)}${segStrip(p.truth, 300)}${segStrip(p.pred, 300)}<div class="muted">맞힌 시점 ${pct(p.acc)}</div></div>`).join("") +
-    `</div><p class="muted fc-legend">띠: 위 = 정답, 아래 = 예측</p>` + segLegend(names);
+    `</div><p class="muted fc-legend">띠: 위 = 정답, 아래 = 예측</p>` + segLegend(names, segHasNone(r.seg_samples.map((p) => p.truth)));
 }
 function renderMultiResult(r, pick = 0) {                  // 정답 여러 개: 정답마다 성적 탭 → 그 정답의 혼동 행렬·산점도
   st.multiResult = r;
@@ -2338,7 +2342,7 @@ function renderPredictSeg(r) {                          // 구간 분할: 창마
   $("predict-table").innerHTML = `<tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>` + r.rows.map((x) =>
     `<tr data-i="${x.index}"><td>${esc(x.name)}</td><td class="seg-cell">${segStrip(x.seg_pred, 200)}<div>${esc(x.pred)}</div></td>` +
     (r.has_label ? `<td class="seg-cell">${segStrip(x.seg_truth, 200)}<div>${esc(x.label)}</div></td><td>${pct(x.acc)}</td>` : "") + `</tr>`).join("");
-  $("predict-note").innerHTML = segLegend(s.classes);
+  $("predict-note").innerHTML = segLegend(s.classes, r.has_label && segHasNone(r.rows.map((x) => x.seg_truth)));
   $("predict-result").hidden = false;
 }
 function renderPredictMulti(r) {                        // 정답 여러 개: 샘플마다 정답마다의 예측 (정답이 있으면 함께)

@@ -467,7 +467,7 @@ def to_pytorch(graph: dict, length: int, n_out: int, image: tuple = None, data_i
         lines += _torch_loss_code(custom, task, plan.n_out if task == "classification" else (seq or {}).get("n_cls", 0),
                                   tr.get("class_weights"), (data_info or {}).get("heads"))
     if seq:                                                    # 구간 분할: 시점마다 교차 엔트로피
-        loss, ytype = f"lambda out, t: F.cross_entropy(out.reshape(len(t), {seq['n_cls']}, -1), t)", "torch.long"
+        loss, ytype = f"lambda out, t: F.cross_entropy(out.reshape(len(t), {seq['n_cls']}, -1), t, ignore_index=-1)", "torch.long"
     elif task in ("regression", "forecast", "anomaly", "multi", "generation"):   # 이상 탐지·생성은 y = X (입력을 되살림)
         loss, ytype = "nn.MSELoss()", "torch.float32"
     else:
@@ -659,7 +659,7 @@ def _y_doc(task: str) -> str:
     return {"regression": "정답 값", "forecast": "다음 값들 (샘플, 예측 길이)", "anomaly": "X를 펼친 것 (샘플, 값 수) — 정상만 넣으세요",
             "generation": "X를 펼친 것 (샘플, 값 수) — 입력을 되살리도록 학습",
             "multi": "정답 표 (샘플, 정답 수): 분류 정답은 클래스 번호, 값 정답은 숫자",
-            "segmentation": "시점마다 상태 번호 (샘플, 길이)"}.get(task, "정답 클래스 번호")
+            "segmentation": "시점마다 상태 번호 (샘플, 길이), 정답 없는 시점은 -1 (손실에서 뺌)"}.get(task, "정답 클래스 번호")
 
 
 def _heads_code(heads: list) -> list:
@@ -697,19 +697,26 @@ def _torch_loss_code(spec: list, task: str, K: int, cw, heads: Optional[list] = 
                 out.append(f"    o, yh = out[:, {s}], y[:, {j}]                     # 정답 '{h['name']}'")
             O, Y, CW = "o", "yh", f"CLASS_WEIGHTS[{h['name']!r}]"
         if n in ("ce", "focal"):
-            out.append(f"    logp = F.log_softmax({O}.reshape(len({Y}), {KK}, -1), 1).transpose(1, 2).reshape(-1, {KK}); yt = {Y}.reshape(-1)"
-                       if seg else f"    logp, yt = F.log_softmax({O}, 1), {Y}")
+            if seg:                                            # 정답 없는 시점 (-1): 0번 상태로 계산하고 무게 0
+                out += [f"    logp = F.log_softmax({O}.reshape(len({Y}), {KK}, -1), 1).transpose(1, 2).reshape(-1, {KK}); yt = {Y}.reshape(-1)",
+                        "    keep, yt = (yt >= 0).float(), yt.clamp_min(0)          # 정답 없는 시점(-1)은 손실에서 뺌"]
+            else:
+                out.append(f"    logp, yt = F.log_softmax({O}, 1), {Y}")
             if n == "ce":
                 sm = t.get("smooth", 0.0)
                 out += [f"    q = F.one_hot(yt, {KK}).float() * {1 - sm} + {sm / KK}", "    per = -(q * logp).sum(1)"]
             else:
                 out += ["    lp = logp.gather(1, yt[:, None])[:, 0]", f"    per = -((1 - lp.exp()).clamp_min(0) ** {t['gamma']}) * lp"]
             if t.get("balance") and cw:
-                out += [f"    cw = {CW}.to(out.device)[yt]", "    v = (per * cw).sum() / cw.sum().clamp_min(1e-12)"]
+                out += [f"    cw = {CW}.to(out.device)[yt]" + (" * keep" if seg else ""), "    v = (per * cw).sum() / cw.sum().clamp_min(1e-12)"]
+            elif seg:
+                out.append("    v = (per * keep).sum() / keep.sum().clamp_min(1e-12)")
             else:
                 out.append("    v = per.mean()")
         elif n == "dice":
-            out += [f"    p = F.softmax({O}.reshape(len({Y}), {KK}, -1), 1)", f"    oh = F.one_hot({Y}, {KK}).permute(0, 2, 1).float()",
+            out += [f"    keep = ({Y} >= 0).float()[:, None, :]                  # 정답 없는 시점(-1)은 예측도 세지 않음",
+                    f"    p = F.softmax({O}.reshape(len({Y}), {KK}, -1), 1) * keep",
+                    f"    oh = F.one_hot({Y}.clamp_min(0), {KK}).permute(0, 2, 1).float() * keep",
                     "    v = (1 - (2 * (p * oh).sum((0, 2)) + 1) / (p.sum((0, 2)) + oh.sum((0, 2)) + 1)).mean()"]
         elif n == "mse":
             out.append(f"    v = (({O} - {Y}) ** 2).mean()")
@@ -1173,9 +1180,13 @@ def to_keras(graph: dict, length: int, n_out: int, image: tuple = None, data_inf
         K = next(s.cfg for s in plan.steps if s.type == "output" and s.cfg.get("head") == "seq")["n_cls"]
         helpers += ["", "", f"N_STATES = {K}", "", "",
                     "def seg_loss(target, out):",
-                    '    """시점마다 교차 엔트로피 (BlockLearning과 같음). out: (상태 수 × 길이)를 상태가 먼저 펼친 것, target: (샘플, 길이) 상태 번호."""',
+                    '    """시점마다 교차 엔트로피 (BlockLearning과 같음). out: (상태 수 × 길이)를 상태가 먼저 펼친 것, target: (샘플, 길이) 상태 번호.',
+                    '    정답 없는 시점 (-1)은 빼고 정답 있는 시점의 평균."""',
                     "    o = tf.transpose(tf.reshape(out, (-1, N_STATES, tf.shape(target)[1])), (0, 2, 1))",
-                    "    return tf.reduce_mean(keras.losses.sparse_categorical_crossentropy(tf.cast(target, tf.int32), o, from_logits=True))"]
+                    "    t = tf.cast(target, tf.int32)",
+                    "    keep = tf.cast(t >= 0, o.dtype)",
+                    "    per = keras.losses.sparse_categorical_crossentropy(tf.maximum(t, 0), o, from_logits=True)",
+                    "    return tf.reduce_sum(per * keep) / tf.maximum(tf.reduce_sum(keep), 1e-12)"]
         loss, metric = "seg_loss", "[]"
     else:
         loss, metric = "keras.losses.SparseCategoricalCrossentropy(from_logits=True)", '["accuracy"]'
