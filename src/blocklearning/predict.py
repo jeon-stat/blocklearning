@@ -93,7 +93,7 @@ def read_new(d, b: dict) -> dict:
         e = example_new(d)
         Xn = ((np.asarray(e["X"], dtype=np.float64) - d.mean) / d.std).astype(np.float32)
         return {"names": e["names"], "X": Xn, "labels": e["labels"], "truth": e["truth"], "pcm": e.get("pcm")}
-    pcm = None
+    pcm = recipe = truth = None
     if d.task == "forecast":
         if not b.get("path"):
             raise _err("시계열 예측은 긴 시계열 CSV로 예측함", "한 행 = 한 시점인 CSV를 고르세요 (학습 때와 같은 값 열)")
@@ -139,8 +139,11 @@ def read_new(d, b: dict) -> dict:
                                                     src.get("resample", "interp"))
         if mode != "folders":
             labels = None
+    elif b.get("path") and d.task == "segmentation":            # 구간 분할: 긴 CSV를 학습 때 창 길이로 잘라 창마다 (상태 열이 있으면 정답)
+        names, X, truth, recipe = _read_csv_recipe(d, str(b["path"]), _read_segment_csv)
+        labels = None
     elif b.get("path"):
-        names, X, labels = _read_csv(d, str(b["path"]))
+        names, X, labels, recipe = _read_csv_recipe(d, str(b["path"]))
     else:
         raise _err("예측할 데이터가 없음", "CSV 파일이나 폴더를 고르세요")
     if not len(X):
@@ -152,7 +155,60 @@ def read_new(d, b: dict) -> dict:
     Xn = ((X - d.mean) / d.std).astype(np.float32)
     if labels is not None:
         labels = [str(v) for v in labels]
-    return {"names": list(names), "X": Xn, "labels": labels, "pcm": pcm}
+    out = {"names": list(names), "X": Xn, "labels": labels, "pcm": pcm}
+    if truth is not None:
+        out["truth"] = truth
+    if recipe:
+        out["recipe"] = recipe
+    return out
+
+
+def _read_csv_recipe(d, path: str, reader=None) -> tuple:
+    """표 다듬기 결과로 학습했으면 원본 모양 파일에 같은 단계를 먼저 (tablework.for_predict) → reader(기본 _read_csv) + 적용 정보."""
+    reader = reader or _read_csv
+    recipe = (d.source or {}).get("tablework")
+    if not recipe:
+        return (*reader(d, path), None)
+    from blocklearning import tablework
+    import os
+    p, info = tablework.for_predict(recipe, path, need=_needed_cols(d))
+    try:
+        names, X, labels = reader(d, p)
+        if info and p != path and reader is _read_csv:
+            names = _sample_names(recipe, p, names)
+        return names, X, labels, info
+    finally:
+        if p != path:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def _sample_names(recipe: dict, path: str, names: list) -> list:
+    """표 다듬기 결과에 샘플 번호 열(요약 뒤에는 보통 열로 남음)이 있으면 행 이름 = 그 값 (겹치거나 수가 다르면 그대로)."""
+    from blocklearning import tablework
+    key = tablework._follow(recipe.get("group"), recipe.get("steps") or [])
+    try:
+        t = tablework.read(path)
+    except Exception:
+        return names
+    if not key or key not in t.names:
+        return names
+    col = [str(v) for v in t.col(key)]
+    return col if len(col) == len(names) and len(set(col)) == len(col) and all(col) else names
+
+
+def _needed_cols(d) -> list:
+    """CSV로 학습한 모델이 새 파일에서 이름으로 찾는 열 (입력 열·샘플 번호 열·값 열)."""
+    src = d.source or {}
+    cols = list(src.get("columns") or [])
+    out = [x["name"] for x in src.get("inputs") or [] if isinstance(x, dict) and x.get("name")]
+    out += list(src.get("values") or []) + list(src.get("channel_names") or [])
+    g = src.get("group")
+    if g is not None and g < len(cols):
+        out.append(cols[g])
+    return list(dict.fromkeys(out))
 
 
 def _read_forecast(d, path: str) -> tuple:
@@ -255,6 +311,63 @@ def _read_long_csv(src: dict, numbered: list) -> tuple:
     lab = names.index(lname) if lname in names else None
     ids, X, labels, _ = long_samples(rows, names, names.index(gname), [names.index(v) for v in values], lab, src.get("length"))
     return [str(k) for k in ids], X, (labels if labels and any(labels) else None)
+
+
+def _read_segment_csv(d, path: str) -> tuple:
+    """구간 분할 모델: 긴 CSV (한 행 = 한 시점) → (창 이름, 창 값 (n, C·L), 시점마다 정답 (n, L) 또는 None).
+    학습(segment.load_segment_csv)처럼 기록 번호 열이 있으면 기록마다, 겹치지 않게 L씩 자르고 끝에 맞춘 창을 하나 더.
+    값 열은 머리글의 이름으로 (없으면 학습 CSV와 같은 자리), 상태 열이 있으면 그 상태가 정답 (모르는 상태·빈 칸은 정답 없음)."""
+    from blocklearning.data import _column_values
+    src = d.source or {}
+    numbered = _read_rows(path, src.get("sheet"))
+    if not numbered:
+        raise _err("파일이 비어 있음", "한 행 = 한 시점인 CSV를 고르세요")
+    cols, chans = list(src.get("columns") or []), list(src.get("channel_names") or [])
+    if not chans:
+        raise _err("이 모델은 CSV로 학습하지 않았음", "예시 데이터로 추론하세요")
+    g = src.get("group")
+    gname = cols[g] if g is not None and g < len(cols) else None
+    sname = cols[src["label_col"]] if src.get("label_col") is not None and src["label_col"] < len(cols) else None
+    first = numbered[0][1]
+    if all(c in first for c in chans):
+        names, rows = first, numbered[1:]
+    elif cols and len(first) == len(cols):
+        names, rows = cols, numbered[1:] if _has_header(numbered) else numbered
+    else:
+        miss = [c for c in chans if c not in first]
+        raise _err(f"값 열 {', '.join(repr(c) for c in miss[:5])}이(가) 없음",
+                   "학습 때처럼 한 행이 한 시점이고, 같은 열 이름의 머리글이 있는 CSV·엑셀을 고르세요")
+    if gname is not None and gname not in names:
+        raise _err(f"기록 번호 열 '{gname}'이(가) 없음", "학습 때와 같은 기록 번호 열이 있는 CSV를 고르세요")
+    L = int(src.get("length") or d.length)
+    gj = names.index(gname) if gname is not None else None
+    sj = names.index(sname) if sname in names else None
+    runs: dict = {}
+    for rn, r in rows:
+        runs.setdefault("" if gj is None else (r[gj] if gj < len(r) else "").strip(), []).append((rn, r))
+    idx = {str(c): k for k, c in enumerate(d.classes)}
+    out_n, Xs, Ts, short = [], [], [], []
+    base = path.replace("\\", "/").split("/")[-1]
+    for key, rs in runs.items():
+        if len(rs) < L:
+            short.append(key)
+            continue
+        V = np.stack([_column_values(f"{base} {key}".strip(), names, rs, c) for c in chans])
+        y = None if sj is None else np.asarray([idx.get((r[sj] if sj < len(r) else "").strip(), -1) for _, r in rs], dtype=np.int64)
+        starts = list(range(0, len(rs) - L + 1, L))
+        if len(rs) % L:
+            starts.append(len(rs) - L)
+        for a in starts:
+            out_n.append(f"{key} · {a + 1}–{a + L}" if key else f"{a + 1}–{a + L}")
+            Xs.append(np.concatenate([V[c, a:a + L] for c in range(len(chans))]))
+            Ts.append(None if y is None else y[a:a + L])
+    if not Xs:
+        raise _err(f"시점이 {L}개보다 짧음" + (f" (기록 {len(short)}개 모두)" if gj is not None else ""),
+                   f"이 모델은 {L}개 시점씩 보고 나눔: 더 긴 기록을 넣으세요")
+    truth = None
+    if sj is not None and any((t >= 0).any() for t in Ts):
+        truth = np.stack(Ts)
+    return out_n, np.stack(Xs), truth
 
 
 def _read_csv_values(d, numbered: list) -> tuple:
@@ -544,8 +657,8 @@ def new_data_kinds(d) -> list:
     ex = ["example"] if (d.source or {}).get("example") else []   # 예시 데이터: 학습·시험에 쓰지 않은 10개
     if d.task == "forecast":
         return ex + ["csv"]
-    if d.task == "segmentation":
-        return ex
+    if d.task == "segmentation":                            # CSV로 학습: 같은 모양의 긴 CSV
+        return ex + (["csv"] if (d.source or {}).get("channel_names") else [])
     if d.task == "multi":                                   # 정답 열이 여럿인 CSV는 ② 역할 표가 생기면
         return ex + (["rows"] if _n_inputs(d) <= 40 else [])
     if d.audio:                                             # 소리: 녹음 (브라우저 마이크) · 소리 폴더

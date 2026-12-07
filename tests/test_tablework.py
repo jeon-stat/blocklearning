@@ -158,8 +158,7 @@ def test_fill_per_sample_off_and_state_follows():
     r = tw.new_recipe(group="g", state="s", steps=[{"op": "rename", "col": "s", "to": "phase"}])
     _, rep = tw.apply(_t(rows), r)
     assert rep["state"] == "phase" and rep["steps"][0]["n_cols"] == 3
-    with pytest.raises(DataError):
-        tw.apply(_t(rows), tw.new_recipe(state="없음"))
+    assert tw.apply(_t(rows), tw.new_recipe(state="없음"))[1]["state"] is None    # 없는 상태 열은 없는 것으로 (식·잇기로 생길 열일 수 있음)
 
 
 def test_apply_until_stops_before_bad_step():
@@ -233,7 +232,7 @@ def test_recipe_json_roundtrip(tmp_path):
     again = tw.load_recipe(moved / "r.dltable")
     assert again["source"] == str((moved / src.name).resolve()) and tw.run_recipe(again)[0].rows() == b.rows()
     with pytest.raises(DataError):
-        tw.parse_recipe('{"version": 1, "steps": [{"op": "melt"}]}')
+        tw.parse_recipe('{"version": 1, "steps": [{"op": "transpose"}]}')
     with pytest.raises(DataError):
         tw.parse_recipe('{"version": 99, "steps": []}')
     with pytest.raises(DataError):

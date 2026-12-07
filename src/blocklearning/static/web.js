@@ -7,7 +7,7 @@
 const PY_VERSION = "0.27.7";
 const BASE = "src/blocklearning/";
 const PY_FILES = ["__init__.py", "analysis.py", "anomaly.py", "blocks.py", "codegen.py", "core.py", "data.py", "detect.py", "forecast.py", "generate.py", "graph.py", "jobs.py", "layers.py", "audio.py", "losses.py", "nn_extra.py", "optim.py",
-  "labeling.py", "labeling_sources.py", "predict.py", "pretrained.py", "project.py", "multi.py", "segment.py", "tablework.py", "tasks.py", "web.py", "weblabel.py"];
+  "labeling.py", "labeling_sources.py", "predict.py", "pretrained.py", "project.py", "multi.py", "segment.py", "tablework.py", "tablexpr.py", "tasks.py", "web.py", "weblabel.py"];
 const PRETRAINED = BASE + "pretrained/";                 // 사전학습 가중치 (그 블록을 쓸 때만 받음)
 const gotData = new Set();                               // 받아 둔 예시 데이터 파일 (예시를 누를 때만 받음)
 const E = () => window.DLEngine;
@@ -505,7 +505,15 @@ async function useLabelJob(body) {                      // studio ②: 라벨링
     if (!rec.out || !rec.out.length) throw { message: "표 다듬기 결과가 없음", hint: "데이터 준비에서 그 작업을 열고 [저장]을 다시 누르세요" };
     const base = String(item.meta.file || item.name || "table").replace(/\.(csv|tsv|txt|xlsx|xlsm|xls)$/i, "").slice(0, 80);
     const p = tableFile(base + "_다듬음.csv", rec.out, "/data/u");   // 고른 파일 자리: 프로젝트의 데이터 사본에 들어감 (web.py _root_re)
-    return { tablework: { path: p, group: item.meta.group || null, state: item.meta.state || null, name: item.name }, label_name: item.name };
+    let recipe = null;                                      // 레시피: ⑤ 추론에서 원본 모양 파일에 같은 단계를 (잇는 표는 결과 옆 j/에, 원본 자리도 그 폴더로)
+    try { recipe = JSON.parse(rec.work); } catch (e) { recipe = null; }
+    if (recipe) {
+      for (const [j, bytes] of Object.entries(rec.joins || {})) writeNear(p, j, bytes);
+      recipe.source = p.slice(0, p.lastIndexOf("/") + 1) + String(item.meta.file || "table.csv").replace(/[\\/]/g, "_");
+    }
+    return { tablework: { path: p, group: item.meta.group || null, state: item.meta.state || null, name: item.name, task: item.meta.task || null,
+      target: item.meta.target || null, recipe },
+      label_name: item.name };
   }
   clearTrained();
   W.py.FS.mkdirTree("/work");
@@ -526,6 +534,12 @@ function tableFile(name, bytes, root = "/work/tw_") {    // → <root><n>/<이�
   return p;
 }
 const readFile = (p) => W.py.FS.readFile(p);
+function writeNear(path, rel, bytes) {                    // path가 있는 폴더 아래 rel (표 다듬기가 잇는 표: 원본 옆 j/이름)
+  const full = path.slice(0, path.lastIndexOf("/") + 1) + String(rel).replace(/^[\\/]+/, "").replace(/\.\.(\/|$)/g, "");
+  W.py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
+  W.py.FS.writeFile(full, bytes);
+  return full;
+}
 
 // ------------------------------------------------------------ 바뀜 알림 (자동 저장이 듣는 곳)
 const listeners = [];
@@ -827,6 +841,6 @@ function afterApp() {
 window.DLS_WEB = { api, afterApp, ready, writeFiles, recordBytes, openRecord, pick, pickInto, putInto, unzipFiles, keepAwake, noDir,
   labelFileUrl, labelWork, labelData, labelOpen, labelOpenBundle,
   onChange: (f) => listeners.push(f), hasData: () => !!(W.studio && W.studio.data), openedName: () => W.openedName || "",
-  download, openSample, samples: BASE + "samples/", tableFile, readFile,
+  download, openSample, samples: BASE + "samples/", tableFile, readFile, writeNear,
   pickProject: async () => { const f = await pick({ accept: ".blocklearning,.dlstudio,.zip" }); return f.length ? writeFiles(f) : null; } };
 })();

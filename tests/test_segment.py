@@ -252,3 +252,31 @@ def test_exported_code_ignores_blank_steps(tmp_path):
     k = s.api_code({"framework": "tensorflow", "graph": from_blocks(SMALL), "settings": {"epochs": 1}})["code"]
     assert "tf.maximum(t, 0)" in k and "keep = tf.cast(t >= 0" in k
     compile(k, "studio_tf.py", "exec")
+
+
+def test_predict_long_csv_with_and_without_states(tmp_path):
+    """⑤ 구간 분할: 학습 때와 같은 모양의 긴 CSV (상태 열이 있어도 없어도) → 기록마다 창, 상태가 있으면 정답."""
+    from blocklearning.predict import new_data_kinds, read_new
+    d = segment.load_segment_csv(str(_stage_csv(tmp_path / "a.csv")), state_col=3, group=0, skip=[1])
+    assert "csv" in new_data_kinds(d)
+    new = read_new(d, {"path": str(_stage_csv(tmp_path / "b.csv", n=3))})
+    assert new["names"] == ["1 · 1–152", "2 · 1–152", "3 · 1–152"] and new["X"].shape == (3, 152)
+    assert new["truth"].shape == (3, 152) and (new["truth"][0, :30] == 0).all() and (new["truth"][0, 70:80] == -1).all()
+    raw = (tmp_path / "b.csv").read_text(encoding="utf-8").splitlines()
+    (tmp_path / "c.csv").write_text("\n".join(",".join(l.split(",")[:3]) for l in raw), encoding="utf-8")   # 상태 열 없음
+    new2 = read_new(d, {"path": str(tmp_path / "c.csv")})
+    assert "truth" not in new2 and np.allclose(new2["X"], new["X"])
+    (tmp_path / "d.csv").write_text("\n".join(raw[:1] + raw[1:200]), encoding="utf-8")         # 기록 2는 47시점 (짧음: 뺌)
+    new3 = read_new(d, {"path": str(tmp_path / "d.csv")})
+    assert new3["names"] == ["1 · 1–152"]
+    from blocklearning.predict import table
+    out = np.zeros((3, len(d.classes) * 152), dtype=np.float32)
+    r = table(d, new["names"], out, None, new["X"], None, new["truth"])
+    assert r["summary"]["task"] == "segmentation" and r["has_label"] and len(r["rows"]) == 3
+
+
+def test_predict_long_csv_end_window(tmp_path):
+    from blocklearning.predict import read_new
+    d = segment.load_segment_csv(str(_stage_csv(tmp_path / "a.csv")), state_col=3, group=0, skip=[1], length=64)
+    new = read_new(d, {"path": str(_stage_csv(tmp_path / "b.csv", n=1))})
+    assert new["names"] == ["1 · 1–64", "1 · 65–128", "1 · 89–152"]                # 끝에 맞춘 창 하나 더 (학습과 같게)

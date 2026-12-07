@@ -218,7 +218,10 @@ def predict_finish(studio: Studio, out_bytes) -> dict:
     p, studio.pending = studio.pending, None
     studio.new_data = p
     out = np.frombuffer(raw, dtype=np.float32).reshape(len(p["names"]), -1)
-    return _clean(table(studio.data, p["names"], out, p["labels"], p["X"], studio.results, p.get("truth")))
+    r = table(studio.data, p["names"], out, p["labels"], p["X"], studio.results, p.get("truth"))
+    if p.get("recipe"):                                  # 표 다듬기 단계를 새 파일에 적용함
+        r["recipe"] = p["recipe"]
+    return _clean(r)
 
 
 @_wrap

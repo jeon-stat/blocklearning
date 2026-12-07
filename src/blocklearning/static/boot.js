@@ -40,7 +40,7 @@
   const v = "?v=" + Date.now();                              // 새 버전을 바로 쓰게 (브라우저 캐시 피함)
   const css = document.querySelector('link[href$="style.css"]');
   if (css) css.href = STATIC + "style.css" + v;
-  const STUDIO = ["engine.js", "store.js", "web.js", "photo.js", "graph.js", "audio.js", "draw.js", "app.js", "projects.js"];
+  const STUDIO = ["engine.js", "store.js", "web.js", "photo.js", "graph.js", "tablework.js", "audio.js", "draw.js", "app.js", "projects.js"];
   const LABELS = ["store.js", "web.js", "photo.js", "audio.js", "label.js", "tablework.js", "labels.js"];   // 데이터 준비 페이지 (label.html)
   for (const f of LABEL ? LABELS : STUDIO) await load(STATIC + f + v);
   if (LABEL) return window.DLLabels.init();

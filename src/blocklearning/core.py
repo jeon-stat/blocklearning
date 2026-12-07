@@ -6,6 +6,7 @@ Studio().call(...)로 바로 부른다 (그때 torch가 필요한 일 — 학습
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import re
 import threading
@@ -135,6 +136,7 @@ class Studio:
             tg = b.get("targets") or ([b["label_col"]] if b.get("label_col") is not None else None)
             d = load_segment_csv(path, state_col=tg[0] if tg else None, skip=b.get("skip"), length=b.get("length") or None,
                                  group=b.get("group"), sheet=b.get("sheet") or None, **opts)
+            self._keep_recipe(d, b)
             self.data, self.model, self.model_graph, self.results, self.current_run, self.new_data = d, None, None, {}, None, None
             return {"summary": d.summary(), "source": d.source}
         if b.get("task") == "forecast" and not b.get("example"):   # 긴 시계열 CSV 하나 (한 행 = 한 시점)
@@ -194,8 +196,22 @@ class Studio:
         if b.get("task") == "generation" and d.task != "generation":   # 읽은 것의 입력만으로 새 샘플 만들기 (정답은 쓰지 않음)
             from blocklearning.generate import to_generation
             d = to_generation(d)
+        if b.get("path") and not b.get("example"):
+            self._keep_recipe(d, b)
         self.data, self.model, self.model_graph, self.results, self.current_run, self.new_data = d, None, None, {}, None, None
         return {"summary": d.summary(), "source": d.source}
+
+    @staticmethod
+    def _keep_recipe(d, b: dict) -> None:
+        """표 다듬기 결과 CSV로 불러옴: 레시피를 데이터 출처에 (⑤ 추론에서 원본 모양 파일에 같은 단계를, 프로젝트에도 저장됨)."""
+        r = b.get("tablework")
+        if isinstance(r, str):
+            try:
+                r = json.loads(r)
+            except ValueError:
+                r = None
+        if isinstance(r, dict) and isinstance(r.get("steps"), list):
+            d.source = dict(d.source or {}, tablework=r)
 
     # ------------------------------------------------------------ 라벨링 작업실
     def api_label(self, op: str, b: dict) -> dict:
@@ -387,6 +403,14 @@ class Studio:
         if op == "profile":
             cols = b.get("cols")
             return s.profile(pos["k"] if pos["k"] is not None else s.done(), list(cols) if isinstance(cols, list) else None)
+        if op == "attached":                               # 붙이는 파일들 (웹: 보관함에 사본을 같이)
+            return {"files": s.attached()}
+        if op == "right":                                  # 붙일 표의 열 이름·행 수 (잇기 고치기 칸)
+            file = str(b.get("file") or "")
+            if not self.web:
+                file = _path(file)
+            t = tw.right_table(file, b.get("sheet") or None, s._base())
+            return {"file": file, "names": list(t.names), "n_rows": t.n}
         if op == "save":                                   # 결과 CSV + (설치형) 같은 이름 .dltable
             out = _path(b.get("out")) or self._table_out(s)
             recipe_file = None if self.web else (_path(b.get("recipe_file")) or str(Path(out).with_suffix(".dltable")))
@@ -419,7 +443,15 @@ class Studio:
         if not out or not os.path.isfile(out):
             raise UserError(f"표 다듬기 결과 파일을 찾을 수 없음: {out or path}", "데이터 준비에서 그 작업을 열고 [저장]을 다시 누르세요")
         name = Path(path).name[:-len(".dltable")]
-        return {"tablework": {"path": out, "group": res.get("group"), "state": res.get("state"), "name": name}, "label_name": name}
+        task = res.get("task")
+        if "task" not in res:                              # 과제 짐작 전에 저장한 결과: 결과 파일로 짐작
+            try:
+                task = tw.guess_task(tw.read(out), res.get("group"), res.get("state"))
+            except DataError:
+                task = None
+        recipe = tw.load_recipe(path)
+        return {"tablework": {"path": out, "group": res.get("group"), "state": res.get("state"), "name": name, "task": task,
+                              "target": res.get("target"), "recipe": recipe}, "label_name": name}
 
     def _label_job_load(self, file: str, confirmed_only: bool) -> dict:
         """작업 파일의 정답으로 학습 데이터를 불러오고 작업 이름(작업 파일 이름)을 함께 줌 (프로젝트 이름에, 웹의 label_name과 같게)."""
@@ -818,7 +850,10 @@ class Studio:
         with torch.no_grad():
             for i in range(0, len(X), 512):
                 outs.append(m.eval()(torch.as_tensor(X[i:i + 512], dtype=torch.float32)).numpy())
-        return predict.table(d, new["names"], np.concatenate(outs), new["labels"], new["X"], self.results, new.get("truth"))
+        r = predict.table(d, new["names"], np.concatenate(outs), new["labels"], new["X"], self.results, new.get("truth"))
+        if new.get("recipe"):                              # 표 다듬기 단계를 새 파일에 적용함 (⑤ 결과 아래 접힌 줄)
+            r["recipe"] = new["recipe"]
+        return r
 
     def api_anomaly_threshold(self, b: dict) -> dict:
         """이상 탐지 기준값 바꾸기 (④ 결과의 분포에서 고른 값 → ⑤ 예측·샘플 따라가기의 판정)."""
@@ -931,7 +966,8 @@ class Studio:
         return self.api_data_load(dict(load, path=src.get("path"), label_col=src.get("label_col"),
                                        image_width=src.get("image_width"), task=src.get("task", "auto"),
                                        targets=src.get("targets"), skip=src.get("skip"), channels=src.get("channels"),
-                                       length=src.get("length"), group=src.get("group"), sheet=src.get("sheet")))["summary"]
+                                       length=src.get("length"), group=src.get("group"), sheet=src.get("sheet"),
+                                       **({"tablework": src["tablework"]} if src.get("tablework") else {})))["summary"]
 
     def api_project_export(self, b: dict) -> dict:
         from blocklearning.project import export_torch

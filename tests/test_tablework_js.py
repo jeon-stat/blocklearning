@@ -112,8 +112,11 @@ def test_page_wiring():
     assert '"tablework.py"' in web and "tableFile" in web and 'kind === "tablework"' in web
     store = (STATIC / "store.js").read_text(encoding="utf-8")
     assert '"/out"' in store and store.count('"/out"') == 3                      # 결과 CSV: 저장·읽기·지우기
+    assert store.count('"/joins"') == 3                                             # 잇는 표 사본: 저장·읽기·지우기
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "r.tablework" in app and "openPick(t.path, null, { group: t.group, state: t.state })" in app
+    assert "r.tablework" in app and "openPick(t.path, null, { group: t.group, state: t.state || t.target || null, task: t.task || null, recipe: t.recipe || null })" in app
+    assert "o.tablework = tw.recipe" in app and 'id="predict-recipe"' in (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '"graph.js", "tablework.js", "audio.js"' in boot
     js = TW.read_text(encoding="utf-8")
     assert "title=" not in js and 'title="' not in html[html.index('id="tw-work"'):html.index("</main>")]   # 툴팁 없음
     css = (STATIC / "style.css").read_text(encoding="utf-8")

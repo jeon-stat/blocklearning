@@ -104,7 +104,7 @@ const labels = {
     await tx(["labels"], "readwrite", (t) => t.objectStore("labels").put(p));
     return p;
   },
-  async save(id, { work, data, out, meta }) {
+  async save(id, { work, data, out, meta, joins }) {      // joins: 표 다듬기가 잇는 다른 표들 {이름: 바이트}
     await tx(["labels", "blobs"], "readwrite", async (t) => {
       const ls = t.objectStore("labels");
       const p = await req(ls.get(id));
@@ -115,12 +115,14 @@ const labels = {
       if (work !== undefined) t.objectStore("blobs").put(work, "L" + id + "/work");
       if (data !== undefined) t.objectStore("blobs").put(data, "L" + id + "/data");
       if (out !== undefined) t.objectStore("blobs").put(out, "L" + id + "/out");
+      if (joins !== undefined) t.objectStore("blobs").put(joins, "L" + id + "/joins");
     });
   },
   async load(id) {
     return tx(["blobs"], "readonly", async (t) => {
       const b = t.objectStore("blobs");
-      return { work: await req(b.get("L" + id + "/work")), data: await req(b.get("L" + id + "/data")), out: await req(b.get("L" + id + "/out")) };
+      return { work: await req(b.get("L" + id + "/work")), data: await req(b.get("L" + id + "/data")), out: await req(b.get("L" + id + "/out")),
+        joins: await req(b.get("L" + id + "/joins")) };
     });
   },
   async rename(id, name) {
@@ -135,6 +137,7 @@ const labels = {
       t.objectStore("blobs").delete("L" + id + "/work");
       t.objectStore("blobs").delete("L" + id + "/data");
       t.objectStore("blobs").delete("L" + id + "/out");
+      t.objectStore("blobs").delete("L" + id + "/joins");
     });
   },
 };

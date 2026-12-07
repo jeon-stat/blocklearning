@@ -1,6 +1,7 @@
 """웹 버전의 Python 쪽(web.py)을 CPython에서: torch 없이 돌고, 가중치·프로젝트 파일이 PyTorch와 맞물리는지."""
 import io
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -254,6 +255,44 @@ def test_record_roundtrip_tablework_result(tmp_path, data_dir):
     assert r["status"] == 200, r
     assert s2.data.task == "segmentation" and s2.data.source["path"].endswith("u3/long_다듬음.csv")
     assert np.allclose(s2.data.X_train, s.data.X_train)
+
+
+def test_record_roundtrip_keeps_joined_table_for_predict(tmp_path, data_dir):
+    """표 다듬기(잇기)로 만든 데이터: 데이터 사본에 잇는 표(j/)가 함께 들어가고, 다시 열어도 ⑤가 같은 단계를 적용."""
+    from blocklearning.predict import read_new
+    os.makedirs(f"{data_dir}/u4/j", exist_ok=True)
+    rng = np.random.default_rng(0)
+    runs = list(range(1, 25))
+    with open(f"{data_dir}/u4/j/labels.csv", "w", encoding="utf-8") as f:
+        f.write("run_id,kind\n" + "\n".join(f"{r},{r % 3}" for r in runs))
+    rows = ["run_id,sensor_mean,kind_first,label_first"] + [f"{r},{r * 0.5 + rng.normal():.3f},{r % 3},{'A' if r % 2 else 'B'}" for r in runs]
+    path = f"{data_dir}/u4/raw_다듬음.csv"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows))
+    steps = [{"op": "join", "file": "j/labels.csv", "left_on": ["run_id"], "right_on": ["run_id"], "how": "left"},
+             {"op": "summarize", "by": "run_id", "aggs": [{"col": "sensor", "how": "mean"}, {"col": "kind", "how": "first"},
+                                                          {"col": "label", "how": "first"}]}]
+    rec = {"version": 1, "source": f"{data_dir}/u4/raw.csv", "sheet": None, "group": "run_id", "state": None, "steps": steps,
+           "result": {"names": ["run_id", "sensor_mean", "kind_first", "label_first"],
+                      "source_names": ["run_id", "step", "sensor", "label"]}}
+    s = web.WebStudio()
+    code, body = s.call("POST", "/api/data/load", {"path": path, "targets": [3], "skip": [0], "tablework": rec})
+    assert code == 200, body
+    s.call("POST", "/api/model/check", {"graph": _dense_graph()})
+    raw = web.data_zip(s)
+    assert sorted(zipfile.ZipFile(io.BytesIO(raw)).namelist()) == ["u4/j/labels.csv", "u4/raw_다듬음.csv"]
+    (tmp_path / "data.zip").write_bytes(raw)
+    pp = tmp_path / "p.blocklearning"
+    pp.write_bytes(web.record_project(s, None, "잇기"))
+    s2 = web.WebStudio()
+    r = json.loads(web.record_open(s2, str(pp), str(tmp_path / "data.zip")))
+    assert r["status"] == 200, r
+    src = s2.data.source["tablework"]["source"]
+    assert src.startswith(data_dir + "/r") and os.path.isfile(os.path.join(os.path.dirname(src), "j", "labels.csv"))
+    new = tmp_path / "new.csv"
+    new.write_text("run_id,step,sensor\n" + "\n".join(f"{r},{t},{r * 0.5 + t}" for r in (5, 6) for t in range(3)), encoding="utf-8")
+    got = read_new(s2.data, {"path": str(new)})
+    assert got["recipe"]["applied"] == 2 and got["names"] == ["5", "6"]
 
 
 # ---------------------------------------------------------------- 폴더 대신 zip (폰): web.unzip_folder

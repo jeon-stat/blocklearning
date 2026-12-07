@@ -4,13 +4,26 @@
 "use strict";
 
 // ------------------------------------------------------------ 순수 함수 (node 시험)
-const KINDS = [["drop_cols", "열 빼기"], ["rename", "이름 바꾸기"], ["fill", "빈 칸 처리"], ["replace", "값 바꾸기"], ["filter", "행 거르기"], ["sort", "정렬"]];
+const KINDS = [["drop_cols", "열 빼기"], ["rename", "이름 바꾸기"], ["fill", "빈 칸 처리"], ["replace", "값 바꾸기"], ["filter", "행 거르기"], ["sort", "정렬"],
+  ["formula", "식으로 새 열"], ["summarize", "샘플마다 한 행으로"], ["join", "다른 표와 잇기"], ["melt", "넓은 → 긴"], ["pivot", "긴 → 넓은"]];
+const KIND_SEP = 6;                                      // ＋ 단계 격자: 칸·행을 고치는 것 | 표 모양을 바꾸는 것
 const KIND = Object.fromEntries(KINDS);
+const SUM_HOWS = [["mean", "평균"], ["std", "표준편차"], ["min", "최소"], ["max", "최대"], ["first", "처음"], ["last", "마지막"],
+  ["median", "중앙값"], ["count", "개수"], ["blank", "빈 칸"], ["mode", "가장 많은 값"], ["nunique", "가짓수"]];   // tablework.SUMMARY_HOWS
+const NUM_ONLY = new Set(["mean", "std", "min", "max", "median"]);
+const PIVOT_AGGS = [["mean", "평균"], ["first", "처음"], ["last", "마지막"], ["sum", "합"], ["count", "개수"]];
+const FN_CHIPS = ["abs(x)", "round(x, n)", "floor(x)", "ceil(x)", "sqrt(x)", "log(x)", "exp(x)", "min(a, b)", "max(a, b)", "if(c, a, b)",
+  "isblank(x)", "num(x)", "text(x)", "len(x)"];
+const SAMPLE_CHIPS = ["lag(x)", "lead(x)", "diff(x)", "cumsum(x)", "rolling_mean(x, w)", "rolling_std(x, w)", "rolling_max(x, w)", "rolling_min(x, w)",
+  "row()", "count()", "sample_mean(x)", "sample_max(x)", "sample_min(x)", "sample_std(x)", "first(x)", "last(x)"];
+const chipName = (c) => c.slice(0, c.indexOf("("));
+const FUNC_NAMES = new Set(FN_CHIPS.concat(SAMPLE_CHIPS).map(chipName));   // tablexpr.FUNCS
+const KEYWORDS = new Set(["and", "or", "not"]);
 const HOW = { prev: "앞 값", next: "뒤 값", interp: "보간", value: "정한 값", drop_rows: "행 빼기" };
 const CMP = { "=": "=", "!=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥", empty: "빈 칸", not_empty: "빈 칸 아님" };
 const PAGE = 50;
 const STATE_COLORS = ["#4d7c0f", "#1f5fd1", "#14b8a6", "#f97316", "#e11d48", "#a855f7", "#22c55e", "#eab308", "#0ea5e9", "#78716c"];   // app.js SEG_COLORS (②·④의 구간 분할 색과 같음)
-const LINE_COLORS = ["#1f5fd1", "#0ea5e9", "#f97316", "#10b981", "#e11d48", "#a855f7", "#64748b", "#ca8a04"];             // label.js CH_COLORS
+const LINE_COLORS = ["#111111", "#7f1d1d", "#1e3a8a", "#713f12", "#134e4a", "#581c87", "#52525b", "#365314"];   // 그래프 선: 상태 띠 색(STATE_COLORS, 밝은 색)과 겹치지 않게 어두운 색
 const NONE_COLOR = "#e3e6eb";                              // 빈 상태 (app.js SEG_NONE: 구간 분할의 정답 없는 시점과 같은 색)
 const num = (x) => Number(x || 0).toLocaleString("en-US");
 const blank = (v) => (v === "" || v === null || v === undefined ? "(빈 칸)" : String(v));
@@ -28,17 +41,159 @@ function stepSummary(s) {                                // 단계 목록의 한
     return `${s.col} ${v} ${s.keep === false ? "빼기" : "남기기"}`;
   }
   if (s.op === "sort") return (s.by || []).map((b) => `${b.col} ${b.desc ? "↓" : "↑"}`).join(" · ");
+  if (s.op === "formula") return `${s.to || ""} = ${String(s.expr || "").replace(/\s+/g, " ").trim()}`;
+  if (s.op === "summarize") return `${s.by || "샘플"}마다 · ${(s.aggs || []).length + (s.counts || []).length}가지`;
+  if (s.op === "join") {
+    if (!s.file) return "";
+    const L = s.left_on || [], R = s.right_on || [];
+    return `${String(s.file).split(/[\\/]/).pop()} · ` + L.map((a, j) => (a === R[j] ? a : `${a}=${R[j] ?? ""}`)).join("·");
+  }
+  if (s.op === "melt") return `${(s.value_cols || []).length}열 → ${s.name_col || "열"}·${s.value_col || "값"}`;
+  if (s.op === "pivot") return `열 이름: ${s.columns || ""} · 값: ${s.values || ""}`;
   return "";
 }
-function stepDelta(rep, prev) {                          // 단계가 바꾼 양 (목록 오른쪽): −1열 · −1,200행 · 빈 −1,440 · 바뀜 6
+const SHAPE = new Set(["formula", "summarize", "join", "melt", "pivot"]);
+function stepDelta(rep, prev) {                          // 단계가 바꾼 양 (목록 오른쪽): −1열 · −1,200행 · 빈 −1,440 · 바뀜 6 · +1열 · +120행
   if (!rep || rep.error) return rep && rep.error ? "!" : "";
   const out = [];
+  if (SHAPE.has(rep.op)) {                                 // 모양을 바꾸는 단계: 열·행이 늘거나 줆
+    if (prev && rep.n_cols !== prev.n_cols) out.push(`${rep.n_cols > prev.n_cols ? "+" : "−"}${num(Math.abs(rep.n_cols - prev.n_cols))}열`);
+    if (prev && rep.n_rows !== prev.n_rows) out.push(`${rep.n_rows > prev.n_rows ? "+" : "−"}${num(Math.abs(rep.n_rows - prev.n_rows))}행`);
+    if (rep.op === "formula" && rep.changed) out.push(`바뀜 ${num(rep.changed)}`);
+    return out.join(" ");
+  }
   if (prev && prev.n_cols > rep.n_cols) out.push(`−${num(prev.n_cols - rep.n_cols)}열`);
   if (rep.dropped) out.push(`−${num(rep.dropped)}행`);
   if (rep.op === "fill" && rep.changed) out.push(`빈 −${num(rep.changed)}`);
   if (rep.op === "replace" && rep.changed) out.push(`바뀜 ${num(rep.changed)}`);
   return out.join(" ");
 }
+const stepWarn = (rep) => !!(rep && !rep.error && rep.op === "join" && rep.grown > 0);   // 잇기로 행이 불어남 (.d.warn)
+
+// ------------------------------------------------------------ 식 (tablexpr.py와 같은 낱말 나누기)
+const NUM_RE = /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+const NAME_RE = /[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*/uy;
+const OPS = ["**", "<=", ">=", "!=", "<>", "==", "+", "-", "*", "/", "%", "(", ")", "<", ">", "=", ",", "−", "×", "÷"];
+function exprTokens(expr) {                              // [{k: num|str|col|name|op, v, a: 처음, b: 끝}] (UTF-16 자리), 못 읽으면 null
+  const out = [], n = expr.length;
+  let i = 0;
+  while (i < n) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === "[") {
+      const j = expr.indexOf("]", i + 1);
+      if (j < 0 || !expr.slice(i + 1, j).trim()) return null;
+      out.push({ k: "col", v: expr.slice(i + 1, j).trim(), a: i, b: j + 1 });
+      i = j + 1; continue;
+    }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1, buf = "";
+      for (;;) {
+        const k = expr.indexOf(ch, j);
+        if (k < 0) return null;
+        buf += expr.slice(j, k);
+        if (expr[k + 1] === ch) { buf += ch; j = k + 2; continue; }
+        j = k + 1; break;
+      }
+      out.push({ k: "str", v: buf, a: i, b: j });
+      i = j; continue;
+    }
+    NUM_RE.lastIndex = i;
+    let m = NUM_RE.exec(expr);
+    if (m) { out.push({ k: "num", v: m[0], a: i, b: i + m[0].length }); i += m[0].length; continue; }
+    NAME_RE.lastIndex = i;
+    m = NAME_RE.exec(expr);
+    if (m) { out.push({ k: "name", v: m[0], a: i, b: i + m[0].length }); i += m[0].length; continue; }
+    const op = OPS.find((o) => expr.startsWith(o, i));
+    if (!op) return null;
+    out.push({ k: "op", v: op, a: i, b: i + op.length });
+    i += op.length;
+  }
+  return out;
+}
+function colText(name) {                                 // 식에 쓰는 열 이름 (tablexpr.col_text): 글자·숫자·_ 이름은 그대로, 아니면 [이름]
+  NAME_RE.lastIndex = 0;
+  const m = NAME_RE.exec(name);
+  return m && m[0] === name && !KEYWORDS.has(name.toLowerCase()) && !FUNC_NAMES.has(name.toLowerCase()) ? name : `[${name}]`;
+}
+function exprRename(expr, from, to) {                    // 식 안의 열 이름 바꾸기 (tablexpr.rename)
+  const toks = exprTokens(String(expr || ""));
+  if (!toks) return expr;
+  let out = "", last = 0;
+  toks.forEach((t, j) => {
+    const call = t.k === "name" && toks[j + 1] && toks[j + 1].k === "op" && toks[j + 1].v === "(";
+    if ((t.k === "col" || (t.k === "name" && !call && !KEYWORDS.has(t.v.toLowerCase()))) && t.v === from) {
+      out += expr.slice(last, t.a) + (t.k === "col" ? `[${to}]` : colText(to));   // 쓴 모양 그대로
+      last = t.b;
+    }
+  });
+  return out + expr.slice(last);
+}
+function cpToUnit(text, cp) {                            // Python 글자 자리(코드 포인트) → JS 자리(UTF-16)
+  let u = 0;
+  for (let c = 0; c < cp && u < text.length; c++) u += text.codePointAt(u) > 0xffff ? 2 : 1;
+  return u;
+}
+function exprContext(text, caret) {                      // 커서 앞이 [ 안이면 열 이름, 두 글자 넘는 낱말이면 함수 이름 → {kind, start, query}
+  const before = text.slice(0, caret);
+  let open = -1, quote = null;
+  for (let i = 0; i < before.length; i++) {
+    const ch = before[i];
+    if (open < 0 && (ch === "'" || ch === '"')) { quote = quote === ch ? null : quote || ch; continue; }
+    if (quote) continue;
+    if (ch === "[") open = i;
+    else if (ch === "]") open = -1;
+  }
+  if (quote) return null;
+  if (open >= 0) return { kind: "col", start: open, query: before.slice(open + 1) };
+  const m = /[\p{L}_][\p{L}\p{N}_]*$/u.exec(before);
+  if (m && m[0].length >= 2 && !/[\p{N}.]$/u.test(before.slice(0, m.index))) return { kind: "fn", start: m.index, query: m[0] };
+  return null;
+}
+function popItems(ctx, cols, sample) {                   // 목록 줄 [{ins, label, kind}] (앞에서 맞는 것 먼저)
+  if (!ctx) return [];
+  const q = ctx.query.trim().toLowerCase();
+  if (ctx.kind === "col") {
+    const hit = cols.filter((c) => c.name.toLowerCase().includes(q));
+    hit.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
+    return hit.slice(0, 30).map((c) => ({ ins: c.name, label: c.name, kind: c.kind === "text" ? "글" : "수" }));
+  }
+  return FN_CHIPS.concat(sample ? SAMPLE_CHIPS : []).filter((f) => chipName(f).startsWith(q) && chipName(f) !== q)
+    .map((f) => ({ ins: f, label: f, kind: "" }));
+}
+function popInsert(text, ctx, caret, item) {             // 목록에서 고른 것을 넣음 → {text, caret}
+  if (ctx.kind === "col") {
+    const end = text[caret] === "]" ? caret + 1 : caret;
+    const ins = `[${item.ins}]`;
+    return { text: text.slice(0, ctx.start) + ins + text.slice(end), caret: ctx.start + ins.length };
+  }
+  const name = chipName(item.ins), zero = item.ins.endsWith("()");
+  const ins = `${name}()`;
+  return { text: text.slice(0, ctx.start) + ins + text.slice(caret), caret: ctx.start + ins.length - (zero ? 0 : 1) };
+}
+function chipInsert(text, a, b, chip, isCol) {            // 넣기 칩: 고른 글이 있으면 열은 바꾸고 함수는 감쌈 → {text, caret}
+  const sel = text.slice(a, b);
+  if (isCol) { const ins = `[${chip}]`; return { text: text.slice(0, a) + ins + text.slice(b), caret: a + ins.length }; }
+  const name = chipName(chip), zero = chip.endsWith("()");
+  if (sel && !zero) { const ins = `${name}(${sel})`; return { text: text.slice(0, a) + ins + text.slice(b), caret: a + ins.length }; }
+  const ins = `${name}()`;
+  return { text: text.slice(0, a) + ins + text.slice(b), caret: a + ins.length - (zero ? 0 : 1) };
+}
+function roleGroups(cols, roles) {                       // 넓은 → 긴의 열 칩: 같은 역할의 숫자 열이 8개 넘게 이어지면 하나로 (app.js roleGroups와 같음)
+  const out = [], isNum = (c) => (c.kind || "number") === "number";
+  for (let i = 0; i < cols.length;) {
+    let j = i;
+    while (j + 1 < cols.length && roles[j + 1] === roles[i] && isNum(cols[j + 1]) && isNum(cols[i])) j++;
+    if (j - i + 1 >= 8) { out.push([i, j]); i = j + 1; } else { out.push([i, i]); i++; }
+  }
+  return out;
+}
+function meltRoles(names, s) {                           // 열마다 keep(그대로)·melt(늘어놓기)·skip(뺌)
+  const ids = new Set(s.id_cols || []);
+  const vals = Array.isArray(s.value_cols) ? new Set(s.value_cols) : null;
+  return names.map((n) => (ids.has(n) ? "keep" : !vals || vals.has(n) ? "melt" : "skip"));
+}
+const ROLE_NEXT = { keep: "melt", melt: "skip", skip: "keep" };
 function followName(name, steps) {                       // 열 이름이 단계들을 거친 뒤 (tablework._follow와 같음, 빼면 null)
   for (const s of steps) {
     if (name === null || name === undefined) return null;
@@ -59,16 +214,23 @@ function followRename(steps, from, to) {                 // 이름 바꾸기를 
   for (const s0 of steps) {
     if (!live) { out.push(s0); continue; }
     if (s0.op === "rename" && s0.to === from && s0.col !== from) { live = false; out.push(s0); continue; }
-    const s = Object.assign({}, s0);
-    if (Array.isArray(s.cols)) s.cols = s.cols.map(sw);
-    if (typeof s.col === "string") s.col = sw(s.col);
-    if (Array.isArray(s.by)) s.by = s.by.map((b) => Object.assign({}, b, { col: sw(b.col) }));
-    out.push(s);
-    if (s0.op === "rename" && s0.col === from) live = false;
+    out.push(renameInStep(s0, from, to, sw));
+    if ((s0.op === "rename" && s0.col === from) || (s0.op === "formula" && s0.to === from)) live = false;   // 그 이름이 다른 열로 다시 생김
   }
   return out;
 }
-function defaultStep(op, col, cols, group) {             // 새 단계의 처음 값. cols = 그 자리의 열 [{name, kind, empty}], col = 고른 열
+function renameInStep(s0, from, to, sw) {                // 단계 안의 열 from → to (tablework.rename_in_step과 같음: 식 안·요약·잇기·모양 바꾸기도)
+  sw = sw || ((c) => (c === from ? to : c));
+  const s = Object.assign({}, s0);
+  for (const k of ["col", "columns", "values"]) if (typeof s[k] === "string") s[k] = sw(s[k]);
+  for (const k of ["cols", "left_on", "id_cols", "value_cols", "index"]) if (Array.isArray(s[k])) s[k] = s[k].map(sw);
+  if (typeof s.by === "string") s.by = sw(s.by);
+  if (Array.isArray(s.by)) s.by = s.by.map((b) => Object.assign({}, b, { col: sw(b.col) }));
+  for (const k of ["aggs", "counts"]) if (Array.isArray(s[k])) s[k] = s[k].map((a) => Object.assign({}, a, { col: sw(a.col) }));
+  if (s.op === "formula" && typeof s.expr === "string") s.expr = exprRename(s.expr, from, to);
+  return s;
+}
+function defaultStep(op, col, cols, group, melted) {     // 새 단계의 처음 값. cols = 그 자리의 열 [{name, kind, empty}], col = 고른 열, melted = 앞의 넓은 → 긴 단계
   const names = cols.map((c) => c.name);
   const pick = col && names.includes(col) ? col : null;
   const most = cols.filter((c) => c.empty > 0).sort((a, b) => b.empty - a.empty)[0];
@@ -78,6 +240,33 @@ function defaultStep(op, col, cols, group) {             // 새 단계의 처음
   if (op === "fill") return { op, cols: [pick || (most ? most.name : first)], how: "prev", per_sample: !!group };
   if (op === "replace") return { op, cols: [pick || first], pairs: [["", ""]] };
   if (op === "filter") return { op, col: pick || (most ? most.name : first), cmp: "not_empty", keep: true };
+  const isNum = (n) => (cols.find((c) => c.name === n) || {}).kind !== "text";
+  const free = (base, k0) => { for (let k = k0; ; k++) { const n = `${base}${k}`; if (!names.includes(n)) return n; } };
+  if (op === "formula") {
+    if (pick) return { op, to: names.includes(`${pick}_2`) ? free(`${pick}_`, 3) : `${pick}_2`, expr: isNum(pick) ? `diff([${pick}])` : `[${pick}]` };
+    return { op, to: free("열", 1), expr: first ? `[${first}]` : "1" };
+  }
+  if (op === "summarize") {
+    const by = group || pick || names[0] || "";
+    return { op, by, aggs: cols.filter((c) => c.name !== by && c.kind !== "text").map((c) => ({ col: c.name, how: "mean" })), counts: [] };
+  }
+  if (op === "join") return { op, file: "", left_on: [], right_on: [], how: "left" };
+  if (op === "melt") {
+    const ids = cols.filter((c) => c.kind === "text" || c.name === group || c.ident).map((c) => c.name);   // 글 열·샘플 번호 열·번호 열(정수, 행마다 다름)
+    return { op, id_cols: ids, value_cols: names.filter((n) => !ids.includes(n)), name_col: "열", value_col: "값" };
+  }
+  if (op === "pivot") {
+    if (melted && names.includes(melted.name_col || "열") && names.includes(melted.value_col || "값")) {    // 넓은 → 긴을 되돌리기
+      const index = (melted.id_cols || []).filter((n) => names.includes(n));
+      const vk = (cols.find((c) => c.name === (melted.value_col || "값")) || {}).kind;
+      if (index.length) return { op, index, columns: melted.name_col || "열", values: melted.value_col || "값", agg: vk === "text" ? "first" : "mean" };
+    }
+    const index = [group || names[0] || ""];
+    const rest = cols.filter((c) => !index.includes(c.name));
+    const at = rest.find((c) => c.kind !== "text") || rest[0] || { name: "" };
+    const val = rest.find((c) => c.name !== at.name && c.kind !== "text") || rest.find((c) => c.name !== at.name) || { name: "" };
+    return { op, index, columns: at.name, values: val.name, agg: val.kind === "text" ? "first" : "mean" };
+  }
   return { op: "sort", by: [{ col: pick || group || first, desc: false }] };
 }
 function moveStep(steps, i, d) {                         // i번 단계(1부터)를 d칸 → 새 목록과 새 번호 (못 가면 null)
@@ -100,9 +289,12 @@ function stateOrder(values) {                            // 상태 값 → 색 �
 }
 function sizeText(r0, c0, r, c) { return `${num(r0)}×${num(c0)} → ${num(r)}×${num(c)}`; }
 
-const API = { KINDS, stepSummary, stepDelta, followName, originName, followRename, defaultStep, moveStep, stateOrder, sizeText, pairsOf };
+const API = { KINDS, KIND, uniqueName, stepSummary, stepDelta, stepWarn, followName, originName, followRename, renameInStep, defaultStep, moveStep, stateOrder,
+  sizeText, pairsOf, exprTokens, exprRename, colText, cpToUnit, exprContext, popItems, popInsert, chipInsert, roleGroups, meltRoles,
+  FUNC_NAMES: [...FUNC_NAMES], SUM_HOWS };
 if (typeof module !== "undefined") module.exports = API;
 if (typeof document === "undefined") return;             // node: 화면 없음
+if (!document.getElementById("tw-work")) { window.DLTable = API; return; }   // studio (⑤ 추론의 표 다듬기 목록): 순수 함수만
 
 // ------------------------------------------------------------ 공통
 const $ = (id) => document.getElementById(id);
@@ -126,7 +318,8 @@ const hhmm = () => new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", min
 // 상태: v = 서버의 마지막 view, recipe = 화면이 고치는 레시피, k = 고른 단계 (0 = 원본)
 const T = { v: null, recipe: null, k: 0, start: 0, key: null, mode: "sample", hist: [], fut: [], tag: "", tagAt: 0,
   dirty: false, savedAt: "", rec: null, srcName: "", srcBytes: null, needData: false, shown: false, last: false, open: false,
-  sel: null, series: null, stateVals: null, showCols: null, hl: null, fold: false, seq: 0, timer: null, profiles: {}, base: null };
+  sel: null, series: null, stateVals: null, showCols: null, hl: null, fold: false, seq: 0, timer: null, profiles: {}, base: null,
+  rights: {}, pop: null, seen: null, extra: {}, joins: {}, waiting: false, meltLast: null };
 
 // ------------------------------------------------------------ 열기
 function show() {
@@ -158,7 +351,8 @@ function opened(v, opts = {}) {                          // 새로 연 작업
   T.recipe = clone(v.recipe);
   T.k = opts.k !== undefined ? Math.min(opts.k, v.done) : v.done;
   T.start = 0; T.key = null; T.mode = "sample"; T.hist = []; T.fut = []; T.dirty = false; T.sel = null; T.fold = false;
-  T.series = null; T.stateVals = null; T.showCols = null; T.hl = null; T.profiles = {};
+  T.series = null; T.stateVals = null; T.showCols = null; T.hl = null; T.profiles = {}; T.rights = {}; T.pop = null; T.seen = null; T.extra = {};
+  if (!opts.keepJoins) T.joins = {};
   T.savedAt = v.saved ? "저장됨" : "";
   T.savedKey = v.saved ? recipeKey(v.recipe) : null;
   T.open = true;
@@ -196,7 +390,7 @@ async function pickWeb(files) {                          // 웹: 고른·끌어 
   const bytes = new Uint8Array(await f.arrayBuffer());
   await W().ready;
   const path = W().tableFile(f.name, bytes);
-  T.rec = null; T.srcName = f.name; T.srcBytes = bytes; T.needData = true;
+  T.rec = null; T.srcName = f.name; T.srcBytes = bytes; T.needData = true; T.joins = {};
   await openPath(path, { name: f.name });
 }
 async function unsaved() {                               // 저장 안 한 바뀜이 있는 다른 표 다듬기 작업을 덮을 때
@@ -210,8 +404,10 @@ async function openRecord(item, rec) {                   // 웹: '내 작업'의
     const name = (item.meta && item.meta.file) || "table.csv";
     await W().ready;
     const path = W().tableFile(name, rec.data);
+    T.joins = {};
+    for (const [j, bytes] of Object.entries(rec.joins || {})) { W().writeNear(path, j, bytes); T.joins[j] = bytes; }   // 잇는 표: 원본 옆 같은 자리에
     T.rec = { id: item.id, name: item.name }; T.srcName = name; T.srcBytes = rec.data; T.needData = false;
-    await openPath(path, { name, recipe, sheet: recipe.sheet });
+    await openPath(path, { name, recipe, sheet: recipe.sheet, keepJoins: true });
     if ($("lab-job-name")) $("lab-job-name").textContent = item.name;
   } catch (e) { err(e); }
 }
@@ -230,6 +426,8 @@ function remember(tag) {                                 // 되돌리기 자리 
 function compute(now) {
   clearTimeout(T.timer);
   status();
+  if (!now && T.pop !== null) { T.timer = null; T.waiting = true; return; }   // 식의 열 이름 목록이 열린 동안은 미룸
+  T.waiting = false;
   if (now) refresh(true);
   else T.timer = setTimeout(() => refresh(true), 300);
 }
@@ -242,8 +440,11 @@ async function refresh(set) {                            // set: 레시피를 �
     if (seq !== T.seq) return;
     T.v = v;
     afterView();
-  } catch (e) { if (seq === T.seq) err(e); }
-  finally {
+  } catch (e) {
+    if (seq !== T.seq) return;
+    for (const el of document.querySelectorAll("#tw-edit-slot .tw-expr-err, #tw-edit-slot .tw-eff, #tw-edit-slot .tw-err")) el.hidden = true;   // 지난 계산의 오류·효과 줄은 지금 식의 것이 아님
+    err(e);
+  } finally {
     clearTimeout(slow);
     if (seq === T.seq) { $("tw-busy").hidden = true; document.querySelector(".tw-right").classList.remove("busy"); }
   }
@@ -344,16 +545,17 @@ function renderSteps() {
     const cls = ["tw-step", i === T.k ? "on" : "", i > T.k ? "after" : "", i === errAt ? "err" : ""].filter(Boolean).join(" ");
     h += `<li class="${cls}" data-i="${i}"${PHONE() ? "" : ' draggable="true"'}><span class="n">${i}</span>` +
       `<span class="b"><span class="k">${KIND[s.op] || s.op}</span><span class="s">${esc(stepSummary(s))}</span></span>` +
-      `<span class="d">${esc(stepDelta(rep, prevSize(i)))}</span><button class="x" data-x="${i}" aria-label="단계 지우기">×</button></li>`;
+      `<span class="d${stepWarn(rep) ? " warn" : ""}">${esc(stepDelta(rep, prevSize(i)))}</span><button class="x" data-x="${i}" aria-label="단계 지우기">×</button></li>`;
     if (PHONE() && i === T.k && !T.fold) h += `<li class="tw-edit-li"></li>`;
   });
   $("tw-steps").innerHTML = h;
   const li = keep && T.editK === T.k ? document.querySelector("#tw-steps .tw-edit-li") : null;
   if (li) li.appendChild(keep);
 }
+const isTyping = (a) => !!(a && ((a.tagName === "INPUT" && a.type !== "checkbox") || a.tagName === "TEXTAREA"));
 function typingInEditor() {                              // 고치기 칸에 글을 쓰는 중 (그 칸을 다시 그리면 커서가 빠짐)
   const a = document.activeElement;
-  return !!(a && a.tagName === "INPUT" && a.type !== "checkbox" && a.closest(".tw-edit"));
+  return isTyping(a) && !!a.closest(".tw-edit");
 }
 function refreshRows() {                                 // 단계 줄의 글·클래스만 고침 (목록을 다시 그리지 않음: 폰은 고치기 칸이 목록 안)
   const rows = document.querySelectorAll("#tw-steps li.tw-step");
@@ -363,6 +565,7 @@ function refreshRows() {                                 // 단계 줄의 글·�
     const i = j + 1, li = rows[i];
     li.querySelector(".s").textContent = stepSummary(s);
     li.querySelector(".d").textContent = stepDelta(v.steps[j], prevSize(i));
+    li.querySelector(".d").classList.toggle("warn", stepWarn(v.steps[j]));
     li.classList.toggle("err", i === errAt);
   });
 }
@@ -387,7 +590,7 @@ function renderEditor(live) {
   const slot = editSlot();
   if (!s || !slot) { $("tw-edit-slot").innerHTML = ""; T.editK = null; return; }
   const box = slot.querySelector(".tw-edit");
-  const typing = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.type !== "checkbox";
+  const typing = isTyping(document.activeElement);
   if (live && box && T.editK === i && box.contains(document.activeElement) && typing) return updateEff(box);
   T.editK = i;
   const cols = inCols(i), group = followName(T.recipe.group, T.recipe.steps.slice(0, i - 1));
@@ -431,6 +634,61 @@ function renderEditor(live) {
       `<div class="tw-sort">${colSelect(cols, b.col, `data-sc="${j}"`, false)}${seg(`data-sd="${j}"`, [["0", "↑"], ["1", "↓"]], b.desc ? "1" : "0")}` +
       `<button type="button" class="x" data-sdel="${j}"${(s.by || []).length < 2 ? " disabled" : ""} aria-label="기준 빼기">×</button></div>`).join("") +
       `</div></div>` + ((s.by || []).length < 3 ? `<div class="row tw-row"><button type="button" data-sadd="1">＋ 기준</button></div>` : "");
+  } else if (s.op === "formula") {
+    const ingroup = !!stepGroup(i);
+    body = `<label class="tw-fld">새 열<input id="tw-expr-to" data-f="to" value="${esc(s.to ?? "")}" autocomplete="off"${String(s.to ?? "").trim() ? "" : ' class="bad"'}></label>` +
+      `<div class="tw-fld">식<div class="tw-expr-box"><textarea id="tw-expr" class="tw-expr" data-f="expr" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off">${esc(s.expr ?? "")}</textarea>` +
+      `<ul class="tw-pop" id="tw-expr-pop" hidden></ul></div><div class="tw-expr-err" hidden></div></div>` +
+      `<div class="tw-ins" id="tw-ins"><span class="ik">열</span><span class="iv">${cols.map((c) => `<button type="button" class="c" data-ic="${esc(c.name)}">${esc(c.name)}</button>`).join("")}</span>` +
+      `<span class="ik">함수</span><span class="iv">${FN_CHIPS.map((f) => `<button type="button" data-if="${esc(f)}">${esc(f)}</button>`).join("")}</span>` +
+      `<span class="ik">샘플</span><span class="iv">${SAMPLE_CHIPS.map((f) => `<button type="button" data-if="${esc(f)}"${ingroup ? "" : " disabled"}>${esc(f)}</button>`).join("")}</span></div>`;
+  } else if (s.op === "summarize") {
+    const by = s.by || stepGroup(i) || "", vc = cols.filter((c) => c.name !== by);
+    const on = new Set((s.aggs || []).map((a) => `${a.how}|${a.col}`));
+    const cc = (s.counts || [])[0] ? s.counts[0].col : "", cvals = cc ? countValues(i, cc) : null, picked = new Set((s.counts || []).map((c) => String(c.value)));
+    body = `<label class="tw-fld">샘플${colSelect(cols, by, 'data-f="by"', false)}</label>` +
+      `<div class="tw-fld">요약<div class="tw-aggwrap"><table class="tw-agg" id="tw-agg"><thead><tr><th></th>` +
+      vc.map((c) => `<th data-col="${esc(c.name)}">${esc(c.name)}</th>`).join("") + `</tr></thead><tbody>` +
+      SUM_HOWS.map(([h, l]) => `<tr><th data-how="${h}">${l}</th>` + vc.map((c) => c.kind === "text" && NUM_ONLY.has(h) ? `<td class="no">·</td>` :
+        `<td><input type="checkbox" data-agg="${h}" data-ac="${esc(c.name)}"${on.has(`${h}|${c.name}`) ? " checked" : ""}></td>`).join("") + `</tr>`).join("") +
+      `</tbody></table></div></div>` +
+      `<div class="tw-fld">값 세기<select data-f="count_col">${opt("", "(없음)", !cc)}${vc.map((c) => opt(c.name, c.name, c.name === cc)).join("")}</select>` +
+      (cc ? `<div class="tw-checks" id="tw-counts">` + (cvals || []).map((x) => `<label class="tw-check"><input type="checkbox" data-cv="${esc(x)}"${picked.has(x) ? " checked" : ""}> <code>${esc(blank(x))}</code></label>`).join("") + `</div>` : "") + `</div>`;
+  } else if (s.op === "join") {
+    const r = joinInfo(i, s);
+    const file = s.file ? `<span class="fn">${esc(String(s.file).split(/[\\/]/).pop())}${r ? ` <i>· ${num(r.n_rows)}행 × ${num(r.names.length)}열</i>` : ""}</span>` : "";
+    const pick = WEB ? `<button type="button" id="tw-join-pick">표 고르기</button>`
+      : `<input id="tw-join-path" class="path" value="${esc(s.file && !r ? s.file : "")}" placeholder="C:\\data\\표.csv" spellcheck="false"><button type="button" id="tw-join-open">열기</button>`;
+    body = `<div class="tw-fld">표<div class="tw-file">${file}${pick}</div></div>`;
+    if (s.file && r) {
+      const L = s.left_on || [], R = s.right_on || [], keys = new Set(R), names = cols.map((c) => c.name);
+      const taken = new Set(names), getCols = (s.cols && s.cols.length ? s.cols : r.names.filter((n) => !keys.has(n)));
+      body += `<div class="tw-fld">키<div class="tw-pairs tw-pairs-x eq">` + L.map((a, j) =>
+        `${colSelect(cols, a, `data-jl="${j}"`, false)}<span>=</span><select data-jr="${j}">${r.names.map((n) => opt(n, n, n === R[j])).join("")}</select>` +
+        `<button type="button" class="x" data-jdel="${j}"${L.length < 2 ? " disabled" : ""} aria-label="짝 빼기">×</button>`).join("") + `</div></div>` +
+        `<div class="row tw-row"><button type="button" data-jadd="1">＋ 키</button></div>` +
+        `<div class="tw-fld">${seg('data-f="how"', [["left", "모두 남김"], ["inner", "둘 다 있는 것만"]], s.how || "left")}</div>` +
+        `<div class="tw-fld">가져올 열<div class="tw-checks" data-f="cols">` + r.names.filter((n) => !keys.has(n)).map((n) => {
+          let to = n;
+          for (let k = 2; taken.has(to); k++) to = `${n}_${k}`;
+          if (getCols.includes(n)) taken.add(to);
+          return `<label class="tw-check"><input type="checkbox" data-jc="${esc(n)}"${getCols.includes(n) ? " checked" : ""}> <code>${esc(n)}</code>${to !== n && getCols.includes(n) ? `<span class="tw-new">→ ${esc(to)}</span>` : ""}</label>`;
+        }).join("") + `</div></div>`;
+    }
+  } else if (s.op === "melt") {
+    const names = cols.map((c) => c.name), roles = meltRoles(names, s), left = names.filter((n, j) => roles[j] === "keep");
+    const RN = { keep: "그대로", melt: "늘어놓기", skip: "뺌" };
+    body = `<div class="tw-fld">열<div class="tw-roles" id="tw-roles">` + roleGroups(cols, roles).map(([a, b]) =>
+      `<button type="button" class="role r-${roles[a]}" data-ma="${a}" data-mb="${b}"><span>${esc(b > a ? `${names[a]} … ${names[b]} · ${b - a + 1}열` : names[a])}</span> <b>${RN[roles[a]]}</b></button>`).join("") + `</div></div>` +
+      `<div class="tw-two"><label class="tw-fld">이름 열<input data-f="name_col" value="${esc(s.name_col ?? "열")}"${left.includes(s.name_col || "열") ? ' class="bad"' : ""}></label>` +
+      `<label class="tw-fld">값 열<input data-f="value_col" value="${esc(s.value_col ?? "값")}"${left.includes(s.value_col || "값") ? ' class="bad"' : ""}></label></div>`;
+  } else if (s.op === "pivot") {
+    const idx = new Set(s.index || []), vkind = (cols.find((c) => c.name === s.values) || {}).kind;
+    body = `<div class="tw-fld">행<div class="tw-checks" data-f="index">` + cols.map((c) =>
+      `<label class="tw-check"><input type="checkbox" data-pi="${esc(c.name)}"${idx.has(c.name) ? " checked" : ""}> <code>${esc(c.name)}</code></label>`).join("") + `</div></div>` +
+      `<div class="tw-two"><label class="tw-fld">열 이름${colSelect(cols, s.columns, 'data-f="columns"', false)}</label>` +
+      `<label class="tw-fld">값${colSelect(cols, s.values, 'data-f="values"', false)}</label></div>` +
+      `<div class="tw-fld">겹치면${seg('data-f="agg"', PIVOT_AGGS.map(([k, l]) => [k, l, vkind === "text" && (k === "mean" || k === "sum")]), s.agg || "first")}</div>`;
   }
   slot.innerHTML = `<div class="tw-edit" id="tw-edit"><h3><span class="n">${i}</span>${KIND[s.op]}</h3><div class="tw-err" hidden></div>${body}` +
     `<div class="tw-eff" hidden></div><div class="tw-edit-foot"><button type="button" data-mv="-1" aria-label="위로"${i < 2 ? " disabled" : ""}>↑</button>` +
@@ -441,8 +699,20 @@ function renderEditor(live) {
 function updateEff(box) {                                // 고치기 칸의 오류 줄·효과 줄
   const v = T.v, i = T.k, s = T.recipe.steps[i - 1], rep = v.steps[i - 1], e = box.querySelector(".tw-err"), f = box.querySelector(".tw-eff");
   const bad = v.error && v.error.step === i - 1 ? v.error : null;
-  e.hidden = !bad;
+  const xe = box.querySelector(".tw-expr-err"), ta = box.querySelector("#tw-expr");
+  const atExpr = !!(bad && xe && bad.pos !== undefined && bad.pos !== null && T.pop === null);
+  e.hidden = !bad || atExpr || (!!xe && T.pop !== null);
   e.textContent = bad ? bad.message : "";
+  if (xe) {                                              // 식: 틀린 자리에 물결 밑줄 (목록이 열린 동안은 미룸)
+    xe.hidden = !atExpr;
+    if (ta) ta.classList.toggle("bad", !!bad && T.pop === null);
+    if (atExpr) {
+      const ex = String(s.expr ?? ""), a = cpToUnit(ex, bad.pos), b = Math.max(a + 1, cpToUnit(ex, bad.end ?? bad.pos + 1));
+      xe.innerHTML = esc(ex.slice(0, a)) + `<mark>${a >= ex.length ? "␣" : esc(ex.slice(a, b))}</mark>` + esc(ex.slice(b)) + `<b>${esc(bad.message)}</b>`;
+    }
+    const to = box.querySelector("#tw-expr-to");
+    if (to) to.classList.toggle("bad", !String(s.to ?? "").trim());
+  }
   const val = box.querySelector('[data-f="value"]');
   if (val && s.op === "filter") val.classList.toggle("bad", !!bad || String(s.value ?? "") === "");
   let t = "";
@@ -455,10 +725,53 @@ function updateEff(box) {                                // 고치기 칸의 오
       t = `빈 칸 ${num(sum(v.before))} → <b>${num(sum(v.cols))}</b>`;
     } else if (s.op === "replace") t = `바뀐 칸 <b>${num(rep.changed)}</b>`;
     else if (s.op === "filter") t = `${num(prev.n_rows)}행 → <b>${num(rep.n_rows)}</b>행`;
+    else if (s.op === "formula") {
+      const c = (v.cols || []).find((q) => q.name === s.to);
+      t = rep.added && rep.added.length ? `새 열 <b>${esc(s.to)}</b>` : `${esc(s.to)} 바꿈 · 바뀐 칸 <b>${num(rep.changed)}</b>`;
+      if (c) t += ` · ${c.kind === "number" ? "수" : "글"} · 빈 <b>${num(c.empty)}</b>`;
+    } else if (s.op === "join" && !s.file) t = "";
+    else if (s.op === "summarize") t = `샘플 ${num(rep.n_rows)} → <b>${num(rep.n_rows)}</b>행 · ${num(prev.n_cols)}열 → <b>${num(rep.n_cols)}</b>열`;
+    else if (SHAPE.has(s.op)) {
+      t = `${num(prev.n_rows)}행 → <b>${num(rep.n_rows)}</b>행 · ${num(prev.n_cols)}열 → <b>${num(rep.n_cols)}</b>열`;
+      if (s.op === "pivot" && rep.n_cols - (s.index || []).length > 500) t += `<span class="tw-warn">새 열 ${num(rep.n_cols - (s.index || []).length)}</span>`;
+    }
     for (const w of rep.warnings || []) t += `<span class="tw-warn">${esc(w)}</span>`;
   }
   f.hidden = !t;
   f.innerHTML = t;
+}
+function stepGroup(i) {                                  // i번 단계에 들어갈 때의 샘플 번호 열 (요약·모양 바꾸기 뒤는 없음)
+  const g = T.v.groups;
+  return g && i - 1 < g.length && T.v.steps[i - 2] !== null ? g[i - 1] : followName(T.recipe.group, T.recipe.steps.slice(0, i - 1));
+}
+function countValues(i, col) {                           // 값 세기: 그 열의 값 (빈 칸이 있으면 "" 포함, 50가지까지)
+  const pk = JSON.stringify([T.recipe.steps.slice(0, i - 1), T.recipe.group, col]);
+  const p = T.profiles[pk];
+  if (p === undefined) {
+    T.profiles[pk] = null;
+    TA("profile", { k: i - 1, cols: [col] }).then((r) => { T.profiles[pk] = r; if (T.k === i) renderEditor(true); }).catch(() => {});
+    return null;
+  }
+  const c = p && p.columns[0];
+  if (!c || !c.values) return [];
+  return c.values.map((x) => x[0]).slice(0, 50).concat(c.empty ? [""] : []);
+}
+async function countValuesNow(i, col) {                  // 값 세기 열을 바꿀 때: 값을 받아서
+  const pk = JSON.stringify([T.recipe.steps.slice(0, i - 1), T.recipe.group, col]);
+  if (!T.profiles[pk]) T.profiles[pk] = await TA("profile", { k: i - 1, cols: [col] });
+  return countValues(i, col) || [];
+}
+function joinInfo(i, s) {                                // 붙일 표의 열 이름·행 수 (받아 둔 것, 없으면 받으러 감)
+  if (!s.file) return null;
+  const key = JSON.stringify([s.file, s.sheet || null]);
+  const r = T.rights[key];
+  if (r === undefined) {
+    T.rights[key] = null;
+    TA("right", { file: s.file, sheet: s.sheet || null }).then((x) => { T.rights[key] = x; if (T.k === i) renderEditor(); })
+      .catch((e) => { delete T.rights[key]; if (T.k === i) { const el = document.querySelector("#tw-edit .tw-err"); if (el) { el.hidden = false; el.textContent = e.message || String(e); } } });
+    return null;
+  }
+  return r;
 }
 function replaceValues(i, col) {                         // 값 바꾸기: 그 열의 값 (50가지 이하면 고르기 칸, 넘으면 null → 입력 칸)
   const pk = JSON.stringify([T.recipe.steps.slice(0, i - 1), T.recipe.group, col]);
@@ -476,7 +789,12 @@ function replaceValues(i, col) {                         // 값 바꾸기: 그 �
 // ------------------------------------------------------------ 그래프 (한 샘플: 숫자 열마다 띠 + 맨 아래 상태 띠)
 const viewSteps = (v) => (v.recipe || T.recipe).steps.slice(0, v.k);   // 그 화면을 계산한 단계들
 const origin = (n) => originName(n, T.series ? T.series.steps : viewSteps(T.v));   // 그래프의 열 이름 → 원본 이름 (그래프를 받은 때의 단계로: 고치는 중에도)
-const lineColor = (n) => LINE_COLORS[Math.max(0, T.v.orig.names.indexOf(origin(n))) % LINE_COLORS.length];   // 색은 원본 열에 묶음
+function lineColor(n) {                                  // 색은 원본 열에 묶음 (식 등으로 새로 생긴 열은 그다음 색)
+  const o = origin(n);
+  let j = T.v.orig.names.indexOf(o);
+  if (j < 0) { if (T.extra[o] === undefined) T.extra[o] = Object.keys(T.extra).length; j = T.v.orig.names.length + T.extra[o]; }
+  return LINE_COLORS[j % LINE_COLORS.length];
+}
 function renderGraph() {
   const box = $("tw-graph-box"), v = T.v;
   if (!v.group || !v.samples.length) { box.innerHTML = ""; box.hidden = true; return; }
@@ -485,6 +803,8 @@ function renderGraph() {
   const numCols = sr ? sr.columns.filter((c) => c.kind === "number" && c.name !== v.state).map((c) => c.name) : [];
   if (numCols.length && (!T.showCols || !numCols.some((n) => T.showCols.has(origin(n))))) T.showCols = new Set(numCols.slice(0, 3).map(origin));
   if (!T.showCols) T.showCols = new Set();
+  if (T.seen && sr) for (const n of numCols) if (!T.seen.has(origin(n)) && !T.v.orig.names.includes(origin(n))) T.showCols.add(origin(n));   // 새로 만든 열: 처음부터 보임
+  if (sr) { T.seen = T.seen || new Set(); for (const n of numCols) T.seen.add(origin(n)); }
   const few = sr ? sr.columns.filter((c) => new Set(sr.values[c.name].map(String)).size <= 12).map((c) => c.name) : [];
   if (v.state && !few.includes(v.state)) few.unshift(v.state);
   const many = v.samples.length > 2000;
@@ -555,27 +875,31 @@ function graphSvg(sr, numCols) {
 }
 
 // ------------------------------------------------------------ 표 미리보기
+const MAX_SHOW_COLS = 200;                               // 긴 → 넓은으로 열이 수천 개: 미리보기는 앞 200열만
 function renderTable() {
   const v = T.v, p = v.page, kinds = {}, grp = v.group;
   for (const c of v.cols) kinds[c.name] = c;
+  const rep = v.k > 0 ? v.steps[v.k - 1] : null, fresh = new Set(rep && rep.added ? rep.added : []);
+  const shown = Math.min(p.names.length, MAX_SHOW_COLS), more = p.names.length - shown;
   $("tw-mode").hidden = !grp;
   if (grp) $("tw-mode").innerHTML = [["sample", `${grp} ${T.key ?? ""}`], ["all", "전체"]].map(([m, l]) =>
     `<button type="button" data-mode="${m}"${T.mode === m ? ' class="on"' : ""}>${esc(l)}</button>`).join("");
   $("tw-key").innerHTML = v.k > 0 && v.changed ? `<i style="background:var(--warn-bg);border:1px solid var(--warn)"></i>${v.k}단계에서 바뀜 ${num(v.changed)}` : "";
   const marks = new Set((p.marks || []).map(([r, c]) => r + "," + c));
-  let h = `<thead><tr><th class="rn"></th>` + p.names.map((n) => {
+  let h = `<thead><tr><th class="rn"></th>` + p.names.slice(0, shown).map((n) => {
     const c = kinds[n] || { kind: "text", empty: 0 };
     const badge = n === grp ? ` <span class="badge">샘플</span>` : n === v.state ? ` <span class="badge">상태</span>` : "";
-    return `<th data-col="${esc(n)}"${n === T.sel ? ' class="sel"' : ""}><span class="cn">${esc(n)}${badge}</span><span class="cm">${c.kind === "number" ? "수" : "글"} · ` +
+    const cls = [n === T.sel ? "sel" : "", fresh.has(n) && v.steps[v.k - 1].op !== "pivot" ? "new" : ""].filter(Boolean).join(" ");
+    return `<th data-col="${esc(n)}"${cls ? ` class="${cls}"` : ""}><span class="cn">${esc(n)}${badge}</span><span class="cm">${c.kind === "number" ? "수" : "글"} · ` +
       (c.empty ? `<span class="blank">빈 ${num(c.empty)}</span>` : "빈 0") + `</span></th>`;
-  }).join("") + `</tr></thead><tbody>`;
-  if (!p.rows.length) h += `<tr><td class="tw-zero" colspan="${p.names.length + 1}">0행</td></tr>`;
+  }).join("") + (more > 0 ? `<th class="tw-more">… ${num(more)}열</th>` : "") + `</tr></thead><tbody>`;
+  if (!p.rows.length) h += `<tr><td class="tw-zero" colspan="${shown + 1}">0행</td></tr>`;
   p.rows.forEach((row, r) => {
     const hl = T.hl !== null && T.mode === "sample" && p.start + r === T.hl;
-    h += `<tr${hl ? ' class="hl"' : ""}><td class="rn">${num(p.rn[r])}</td>` + row.map((x, j) => {
+    h += `<tr${hl ? ' class="hl"' : ""}><td class="rn">${num(p.rn[r])}</td>` + row.slice(0, shown).map((x, j) => {
       const n = p.names[j], cls = [(kinds[n] || {}).kind === "number" ? "" : "txt", x === "" ? "na" : "", marks.has(r + "," + j) ? "chg" : "", n === T.sel ? "colsel" : ""].filter(Boolean).join(" ");
       return `<td${cls ? ` class="${cls}"` : ""}>${esc(x)}</td>`;
-    }).join("") + `</tr>`;
+    }).join("") + (more > 0 ? `<td class="tw-more"></td>` : "") + `</tr>`;
   });
   $("tw-table").innerHTML = h + `</tbody>`;
   const a = p.total ? p.start + 1 : 0, b = p.start + p.rows.length;
@@ -598,6 +922,7 @@ async function openColMenu(th) {
     else if (c.top) dl.push(["가장 많은 값", `${c.top[0]} ${num(c.top[1])}`]);
     menu.innerHTML = `<div class="cmh"><b>${esc(name)}</b><dl>${dl.map(([a, b, k]) => `<dt>${a}</dt><dd${k ? ` class="${k}"` : ""}>${esc(b)}</dd>`).join("")}</dl></div>` +
       `<div class="cma">` + [["fill", "빈 칸 처리"], ["replace", "값 바꾸기"], ["filter", "행 거르기"], ["sort", "정렬 ↑↓"], ["rename", "이름 바꾸기"], ["drop_cols", "열 빼기"],
+        ["formula", "식으로 새 열"],
         ["group", "샘플 번호 열로"], ["state", "그래프 상태로"]].map(([a, l]) => `<button type="button" data-cm="${a}">${l}</button>`).join("") + `</div>`;
     menu.hidden = false;
     if (!PHONE()) {                                      // PC: 그 열 머리 바로 아래
@@ -615,11 +940,19 @@ function closeColMenu() {
 }
 
 // ------------------------------------------------------------ 단계 고치기
-function addStep(op, col) {
+async function addStep(op, col) {
   const v = T.v, here = v.k === T.k ? v.cols : inCols(T.k + 1);
-  const group = followName(T.recipe.group, T.recipe.steps.slice(0, T.k));
+  const group = stepGroup(T.k + 1);
+  const st = defaultStep(op, col, here, group, T.recipe.steps.slice(0, T.k).filter((x) => x.op === "melt").pop());
+  if (op === "summarize" && v.k === T.k && v.state && here.some((c) => c.name === v.state) && v.state !== st.by) {   // 값 세기: 그래프 상태 열의 값마다
+    try { st.counts = (await countValuesNow(T.k + 1, v.state)).filter((x) => x !== "").map((x) => ({ col: v.state, value: x })); } catch (e) { /* 값 세기 없이 */ }
+  }
   remember();
-  T.recipe.steps.splice(T.k, 0, defaultStep(op, col, here, group));
+  if (op === "melt" && !group && !T.recipe.group && st.id_cols.length && !T.recipe.steps.slice(0, T.k).some((x) => ["summarize", "melt", "pivot"].includes(x.op))) {   // 샘플 번호 열이 없으면 그대로 둘 첫 열로 (그래프가 바로 그려지게)
+    const o = originName(st.id_cols[0], T.recipe.steps.slice(0, T.k));
+    if (v.orig.names.includes(o)) T.recipe.group = o;
+  }
+  T.recipe.steps.splice(T.k, 0, st);
   T.k += 1;
   T.fold = false;
   $("tw-kinds").hidden = true;
@@ -674,16 +1007,29 @@ function onEditor(e) {
       if (f === "how") return edit((x) => { x.how = val; if (val === "value" && x.value === undefined) x.value = ""; }, "", true);
       if (f === "keep") return edit((x) => { x.keep = val === "1"; }, "", true);
       if (sg.dataset.sd !== undefined) return edit((x) => { x.by[Number(sg.dataset.sd)].desc = val === "1"; }, "", true);
+      if (f === "agg") return edit((x) => { x.agg = val; }, "", true);
     }
+    if (b.dataset.ic !== undefined || b.dataset.if !== undefined) return insertChip(b);
+    if (b.id === "tw-join-pick") return pickJoin();
+    if (b.id === "tw-join-open") return openJoinPath();
+    if (b.dataset.jadd) return edit((x) => { x.left_on = (x.left_on || []).concat([inCols(T.k)[0].name]); x.right_on = (x.right_on || []).concat([(joinInfo(T.k, x) || { names: [""] }).names[0]]); }, "", true);
+    if (b.dataset.jdel !== undefined) return edit((x) => { const j = Number(b.dataset.jdel); x.left_on = x.left_on.filter((_, q) => q !== j); x.right_on = x.right_on.filter((_, q) => q !== j); }, "", true);
+    if (b.dataset.ma !== undefined) return cycleMelt(Number(b.dataset.ma), Number(b.dataset.mb), e.shiftKey);
     if (b.dataset.padd) return edit((x) => { x.pairs = pairsOf(x).concat([["", ""]]); delete x.from; delete x.to; }, "", true);
     if (b.dataset.pdel !== undefined) return edit((x) => { x.pairs = pairsOf(x).filter((_, j) => j !== Number(b.dataset.pdel)); delete x.from; delete x.to; }, "", true);
     if (b.dataset.sadd) return edit((x) => { const used = x.by.map((q) => q.col); const c = inCols(T.k).find((q) => !used.includes(q.name)); x.by.push({ col: c ? c.name : used[0], desc: false }); }, "", true);
     if (b.dataset.sdel !== undefined) return edit((x) => { x.by.splice(Number(b.dataset.sdel), 1); }, "", true);
     return;
   }
-  if (e.type === "click") return;
+  if (e.type === "click") {
+    const th = t.closest("#tw-agg th[data-col], #tw-agg th[data-how]");
+    if (th) return toggleAgg(th);
+    const li = t.closest("#tw-expr-pop li[data-pj]");
+    if (li) return pickPop(Number(li.dataset.pj));
+    return;
+  }
   const f = t.dataset.f;
-  const typing = t.tagName === "INPUT" && t.type !== "checkbox";
+  const typing = isTyping(t);
   if (e.type === "input" && !typing) return;
   if (e.type === "change" && typing) return;
   if (t.dataset.drop !== undefined) return edit((x) => { const c = new Set(colsOf(x)); if (t.checked) c.add(t.dataset.drop); else c.delete(t.dataset.drop);
@@ -696,6 +1042,169 @@ function onEditor(e) {
   if (t.dataset.pf !== undefined) return edit((x) => { const p = pairsOf(x); p[Number(t.dataset.pf)][0] = t.value; x.pairs = p; delete x.from; delete x.to; }, "pf" + T.k, !typing);
   if (t.dataset.pt !== undefined) return edit((x) => { const p = pairsOf(x); p[Number(t.dataset.pt)][1] = t.value; x.pairs = p; delete x.from; delete x.to; }, "pt" + T.k, false);
   if (t.dataset.sc !== undefined) return edit((x) => { x.by[Number(t.dataset.sc)].col = t.value; }, "", true);
+  if (f === "to" && s.op === "formula") return edit((x) => { x.to = t.value; }, "to" + T.k, false);
+  if (f === "expr") return editExpr(t);
+  if (f === "by") return edit((x) => { x.by = t.value; x.aggs = (x.aggs || []).filter((a) => a.col !== t.value); x.counts = (x.counts || []).filter((c) => c.col !== t.value); }, "", true);
+  if (t.dataset.agg !== undefined) return setAggs((on) => { const k = `${t.dataset.agg}|${t.dataset.ac}`; if (t.checked) on.add(k); else on.delete(k); });
+  if (f === "count_col") return setCountCol(t.value);
+  if (t.dataset.cv !== undefined) return edit((x) => {
+    const col = x.counts[0].col, have = new Set(x.counts.map((c) => String(c.value)));
+    if (t.checked) have.add(t.dataset.cv); else have.delete(t.dataset.cv);
+    const order = countValues(T.k, col) || [...have];
+    x.counts = order.filter((v) => have.has(v)).map((v) => ({ col, value: v }));
+    if (!x.counts.length) x.counts = [{ col, value: t.dataset.cv }];
+  }, "", true);
+  if (t.dataset.jl !== undefined) return edit((x) => { x.left_on[Number(t.dataset.jl)] = t.value; }, "", true);
+  if (t.dataset.jr !== undefined) return edit((x) => { x.right_on[Number(t.dataset.jr)] = t.value; delete x.cols; }, "", true);
+  if (t.dataset.jc !== undefined) return edit((x) => {
+    const r = joinInfo(T.k, x), keys = new Set(x.right_on || []);
+    const all = r ? r.names.filter((n) => !keys.has(n)) : [], have = new Set(x.cols && x.cols.length ? x.cols : all);
+    if (t.checked) have.add(t.dataset.jc); else if (have.size > 1) have.delete(t.dataset.jc);
+    x.cols = all.filter((n) => have.has(n));
+    if (x.cols.length === all.length) delete x.cols;
+  }, "", true);
+  if (f === "name_col" || f === "value_col") return edit((x) => { x[f] = t.value; }, f + T.k, false);
+  if (t.dataset.pi !== undefined) return edit((x) => {
+    const have = new Set(x.index || []);
+    if (t.checked) have.add(t.dataset.pi); else if (have.size > 1) have.delete(t.dataset.pi);
+    x.index = inCols(T.k).map((q) => q.name).filter((n) => have.has(n));
+  }, "", true);
+  if (f === "columns" || f === "values") return edit((x) => {
+    x[f] = t.value;
+    if (f === "values" && (inCols(T.k).find((q) => q.name === t.value) || {}).kind === "text" && (x.agg === "mean" || x.agg === "sum")) x.agg = "first";
+  }, "", true);
+}
+function setAggs(fn) {                                   // 요약 격자: 켠 칸 → aggs (열 순서 · 방법 순서)
+  edit((x) => {
+    const on = new Set((x.aggs || []).map((a) => `${a.how}|${a.col}`));
+    fn(on, x);
+    const by = x.by || stepGroup(T.k);
+    x.aggs = inCols(T.k).filter((c) => c.name !== by).flatMap((c) => SUM_HOWS.filter(([h]) => on.has(`${h}|${c.name}`) &&
+      !(c.kind === "text" && NUM_ONLY.has(h))).map(([h]) => ({ col: c.name, how: h })));
+  }, "", true);
+}
+function toggleAgg(th) {                                 // 열 이름·방법 이름: 그 칸·줄을 모두 켜기/끄기
+  const sel = th.dataset.col !== undefined ? `#tw-agg input[data-ac="${CSS.escape(th.dataset.col)}"]` : `#tw-agg input[data-agg="${th.dataset.how}"]`;
+  const boxes = [...document.querySelectorAll(sel)];
+  if (!boxes.length) return;
+  const all = boxes.every((b) => b.checked);
+  setAggs((on) => { for (const b of boxes) { const k = `${b.dataset.agg}|${b.dataset.ac}`; if (all) on.delete(k); else on.add(k); } });
+}
+async function setCountCol(col) {
+  const i = T.k;
+  let vals = [];
+  if (col) { try { vals = (await countValuesNow(i, col)).filter((x) => x !== ""); } catch (e) { return err(e); } }
+  if (T.k !== i) return;
+  edit((x) => { x.counts = col ? (vals.length ? vals : [""]).map((v) => ({ col, value: v })) : []; }, "", true);
+}
+function cycleMelt(a, z, range) {                        // 넓은 → 긴 칩: 그대로 → 늘어놓기 → 뺌 (Shift: 앞에 누른 칩부터)
+  const names = inCols(T.k).map((c) => c.name);
+  edit((x) => {
+    const roles = meltRoles(names, x), next = ROLE_NEXT[roles[a]];
+    let lo = a, hi = z;
+    if (range && T.meltLast !== undefined && T.meltLast !== null) { lo = Math.min(lo, T.meltLast); hi = Math.max(hi, T.meltLast); }
+    for (let j = lo; j <= hi; j++) roles[j] = next;
+    x.id_cols = names.filter((_, j) => roles[j] === "keep");
+    x.value_cols = names.filter((_, j) => roles[j] === "melt");
+  }, "", true);
+  T.meltLast = a;
+}
+function insertChip(b) {                                 // 넣기 칩: 커서 자리에 (식 칸 포커스는 그대로)
+  const ta = $("tw-expr");
+  if (!ta) return;
+  const isCol = b.dataset.ic !== undefined;
+  const r = chipInsert(ta.value, ta.selectionStart, ta.selectionEnd, isCol ? b.dataset.ic : b.dataset.if, isCol);
+  ta.value = r.text;
+  ta.focus();
+  ta.setSelectionRange(r.caret, r.caret);
+  closePop();
+  editExpr(ta);
+}
+function editExpr(ta) {
+  edit((x) => { x.expr = ta.value; }, "ex" + T.k, false);
+  openPop(ta);
+}
+// 식 칸의 열 이름·함수 이름 목록 (`[` 뒤, 또는 두 글자 넘는 낱말)
+function openPop(ta) {
+  const pop = $("tw-expr-pop");
+  if (!pop) return;
+  const ctx = ta.selectionStart === ta.selectionEnd ? exprContext(ta.value, ta.selectionStart) : null;
+  const items = popItems(ctx, inCols(T.k), !!stepGroup(T.k));
+  if (!items.length) return closePop();
+  const keep = T.pop !== null && T.pop.ctx.kind === ctx.kind;
+  T.pop = { ctx, items, at: keep ? Math.min(T.pop.at, items.length - 1) : 0 };
+  drawPop();
+}
+function drawPop() {
+  const pop = $("tw-expr-pop");
+  if (!pop || !T.pop) return;
+  pop.innerHTML = T.pop.items.map((it, j) => `<li data-pj="${j}"${j === T.pop.at ? ' class="on"' : ""}>${esc(it.label)}${it.kind ? ` <i>${it.kind}</i>` : ""}</li>`).join("");
+  pop.hidden = false;
+  const on = pop.querySelector("li.on");
+  if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+}
+function closePop() {
+  const was = T.pop !== null;
+  T.pop = null;
+  const pop = $("tw-expr-pop");
+  if (pop) { pop.hidden = true; pop.innerHTML = ""; }
+  if (was && T.waiting) compute(false);                  // 미뤄 둔 계산
+}
+function pickPop(j) {
+  const ta = $("tw-expr");
+  if (!ta || !T.pop) return;
+  const r = popInsert(ta.value, T.pop.ctx, ta.selectionStart, T.pop.items[j]);
+  ta.value = r.text;
+  ta.focus();
+  ta.setSelectionRange(r.caret, r.caret);
+  T.pop = null;
+  $("tw-expr-pop").hidden = true;
+  edit((x) => { x.expr = ta.value; }, "ex" + T.k, false);
+  openPop(ta);                                           // 함수를 넣었으면 그 안에서 다시 [
+  if (T.pop === null && T.waiting) compute(false);
+}
+function onExprKey(e) {
+  const ta = e.target;
+  if (ta.id !== "tw-expr") return;
+  if (T.pop) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      T.pop.at = (T.pop.at + (e.key === "ArrowDown" ? 1 : -1) + T.pop.items.length) % T.pop.items.length;
+      return drawPop();
+    }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pickPop(T.pop.at); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return closePop(); }
+  }
+  if (e.key === "Enter" && !e.shiftKey) e.preventDefault();   // 식은 한 줄 (Shift+Enter만 줄바꿈)
+}
+async function pickJoin() {                              // 웹: 붙일 표 → 원본과 같은 폴더의 j/ 아래 사본 (레시피에는 j/이름: 다시 열어도 같은 자리)
+  const files = await W().pick({ accept: ".csv,.tsv,.txt,.xlsx,.xlsm" });
+  const f = files && files[0];
+  if (!f) return;
+  if (!/\.(csv|tsv|txt|xlsx|xlsm)$/i.test(f.name)) return LB().showMessage(`표 파일이 아님: ${f.name}`, "CSV나 엑셀(.xlsx) 파일을 고르세요");
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const name = "j/" + f.name.replace(/[\\/]/g, "_");
+  W().writeNear(T.v.path, name, bytes);
+  T.joins[name] = bytes;
+  setJoinFile(name);
+}
+function openJoinPath() {                                // 설치형: 경로 칸
+  const p = ($("tw-join-path").value || "").trim().replace(/^["']|["']$/g, "");
+  if (!p) return LB().showMessage("붙일 표 파일 경로를 넣으세요", "예: C:\\data\\정답.csv");
+  setJoinFile(p);
+}
+async function setJoinFile(file) {                       // 고른 표의 열을 받아 키 짝 처음 값 (이쪽 샘플 번호 열 = 저쪽의 같은 이름 열)
+  const i = T.k;
+  let r;
+  try { r = await TA("right", { file }); } catch (e) { return err(e); }
+  T.rights[JSON.stringify([r.file, null])] = r;
+  if (T.k !== i) return;
+  const names = inCols(i).map((c) => c.name);
+  const left = stepGroup(i) || names[0];
+  const same = names.filter((n) => r.names.includes(n));
+  const lk = same.includes(left) ? left : same[0] || left;
+  const rk = r.names.includes(lk) ? lk : r.names[0];
+  edit((x) => { x.file = r.file; delete x.sheet; delete x.cols; delete x.file_rel; x.left_on = [lk]; x.right_on = [rk]; x.how = x.how || "left"; }, "", true);
 }
 function editRename(t) {                                 // 이름 바꾸기: 고친 칸의 열로, 뒤 단계의 같은 이름도 함께 바꿈 (묻지 않음)
   const i = T.k, s = T.recipe.steps[i - 1], c = t.dataset.rn, val = t.value.trim();
@@ -756,15 +1265,26 @@ function studioLink(href) {
   a.className = "btn-link"; a.href = href; a.target = "_blank"; a.textContent = "studio에서 쓰기 ↗";
   return a;
 }
+function uniqueName(name, taken) {                     // 겹치면 'name (2)', 'name (3)'…
+  const has = new Set(taken);
+  if (!has.has(name)) return name;
+  for (let k = 2; ; k++) if (!has.has(`${name} (${k})`)) return `${name} (${k})`;
+}
 async function saveWeb() {
   const ST = window.DLStore.labels, base = stem(T.srcName || T.v.name);
   const r = await TA("save", { out: W().tableFile(base + "_다듬음.csv") });
   const out = W().readFile(r.path);
-  const meta = { kind: "tablework", steps: r.steps, rows: r.rows, cols: r.cols, samples: r.samples, group: r.group, state: r.state, file: T.srcName || T.v.name };
+  const meta = { kind: "tablework", steps: r.steps, rows: r.rows, cols: r.cols, samples: r.samples, group: r.group, state: r.state, file: T.srcName || T.v.name,
+    task: r.task || null, target: r.target || null };
   if ($("lab-save")) $("lab-save").textContent = "저장 중…";
   if (T.rec && !(await ST.list()).some((x) => x.id === T.rec.id)) T.rec = null;   // 그 사이 '내 작업'에서 지움: 새로
-  if (!T.rec) { const p = await ST.create(`${base} · 다듬기`); T.rec = { id: p.id, name: p.name }; T.needData = true; }
-  const rec = { work: r.work, meta, out };
+  if (!T.rec) {                                          // 같은 원본으로 또 만들면 이름 뒤에 (2), (3)…
+    const p = await ST.create(uniqueName(`${base} · 다듬기`, (await ST.list()).map((x) => x.name)));
+    T.rec = { id: p.id, name: p.name }; T.needData = true;
+  }
+  const joins = {};                                      // 잇는 표 사본 (같은 표를 두 번 이어도 하나)
+  for (const f of (await TA("attached")).files) if (f.exists && !joins[f.file]) joins[f.file] = W().readFile(f.path);
+  const rec = { work: r.work, meta, out, joins };
   if (T.needData) rec.data = T.srcBytes;
   await ST.save(T.rec.id, rec);
   T.needData = false;
@@ -813,7 +1333,8 @@ function setup() {
     catch (e) { err(e); }
   };
   $("tw-add").onclick = () => { const k = $("tw-kinds"); k.hidden = !k.hidden; };
-  $("tw-kinds").innerHTML = KINDS.map(([op, l]) => `<button type="button" data-op="${op}">${l}</button>`).join("");
+  $("tw-kinds").innerHTML = KINDS.map(([op, l], j) => (j === KIND_SEP ? `<span class="tw-kinds-sep"></span>` : "") +
+    `<button type="button" data-op="${op}">${l}</button>`).join("");
   $("tw-kinds").onclick = (e) => { const b = e.target.closest("[data-op]"); if (b) addStep(b.dataset.op, T.sel); };
   const steps = $("tw-steps");
   steps.addEventListener("click", (e) => {
@@ -849,7 +1370,15 @@ function setup() {
     box.addEventListener("click", (e) => { if (e.target.closest(".tw-edit")) onEditor(e); });
     box.addEventListener("input", (e) => { if (e.target.closest(".tw-edit")) onEditor(e); });
     box.addEventListener("change", (e) => { if (e.target.closest(".tw-edit")) onEditor(e); });
-    box.addEventListener("focusout", (e) => { if (e.target.dataset && e.target.dataset.rn !== undefined) T.base = null; });
+    box.addEventListener("focusout", (e) => {
+      if (e.target.dataset && e.target.dataset.rn !== undefined) T.base = null;
+      if (e.target.id === "tw-expr") closePop();
+    });
+    box.addEventListener("keydown", onExprKey);
+    box.addEventListener("pointerdown", (e) => {          // 넣기 칩·목록: 식 칸 포커스를 잃지 않게 (폰 자판이 내려가지 않게)
+      if (e.target.closest("#tw-ins button, #tw-expr-pop li")) e.preventDefault();
+    });
+    box.addEventListener("click", (e) => { if (e.target.id === "tw-expr") openPop(e.target); });
   }
   const gbox = $("tw-graph-box");
   gbox.addEventListener("click", (e) => {
@@ -902,8 +1431,9 @@ function setup() {
     if (!T.shown || PHONE()) return;
     if (e.key === "Escape" && !$("tw-colmenu").hidden) return closeColMenu();
     const tag = ((e.target && e.target.tagName) || "").toUpperCase(), ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && (e.key === "z" || e.key === "Z") && tag !== "INPUT") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
-    if (ctrl && (e.key === "y" || e.key === "Y") && tag !== "INPUT") { e.preventDefault(); return redo(); }
+    const field = tag === "INPUT" || tag === "TEXTAREA";
+    if (ctrl && (e.key === "z" || e.key === "Z") && !field) { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+    if (ctrl && (e.key === "y" || e.key === "Y") && !field) { e.preventDefault(); return redo(); }
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || ctrl) return;
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); return move(T.k, e.key === "ArrowUp" ? -1 : 1); }
     if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); return select(T.k + (e.key === "ArrowUp" ? -1 : 1)); }

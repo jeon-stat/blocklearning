@@ -567,6 +567,8 @@ async function renderLabelJobs() {                      // 웹: 데이터 준비
   $("label-card").hidden = false;
   let items = [];
   try { items = await DLStore.labels.list(); } catch (e) { /* 보관함을 못 열면 빈 목록 */ }
+  const seen = {};                                       // 같은 이름이 여럿이면 뒤의 것에 (2), (3)… (예전에 저장한 것도 구별되게)
+  items = items.map((p) => { seen[p.name] = (seen[p.name] || 0) + 1; return seen[p.name] > 1 ? Object.assign({}, p, { name: `${p.name} (${seen[p.name]})` }) : p; });
   const kind = { series_folder: "시계열", long_table: "시계열(긴 표)", image_folder: "이미지", table: "표", audio_folder: "소리" };
   const schema = { class: "클래스", number: "숫자", segments: "구간", boxes: "도형" };
   const sub = st.sub && !st.autoTask ? st.sub : null;          // 과제를 골랐으면 그 과제에 맞는 작업만 (데이터 종류·정답 종류)
@@ -631,14 +633,20 @@ function renderAutoTask() {
   $("auto-task").hidden = !st.autoTask || !sub || !s;
   if ($("auto-task").hidden) return;
   const other = !s.image && !s.audio && findSub(sub.input === "tabular" ? "timeseries" : "tabular", s.task);
+  const segAlt = st.pickLoad && st.pickLoad.group !== undefined && s.task === "classification" && findSub("timeseries", "segmentation");   // 표 다듬기 결과: 샘플마다 같은 상태 → 구간 분할도 됨
+  const clsAlt = st.pickLoad && st.pickLoad.group !== undefined && s.task === "segmentation" && st.pickTask === "classification";   // 구간 분할로 바꾼 뒤 되돌리기
   $("auto-task").innerHTML = `과제: <b>${esc(sub.name)}</b> — 데이터를 보고 정했습니다 (추천 모델: ${esc(st.tpl ? st.tpl.name : "")}).` +
     (other ? ` <button data-sub="${esc(other[1].id)}">${sub.input === "tabular" ? "시계열 (값이 시간 순서)" : "표 데이터 (열마다 다른 항목)"}로 바꾸기</button>` : "") +
+    (segAlt ? ` <button data-seg="1">구간 분할로 바꾸기</button>` : "") +
+    (clsAlt ? ` <button data-cls="1">분류로 바꾸기</button>` : "") +
     ` <button data-go="task">① 과제 직접 고르기</button>`;
 }
 $("auto-task").onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.go) return go(b.dataset.go);
+  if (b.dataset.seg) return loadData(Object.assign({}, st.pickLoad, { task: "segmentation" }));
+  if (b.dataset.cls) { const o = Object.assign({}, st.pickLoad); delete o.task; delete o.length; return loadData(o); }
   const hit = findSub(st.sub.input === "tabular" ? "timeseries" : "tabular", st.summary.task);
   if (hit) chooseTemplate(hit[0], hit[1], hit[1].templates[0]).then(() => onData(st.summary));
 };
@@ -700,7 +708,7 @@ async function loadData(body) {                       // 성공하면 true
       $("csv-path").value = WEB ? t.path.split(/[\\/]/).pop() : t.path;      // 웹: 칸에는 이름만 (경로는 Pyodide 안)
       $("csv-path").dataset.path = t.path;
       st.pickName = r.label_name || null;
-      await openPick(t.path, null, { group: t.group, state: t.state });
+      await openPick(t.path, null, { group: t.group, state: t.state || t.target || null, task: t.task || null, recipe: t.recipe || null });
       return false;
     }
     st.dataName = r.label_name || st.pickName || null;
@@ -726,7 +734,8 @@ async function loadData(body) {                       // 성공하면 true
 // ④ 학습 화면 비우기: 새 데이터(다른 프로젝트 열기 포함)에는 지난 학습 결과·곡선·샘플을 남기지 않음
 function clearPredictView() {                            // 추론 결과는 그 모델·데이터의 것: 바뀌면 지움
   $("predict-result").hidden = true;
-  for (const id of ["predict-cards", "predict-table", "predict-gallery", "predict-note", "predict-issues", "gen-out"]) if ($(id)) $(id).innerHTML = "";
+  for (const id of ["predict-cards", "predict-table", "predict-gallery", "predict-note", "predict-issues", "gen-out", "predict-recipe"]) if ($(id)) $(id).innerHTML = "";
+  if ($("predict-recipe")) $("predict-recipe").hidden = true;
   clearInfer();
   if (st.pad) st.pad.clear();                                // 그림판의 그림도 그 모델의 것
   if ($("draw-box")) $("draw-box").classList.remove("inked"); // 빈 그림판: 안내 글이 다시 보임
@@ -886,7 +895,8 @@ async function openPick(path, sheet, preset) {          // preset: 표 다듬기
   $("data-issues").innerHTML = "";
   try {
     const r = await api("/api/data/columns", sheet ? { path, sheet } : { path });
-    st.pick = { path, cols: r.columns, roles: r.columns.map((c) => c.role), sheet: r.sheet || null };
+    st.pick = { path, cols: r.columns, roles: r.columns.map((c) => c.role), sheet: r.sheet || null,
+      tw: preset && preset.recipe ? { recipe: preset.recipe, task: preset.task } : null };   // 표 다듬기 결과: 레시피(⑤ 추론에 같은 단계)·짐작한 과제
     const many = (r.sheets || []).length > 1;               // 엑셀 시트가 여럿: 내용이 가장 큰 시트로 열고 바꿀 수 있게
     $("pick-sheet-box").hidden = !many;
     if (many) $("pick-sheet").innerHTML = r.sheets.map((n) => `<option${n === r.sheet ? " selected" : ""}>${esc(n)}</option>`).join("");
@@ -932,6 +942,13 @@ $("btn-pick-load").onclick = async () => {
     ...(st.pick.sheet ? { sheet: st.pick.sheet } : {}) });
   delete o.label_col;
   if (seg) { o.task = "segmentation"; if (Number($("pick-length").value)) o.length = Number($("pick-length").value); }
+  const tw = st.pick.tw;
+  if (tw) {
+    o.tablework = tw.recipe;
+    if ((!st.sub || st.autoTask) && tw.task === "segmentation" && grp.length && rolePick(roles, "target").length === 1) o.task = "segmentation";   // 과제를 안 골랐으면 짐작대로
+  }
+  st.pickLoad = tw ? o : null;                              // ② 짐작한 과제 줄의 [구간 분할로 바꾸기]·[분류로 바꾸기]
+  st.pickTask = tw ? tw.task || null : null;                // 표 다듬기의 짐작: 샘플마다 상태가 같으면 classification
   if (await loadData(o)) $("csv-pick").hidden = true;
 };
 $("btn-role-reload").onclick = () => {
@@ -2306,6 +2323,11 @@ async function runPredict(body, pick) {                   // pick: 결과에서 
     return r;
   } catch (e) {
     $("predict-note").textContent = "";
+    $("predict-result").hidden = true;                       // 지난 추론의 결과·표 다듬기 줄은 이 파일의 것이 아님
+    for (const id of ["predict-cards", "predict-table", "predict-gallery", "predict-recipe"]) if ($(id)) $(id).innerHTML = "";
+    if ($("predict-recipe")) $("predict-recipe").hidden = true;
+    clearInfer();
+    st.predictCsv = null;
     showError(e);
     $("predict-issues").innerHTML = (e.issues || []).map((i) => `<li>${esc(i.message)}<span class="hint">→ ${esc(i.hint)}</span></li>`).join("");
   }
@@ -2383,8 +2405,22 @@ function renderPredictMulti(r) {                        // 정답 여러 개: �
   $("predict-note").textContent = r.shown < s.n ? `표에는 처음 ${r.shown}개만 보입니다. 전부는 CSV로 내려받으세요.` : "";
   $("predict-result").hidden = false;
 }
+function renderRecipe(r) {                              // ⑤ 표 다듬기 단계를 새 파일에 적용했을 때만: 결과 아래 접힌 줄
+  const el = $("predict-recipe"), x = r && r.recipe;
+  el.hidden = !x;
+  if (!x) { el.innerHTML = ""; return; }
+  const TW = window.DLTable, num = (v) => Number(v || 0).toLocaleString("en-US");
+  let prev = { n_rows: x.source_rows, n_cols: 0 };
+  el.innerHTML = `<summary>표 다듬기 ${x.applied} / ${x.total}</summary><ol class="tw-steps mini">` + x.steps.map((st0, j) => {
+    const rep0 = st0.report, d = st0.skipped ? "건너뜀" : rep0 && rep0.n_rows !== prev.n_rows ? `${rep0.n_rows > prev.n_rows ? "+" : "−"}${num(Math.abs(rep0.n_rows - prev.n_rows))}행` : "";
+    if (rep0) prev = rep0;
+    return `<li class="tw-step${st0.skipped ? " skip" : ""}"><span class="n">${j + 1}</span><span class="b"><span class="k">${esc(TW ? TW.KIND[st0.op] || st0.op : st0.op)}</span>` +
+      `<span class="s">${esc(TW ? TW.stepSummary(st0.step) : "")}</span></span><span class="d">${esc(d)}</span></li>`;
+  }).join("") + `</ol>`;
+}
 function renderPredict(r, pick) {
   clearInfer();
+  renderRecipe(r);
   if (window.DLAudio) DLAudio.clear("new/");                 // 지난 추론의 소리
   $("infer-list").classList.toggle("audio", isAudio());
   if (r.summary.task === "segmentation") return renderPredictSeg(r);
