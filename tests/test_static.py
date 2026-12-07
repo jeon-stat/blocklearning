@@ -665,11 +665,11 @@ def test_view_fixes_2026_12_07():
     ui = "\n".join(l for l in app.splitlines() if not l.startswith(("const DET_COLORS", "const SEG_COLORS", "const CH_COLORS")))   # 데이터 범주 색은 그대로
     assert "#16a34a" not in ui and "#7f77dd" not in ui and "#2f5aa8" not in ui                        # 초록·보라·옛 파랑 없음
     assert 'rx="10"' not in graph and 'rx="15"' not in graph and 'rx="12"' not in graph               # 직각 상자
-    assert ".flow-svg .c-teal { fill: #f0f0ec;" in css and "#eeedfe" not in css and "#1d9e75" not in css   # 블록 종류는 회색 농도로
+    assert ".flow-svg .c-teal { fill: #e1f5ee; stroke: #1d9e75; }" in css and ".p-conv { --cc: #1d9e75; }" in css   # ③ 블록은 종류별 색 (2026-12-07 사용자 결정)
     assert "table.cm td.diag { background: var(--ok-bg)" not in css
     assert 'content: "✓"; font-size: 13px; color: var(--ink); }' in css
     assert "body.app #btn-export:disabled { display: none; }" in css
-    assert "const READ = 0.93;" in graph and 'viewBox="${-ox} 0 ${W} ${H}"' in graph                   # 판: 12px 아래로 작아지지 않게, 가운데
+    assert "const READ = 0.93;" in graph and 'viewBox="0 0 ${W} ${H}"' in graph and "let ox = 0" not in graph   # 판: 12px 아래로 작아지지 않게, 왼쪽 맞춤 (가운데로 옮기면 왼쪽 빈 곳에 놓은 블록이 놓은 자리에 가지 않음)
     assert 'return base ? `${base} (${mmdd(new Date())})` : defaultName();' in projects                  # 이름 꼬리 "(12-07)"
     sfx = re.search(r"const AUTO_SUFFIX = /(.*)/;", projects).group(1)
     for name in ("손글씨 (12-07)", "손글씨 (12-07) 2", "손글씨 (11. 26.)"):

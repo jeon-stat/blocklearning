@@ -1230,7 +1230,6 @@ function mount(els, opts) {
   let graph = { version: 2, nodes: [{ id: "input", type: "input" }] }, sel = new Set(), selEdge = null, shapes = {}, issues = {}, costs = {}, L = null;
   let dropEdge = null, clip = null, edgeStyle = "ortho", flowDir = "v", autoWrap = false;
   let zoom = 1;                                      // 판만 확대·축소 (페이지 전체가 아니라): SVG 크기만 바꾸고 좌표(viewBox)는 그대로
-  let ox = 0;                                        // 모델이 판보다 좁으면 가로 가운데로: 왼쪽 여백 (판 좌표, 열 때·전체 보기 때만 정함 → 상자를 옮겨도 그림이 흔들리지 않음)
   let mode = null;                                   // 손가락: 놓기 {kind:"place", type, name} · 잇기 {kind:"link", from, name}
   const linkFrom = (id) => !!mode && mode.kind === "link" && mode.from === id;
   const media = (q) => typeof matchMedia !== "undefined" && matchMedia(q).matches;
@@ -1275,8 +1274,8 @@ function mount(els, opts) {
     L = layoutGraph(graph, undefined, lopts());
     const top = (o) => (o.anc && o.anc.length ? ` data-anc="${esc(o.anc.join(" "))}"` : "");
     // 판: 보이는 칸을 다 채우고, 오른쪽·아래로 여유를 둬서 어디로든 끌어 둘 수 있게
-    const W = Math.max(L.width + 240 + ox, (els.canvas.clientWidth - 24) / zoom), H = Math.max(L.height + 240, (els.canvas.clientHeight - 24) / zoom);   // 판 안쪽 여백(8px×2) 빼고
-    let s = `<svg viewBox="${-ox} 0 ${W} ${H}" width="${Math.round(W * zoom)}" height="${Math.round(H * zoom)}" class="flow-svg">` +
+    const W = Math.max(L.width + 240, (els.canvas.clientWidth - 24) / zoom), H = Math.max(L.height + 240, (els.canvas.clientHeight - 24) / zoom);   // 판 안쪽 여백(8px×2) 빼고
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${Math.round(W * zoom)}" height="${Math.round(H * zoom)}" class="flow-svg">` +
       `<defs><marker id="fa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
       `<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round"/></marker></defs>`;
     for (const gr of L.groups) {
@@ -1340,7 +1339,7 @@ function mount(els, opts) {
           `<text x="${cx}" y="${cy + 16}" class="t2">${esc(sub)}</text>`;
       const brkMark = n.brk ? `<text x="${bx.x + 8}" y="${bx.y + 11}" class="brk">↵</text>` : "";   // 여기서 줄바꿈
       s += head + `<title>${esc(label(n, summary))} — ${esc(subFull)}</title>` + brkMark +
-        `<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" class="box c-${color}${n.type === "output" ? " c-out" : ""}"/>` + text + port(bx) + `</g>`;
+        `<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" class="box c-${color}"/>` + text + port(bx) + `</g>`;
     }
     for (const bx of L.nodes) {                      // 고른 상자 크기 손잡이 (끌면 고른 상자 모두 같은 크기로)
       if (!sel.has(bx.id) || L.groups.some((gr) => gr.id === bx.id)) continue;
@@ -2236,7 +2235,7 @@ function mount(els, opts) {
     const svg = els.canvas.querySelector("svg");
     if (p && svg) {
       const b = svg.getBoundingClientRect();
-      els.canvas.scrollLeft += b.left + (p[0] + ox) * zoom - cx;
+      els.canvas.scrollLeft += b.left + p[0] * zoom - cx;
       els.canvas.scrollTop += b.top + p[1] * zoom - cy;
     }
     if (opts.onZoom) opts.onZoom(zoom);
@@ -2247,7 +2246,6 @@ function mount(els, opts) {
     const zw = (els.canvas.clientWidth - 40) / (L.width + 40), zh = (els.canvas.clientHeight - 40) / (L.height + 40);
     const z = readable && PHONE() ? 1 : readable ? Math.max(READ, Math.min(1, zw, zh)) : Math.min(1, zw, zh);   // 폰: 처음에는 100% (글자를 읽을 수 있게, 나머지는 판 이동)
     zoom = Math.min(ZMAX, Math.max(ZMIN, Math.floor(z * 100) / 100));
-    ox = Math.max(0, ((els.canvas.clientWidth - 24) / zoom - L.width) / 2);
     draw();
     els.canvas.scrollLeft = 0;
     els.canvas.scrollTop = 0;

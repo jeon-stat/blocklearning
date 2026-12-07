@@ -163,8 +163,8 @@ input.path.short { flex: 0 1 260px; min-width: 200px; }
 .flow-svg .drop-dot { fill: var(--accent); }
 .pitem b { font-weight: 600; font-size: 14px; }
 .pitem span { font-size: 12px; color: var(--muted); line-height: 1.35; }
-.pitem.p-cnn { border-left-color: #9a9a94; } .pitem.p-act { border-left-color: #cfcfca; }
-.pitem.p-rnn { border-left-color: #6b6b66; } .pitem.p-struct { border-left-color: #cfcfca; }
+.pitem.p-cnn { border-left-color: #1d9e75; } .pitem.p-act { border-left-color: #7f77dd; }
+.pitem.p-rnn { border-left-color: #d85a30; } .pitem.p-struct { border-left-color: #888780; }
 .canvas { border: 1px solid var(--line); border-radius: 10px; background: #fbfbfc; overflow: auto; max-height: 76vh;
   min-height: 420px; display: block; padding: 8px; }
 .flow-svg { font-family: inherit; user-select: none; flex: none; display: block; }
@@ -172,11 +172,10 @@ input.path.short { flex: 0 1 260px; min-width: 200px; }
 .flow-svg .t1 { font-size: 13px; font-weight: 600; fill: #1d2330; text-anchor: middle; dominant-baseline: central; }
 .flow-svg .t2 { font-size: 12px; fill: #6b7280; text-anchor: middle; dominant-baseline: central; }
 .flow-svg .box { stroke-width: 1; }
-/* 블록 종류: 색 대신 회색 농도 (흰 → 진한 회색)와 선 모양. 출력은 굵은 선 */
-.flow-svg .c-gray, .flow-svg .c-purple, .flow-svg .c-add { fill: #ffffff; stroke: #6b6b66; }
-.flow-svg .c-teal { fill: #f0f0ec; stroke: #6b6b66; }
-.flow-svg .c-coral { fill: #e4e4df; stroke: #111; }
-.flow-svg .c-out { stroke: #111; stroke-width: 2; }
+/* 블록 종류 색 (③ 모델 만들기는 색으로 구분: 2026-12-07 사용자 결정) */
+.flow-svg .c-teal { fill: #e1f5ee; stroke: #1d9e75; } .flow-svg .c-purple { fill: #eeedfe; stroke: #7f77dd; }
+.flow-svg .c-coral { fill: #faece7; stroke: #d85a30; } .flow-svg .c-gray { fill: #f1efe8; stroke: #888780; }
+.flow-svg .c-add { fill: #ffffff; stroke: #888780; }
 .flow-svg .fb, .flow-svg .fg { cursor: pointer; }
 .flow-svg .fb:hover rect { stroke-width: 2; }
 .flow-svg .fb.sel rect { stroke: var(--accent); stroke-width: 2.6; }
@@ -189,8 +188,8 @@ input.path.short { flex: 0 1 260px; min-width: 200px; }
 .flow-svg .fg.bad .grp { stroke: #c0392b; }
 .flow-svg .glabel { font-size: 12px; font-weight: 600; fill: #4b5563; }
 .flow-svg .edge { fill: none; stroke: #6b7280; stroke-width: 1.4; }
-.flow-svg .edge.skip { stroke: #6b6b66; stroke-dasharray: 4 3; }
-.flow-svg .slabel { font-size: 11px; fill: #6b6b66; }
+.flow-svg .edge.skip { stroke: #1d9e75; stroke-dasharray: 4 3; }
+.flow-svg .slabel { font-size: 11px; fill: #1d9e75; }
 .flow-svg .edge.sel { stroke: var(--accent); stroke-width: 2.6; }
 .flow-svg .edge-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
 .flow-svg .port { fill: #ffffff; stroke: var(--accent); stroke-width: 1.5; cursor: crosshair; }
@@ -735,12 +734,12 @@ body.lab .files button, body.lab .btn-link { white-space: nowrap; }
 .pcat-btn.on { background: var(--accent-bg); color: var(--accent-ink); border-color: #c9d6ec; border-left-color: var(--cc, var(--accent)); }
 .pcat-btn.on::after { transform: rotate(90deg); color: var(--accent); }
 .pitems { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px 8px; border-left: 2px solid #dde6f4; margin-left: 6px; }
-/* 범주 띠: 그래프 상자와 같은 회색 단계 (색은 쓰지 않음) */
-.p-dense, .p-act, .p-reg, .p-shape, .p-pack, .p-merge, .p-gen { --cc: #cfcfca; } .p-norm, .p-prep, .p-aug { --cc: #b8b8b2; }
-.p-conv, .p-pool, .p-up { --cc: #9a9a94; } .p-rnn { --cc: #6b6b66; } .p-attn, .p-tf, .p-pre { --cc: #3a3a37; }
+.p-dense { --cc: #888780; } .p-conv { --cc: #1d9e75; } .p-pool { --cc: #15a37a; } .p-up { --cc: #0e8a6a; } .p-rnn { --cc: #d85a30; }
+.p-attn { --cc: #2563eb; } .p-tf { --cc: #2f5aa8; } .p-norm { --cc: #d97706; } .p-act { --cc: #7f77dd; } .p-reg { --cc: #6b7280; }
+.p-merge { --cc: var(--accent); } .p-shape { --cc: #94a3b8; } .p-prep { --cc: #db2777; } .p-aug { --cc: #e11d48; } .p-pack { --cc: #0f172a; }
 .pitem[class*="p-"] { border-left-color: var(--cc); }
-.flow-svg .c-blue { fill: #d9d9d3; stroke: #6b6b66; } .flow-svg .c-amber { fill: #f7f7f4; stroke: #6b6b66; }
-.flow-svg .c-pink { fill: #ffffff; stroke: #6b6b66; stroke-dasharray: 4 3; }
+.flow-svg .c-blue { fill: #e8f0fe; stroke: #2563eb; } .flow-svg .c-amber { fill: #fef3e2; stroke: #d97706; }
+.flow-svg .c-pink { fill: #fdeef4; stroke: #db2777; }
 
 /* 어텐션 열지도 (샘플 따라가기) */
 .attn { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin-top: 6px; padding: 6px 8px; background: #fef2f2; border-radius: 6px; }
