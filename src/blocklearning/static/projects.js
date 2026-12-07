@@ -23,7 +23,8 @@ function forget() { try { localStorage.removeItem(KEY); } catch (e) { /* 없음 
 function recall() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; } }
 const store = (kind) => (kind === "drive" ? S().drive : S().local);
 const defaultName = () => "제목 없는 프로젝트 " + new Date().toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-function autoName() {                                    // 데이터와 과제로 이름 짓기 (예: "심전도 정상·이상 · 시계열 분류 (11. 24.)")
+const mmdd = (d) => `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;   // 이름 꼬리의 날짜 "12-07"
+function autoName() {                                    // 데이터와 과제로 이름 짓기 (예: "심전도 정상·이상 · 시계열 분류 (11-24)")
   try {
     let data = "";
     if (st.dataName) data = st.dataName;
@@ -35,10 +36,10 @@ function autoName() {                                    // 데이터와 과제�
       data = (v || "").replace(/\s*\(파일 \d+개\)$/, "").replace(/\.(csv|tsv|txt)$/i, "");
     }
     const base = [data, st.sub ? st.sub.name : ""].filter(Boolean).join(" · ");
-    return base ? `${base} (${new Date().toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })})` : defaultName();
+    return base ? `${base} (${mmdd(new Date())})` : defaultName();
   } catch (e) { return defaultName(); }
 }
-const AUTO_SUFFIX = / \(\d{1,2}\. \d{1,2}\.\)( \d+)?$/;   // autoName·uniqueName이 붙이는 꼬리 "(11. 26.)", "(11. 26.) 2"
+const AUTO_SUFFIX = / \((\d{2}-\d{2}|\d{1,2}\. \d{1,2}\.)\)( \d+)?$/;   // autoName·uniqueName이 붙이는 꼬리 "(11-26)", "(11-26) 2" (예전 꼴 "(11. 26.)"도)
 async function uniqueName(kind, name) {               // 같은 이름이 있으면 뒤에 번호
   try {
     const names = new Set((await store(kind).list()).map((p) => p.name));

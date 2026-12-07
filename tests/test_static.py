@@ -451,10 +451,10 @@ def test_phone_block_quick_place_and_dock_bar():
 
 
 def test_phone_moves_to_next_choice():
-    """폰·태블릿: ①에서 고르면 다음에 고를 곳(데이터 종류 → 대표 모델 → [다음])이 화면 아래에 있을 때 그리로. PC는 그대로."""
+    """①에서 고르면 다음에 고를 곳(데이터 종류 → 대표 모델 → [다음])이 화면 아래에 있을 때 그리로 (PC·폰 모두, 2026-12-07)."""
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     fn = app[app.index("function bringUp("):app.index('$("families").onclick')]
-    assert 'matchMedia("(max-width: 900px)").matches' in fn and "scrollIntoView" in fn
+    assert "matchMedia" not in fn and "scrollIntoView" in fn
     assert 'bringUp($("subtask-box"));' in app
     assert '.then(() => bringUp($("template-box")))' in app
     assert '.then(() => bringUp($("template-box").querySelector(".next"), "center"))' in app
@@ -512,7 +512,7 @@ def test_inference_step_name_and_view():
     for i in ("infer-split", "infer-list", "infer-detail", "infer-panel", "predict-table-wrap"):
         assert f'id="{i}"' in html, i
     show = js[js.index("async function showSample()"):]
-    assert "flowHtml(a)" in show[:show.index("\n}\n")] and "function flowHtml(" in js
+    assert "flowHtml(a, { fold: true })" in show[:show.index("\n}\n")] and "function flowHtml(" in js   # ④: 블록마다의 값은 접어 둠 (입력·어디를 봤나·출력은 그대로)
     assert '"/api/activations", { new_index: i }' in js and '"/api/activations", { rows: vals }' in js
     assert "▶ 재생" in js and "원래 값" in js
 
@@ -641,3 +641,37 @@ def test_home_samples_row_and_draw_pad():
     assert "requestAnimationFrame(() => setTimeout(ok, 0))" in op
     new = [l for l in index.splitlines() if "draw" in l or "btn-own" in l] + [projects[projects.index("function renderSamples()"):][:1500]]
     assert not any(" title=" in l for l in new)                              # 툴팁 없음
+
+
+def test_view_fixes_2026_12_07():
+    """화면 검토 반영 (2026-12-07): ④ 위 줄의 [다음: 추론], 블록별 값 접기, 웹 경로 칸, 기계 패널 색·모양, 이름 날짜, 판 가운데."""
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    graph = (STATIC / "graph.js").read_text(encoding="utf-8")
+    projects = (STATIC / "projects.js").read_text(encoding="utf-8")
+    run = index[index.index('<div id="train-run">'):index.index('<div id="train-more"')]
+    assert '<button id="btn-train-next" class="primary go" data-go="predict" hidden>' in run          # 학습이 끝나면 위 줄에도
+    marks = app[app.index("function markSteps()"):]
+    marks = marks[:marks.index("\n}\n")]
+    assert '$("btn-train-next").hidden = !st.trained || !!st.training;' in marks
+    assert '$("btn-train").classList.toggle("primary", !st.trained);' in marks                         # 학습 뒤 '학습 시작'은 흰 단추
+    assert "#btn-train-next .nx { display: none; }" in css                                             # 폰: 한 줄에 들어가게
+    assert '<details class="flow-fold"' in app and "opts.fold && n" in app                              # 블록마다의 값은 접어 둠
+    assert re.search(r"\.train-layout \{ display: grid;[^}]*align-items: start; \}", css)              # 곡선 칸은 내용 높이
+    side = index[index.index('<div class="draw-side">'):]
+    assert side.index('id="draw-top"') < side.index('id="draw-classes"') < side.index("</div></div>")   # 클래스 줄은 확률 칸 안
+    assert "body.web input.path[readonly]:placeholder-shown { display: none; }" in css                 # 웹: 고르기 전엔 숨김
+    ui = "\n".join(l for l in app.splitlines() if not l.startswith(("const DET_COLORS", "const SEG_COLORS", "const CH_COLORS")))   # 데이터 범주 색은 그대로
+    assert "#16a34a" not in ui and "#7f77dd" not in ui and "#2f5aa8" not in ui                        # 초록·보라·옛 파랑 없음
+    assert 'rx="10"' not in graph and 'rx="15"' not in graph and 'rx="12"' not in graph               # 직각 상자
+    assert ".flow-svg .c-teal { fill: #f0f0ec;" in css and "#eeedfe" not in css and "#1d9e75" not in css   # 블록 종류는 회색 농도로
+    assert "table.cm td.diag { background: var(--ok-bg)" not in css
+    assert 'content: "✓"; font-size: 13px; color: var(--ink); }' in css
+    assert "body.app #btn-export:disabled { display: none; }" in css
+    assert "const READ = 0.93;" in graph and 'viewBox="${-ox} 0 ${W} ${H}"' in graph                   # 판: 12px 아래로 작아지지 않게, 가운데
+    assert 'return base ? `${base} (${mmdd(new Date())})` : defaultName();' in projects                  # 이름 꼬리 "(12-07)"
+    sfx = re.search(r"const AUTO_SUFFIX = /(.*)/;", projects).group(1)
+    for name in ("손글씨 (12-07)", "손글씨 (12-07) 2", "손글씨 (11. 26.)"):
+        assert re.search(sfx, name), name
+    assert ".dialog-box:not(.welcome-box) { width: 100%; height: 100vh;" in css                        # 폰: 환영 창만 내용 높이

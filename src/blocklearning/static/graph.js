@@ -1230,6 +1230,7 @@ function mount(els, opts) {
   let graph = { version: 2, nodes: [{ id: "input", type: "input" }] }, sel = new Set(), selEdge = null, shapes = {}, issues = {}, costs = {}, L = null;
   let dropEdge = null, clip = null, edgeStyle = "ortho", flowDir = "v", autoWrap = false;
   let zoom = 1;                                      // 판만 확대·축소 (페이지 전체가 아니라): SVG 크기만 바꾸고 좌표(viewBox)는 그대로
+  let ox = 0;                                        // 모델이 판보다 좁으면 가로 가운데로: 왼쪽 여백 (판 좌표, 열 때·전체 보기 때만 정함 → 상자를 옮겨도 그림이 흔들리지 않음)
   let mode = null;                                   // 손가락: 놓기 {kind:"place", type, name} · 잇기 {kind:"link", from, name}
   const linkFrom = (id) => !!mode && mode.kind === "link" && mode.from === id;
   const media = (q) => typeof matchMedia !== "undefined" && matchMedia(q).matches;
@@ -1274,15 +1275,15 @@ function mount(els, opts) {
     L = layoutGraph(graph, undefined, lopts());
     const top = (o) => (o.anc && o.anc.length ? ` data-anc="${esc(o.anc.join(" "))}"` : "");
     // 판: 보이는 칸을 다 채우고, 오른쪽·아래로 여유를 둬서 어디로든 끌어 둘 수 있게
-    const W = Math.max(L.width + 240, (els.canvas.clientWidth - 24) / zoom), H = Math.max(L.height + 240, (els.canvas.clientHeight - 24) / zoom);   // 판 안쪽 여백(8px×2) 빼고
-    let s = `<svg viewBox="0 0 ${W} ${H}" width="${Math.round(W * zoom)}" height="${Math.round(H * zoom)}" class="flow-svg">` +
+    const W = Math.max(L.width + 240 + ox, (els.canvas.clientWidth - 24) / zoom), H = Math.max(L.height + 240, (els.canvas.clientHeight - 24) / zoom);   // 판 안쪽 여백(8px×2) 빼고
+    let s = `<svg viewBox="${-ox} 0 ${W} ${H}" width="${Math.round(W * zoom)}" height="${Math.round(H * zoom)}" class="flow-svg">` +
       `<defs><marker id="fa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
       `<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round"/></marker></defs>`;
     for (const gr of L.groups) {
       const n = findNode(graph, gr.id).node, on = sel.has(gr.id), bad = issues[gr.id];
       s += `<g class="fg${on ? " sel" : ""}${bad ? " bad" : ""}${linkFrom(gr.id) ? " linking" : ""}" data-node="${esc(gr.id)}"${top(gr)}>` +
-        `<rect x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${gr.h}" rx="12" class="grp"/>` +
-        `<rect x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${HEAD - 4}" rx="12" class="grp-head"><title>묶음 머리를 끌면 묶음째 옮김</title></rect>` +
+        `<rect x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${gr.h}" class="grp"/>` +
+        `<rect x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${HEAD - 4}" class="grp-head"><title>묶음 머리를 끌면 묶음째 옮김</title></rect>` +
         `<text x="${gr.x + 12}" y="${gr.y + 18}" class="glabel">${esc(label(n))}${shapes[gr.id] ? "  " + esc(fmtShape(shapes[gr.id])) : ""}${bad ? "  ⚠ " + esc(bad[0].message) : ""}</text>` +
         port(L.nodes.find((n) => n.id === gr.id) || gr) + `</g>`;
     }
@@ -1302,7 +1303,7 @@ function mount(els, opts) {
       const hz = L.dir === "h", gw = hz ? 14 : 44, gh = hz ? 44 : 14, gx = hz ? r.x - 24 : r.x - 22, gy = hz ? r.y - 22 : r.y - 24;
       s += `<g class="row-grip" data-row="${r.k}" data-anchor="${esc(r.anchor)}" data-shift="${r.shift}">` +
         `<title>끌어서 ${hz ? "이 줄을 좌우" : "이 열을 위아래"}로 옮기기 (두 번 누르면 맨 ${hz ? "왼쪽" : "위"}으로)</title>` +
-        `<rect x="${gx}" y="${gy}" width="${gw}" height="${gh}" rx="4"/>` +
+        `<rect x="${gx}" y="${gy}" width="${gw}" height="${gh}"/>` +
         `<text x="${gx + gw / 2}" y="${gy + gh / 2}">${hz ? "⇔" : "⇕"}</text></g>`;
     }
     for (const bx of L.nodes) {
@@ -1315,7 +1316,7 @@ function mount(els, opts) {
       const head = `<g class="${cls}" data-node="${esc(bx.id)}"${top(bx)}>`, cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2;
       if (isMerge(n)) {
         s += head + `<title>${esc(bad ? bad[0].message : fmtShape(shapes[bx.id]))}</title>` +
-          `<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" rx="15" class="box c-add"/>` +
+          `<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" class="box c-add"/>` +
           `<text x="${cx}" y="${cy}" class="t1">${esc(label(n))}${bad ? " ⚠" : ""}</text>` + port(bx) + `</g>`;
         continue;
       }
@@ -1339,11 +1340,11 @@ function mount(els, opts) {
           `<text x="${cx}" y="${cy + 16}" class="t2">${esc(sub)}</text>`;
       const brkMark = n.brk ? `<text x="${bx.x + 8}" y="${bx.y + 11}" class="brk">↵</text>` : "";   // 여기서 줄바꿈
       s += head + `<title>${esc(label(n, summary))} — ${esc(subFull)}</title>` + brkMark +
-        `<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" rx="10" class="box c-${color}"/>` + text + port(bx) + `</g>`;
+        `<rect x="${bx.x}" y="${bx.y}" width="${bx.w}" height="${bx.h}" class="box c-${color}${n.type === "output" ? " c-out" : ""}"/>` + text + port(bx) + `</g>`;
     }
     for (const bx of L.nodes) {                      // 고른 상자 크기 손잡이 (끌면 고른 상자 모두 같은 크기로)
       if (!sel.has(bx.id) || L.groups.some((gr) => gr.id === bx.id)) continue;
-      s += `<rect class="rsz" data-rsz="${esc(bx.id)}" x="${bx.x + bx.w - 7}" y="${bx.y + bx.h - 7}" width="11" height="11" rx="2"><title>끌어서 크기 바꾸기 (고른 상자 모두)</title></rect>`;
+      s += `<rect class="rsz" data-rsz="${esc(bx.id)}" x="${bx.x + bx.w - 7}" y="${bx.y + bx.h - 7}" width="11" height="11"><title>끌어서 크기 바꾸기 (고른 상자 모두)</title></rect>`;
     }
     s += `<rect id="band" class="band" style="display:none"/><path id="drop-edge" class="drop" style="display:none" fill="none"/>` +
       `<line id="wire" class="wire" style="display:none"/><g id="snap"></g>`;
@@ -1616,7 +1617,7 @@ function mount(els, opts) {
     if (!g) { el.innerHTML = ""; return; }
     const L2 = layoutGraph(g, undefined, lopts());
     el.innerHTML = L2.nodes.filter((n) => ids.includes(n.id))
-      .map((n) => `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.w === n.h ? n.w / 2 : 10}" class="snap"/>`).join("");
+      .map((n) => `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.w === n.h ? n.w / 2 : 0}" class="snap"/>`).join("");
   }
   function setGhost(text, e) {
     if (!ghost) { ghost = document.createElement("div"); ghost.className = "drag-ghost"; document.body.appendChild(ghost); }
@@ -1707,7 +1708,7 @@ function mount(els, opts) {
       if (!p || !el) return;
       const w = Math.max(SIZE_MIN[0], drag.bx.w + p[0] - drag.x0), h = Math.max(SIZE_MIN[1], drag.bx.h + p[1] - drag.y0);
       drag.size = [w, h];
-      el.innerHTML = `<rect x="${drag.bx.x}" y="${drag.bx.y}" width="${w}" height="${h}" rx="10" class="snap"/>`;
+      el.innerHTML = `<rect x="${drag.bx.x}" y="${drag.bx.y}" width="${w}" height="${h}" class="snap"/>`;
       return;
     }
     if (drag && drag.kind === "node") {
@@ -2235,17 +2236,18 @@ function mount(els, opts) {
     const svg = els.canvas.querySelector("svg");
     if (p && svg) {
       const b = svg.getBoundingClientRect();
-      els.canvas.scrollLeft += b.left + p[0] * zoom - cx;
+      els.canvas.scrollLeft += b.left + (p[0] + ox) * zoom - cx;
       els.canvas.scrollTop += b.top + p[1] * zoom - cy;
     }
     if (opts.onZoom) opts.onZoom(zoom);
   }
-  const READ = 0.7;                                  // 처음 열 때 글자를 읽을 수 있는 가장 작은 배율 (긴 모델은 이 크기로 위부터, 아래는 스크롤)
-  function fitZoom(readable) {                       // 모델 전체가 보이게 (100%보다 키우지는 않음). readable: 높이로는 READ 아래로 줄이지 않음
+  const READ = 0.93;                                 // 처음 열 때 가장 작은 배율: 상자 이름(13px)이 12px 아래로 작아지지 않게 (긴·넓은 모델은 이 크기로 위부터, 나머지는 스크롤)
+  function fitZoom(readable) {                       // 모델 전체가 보이게 (100%보다 키우지는 않음). readable: READ 아래로 줄이지 않음
     if (!L) return;
     const zw = (els.canvas.clientWidth - 40) / (L.width + 40), zh = (els.canvas.clientHeight - 40) / (L.height + 40);
-    const z = readable && PHONE() ? 1 : Math.min(1, zw, readable ? Math.max(zh, READ) : zh);   // 폰: 처음에는 100% (글자를 읽을 수 있게, 나머지는 판 이동)
+    const z = readable && PHONE() ? 1 : readable ? Math.max(READ, Math.min(1, zw, zh)) : Math.min(1, zw, zh);   // 폰: 처음에는 100% (글자를 읽을 수 있게, 나머지는 판 이동)
     zoom = Math.min(ZMAX, Math.max(ZMIN, Math.floor(z * 100) / 100));
+    ox = Math.max(0, ((els.canvas.clientWidth - 24) / zoom - L.width) / 2);
     draw();
     els.canvas.scrollLeft = 0;
     els.canvas.scrollTop = 0;
