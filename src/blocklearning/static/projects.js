@@ -33,7 +33,7 @@ function autoName() {                                    // 데이터와 과제�
       data = e ? e[1].split(" · ")[0].replace(/\s*\([^)]*\)\s*$/, "") : st.dataSrc;   // "이름 (분야) · 과제" → 이름
     } else {
       const v = ["csv-path", "folder-path", "series-path"].map((id) => ($(id) || {}).value || "").find((x) => x);
-      data = (v || "").replace(/\s*\(파일 \d+개\)$/, "").replace(/\.(csv|tsv|txt)$/i, "");
+      data = (v || "").replace(/\s*\(파일 \d+개\)$/, "").replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.(csv|tsv|txt|xlsx)$/i, "");   // 설치형은 칸에 전체 경로: 파일·폴더 이름만
     }
     const base = [data, st.sub ? st.sub.name : ""].filter(Boolean).join(" · ");
     return base ? `${base} (${mmdd(new Date())})` : defaultName();

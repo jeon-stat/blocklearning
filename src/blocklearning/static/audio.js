@@ -292,10 +292,11 @@ async function openMic() {
 }
 function record(seconds, opts = {}) {
   let finish = null, done = false, early = null;
+  const c = ac(), wake = c.state === "suspended" ? c.resume() : null;   // 누른 순간에 소리 장치를 깨움 (iPhone Safari: 누름 밖에서 만들면 소리가 안 들어옴)
   const p = (async () => {
     const stream = await openMic();
     if (early !== null) { stream.getTracks().forEach((t) => t.stop()); return null; }   // 마이크를 여는 동안 멈춤·떠남
-    const c = ac();
+    if (wake) await wake.catch(() => {});
     if (c.state === "suspended") await c.resume();
     const node = c.createMediaStreamSource(stream), proc = c.createScriptProcessor(4096, 1, 1);
     const total = Math.round(seconds * c.sampleRate), chunks = [];
@@ -336,10 +337,11 @@ function record(seconds, opts = {}) {
 // ⑤ 계속 듣기: 멈출 때까지 마이크를 열어 두고, 소리가 날 때마다 opts.onClip({rate, pcm}) (detector). 멈추면 마이크를 바로 닫음
 function listen(seconds, opts = {}) {
   let finish = null, early = false;
+  const c = ac(), wake = c.state === "suspended" ? c.resume() : null;   // 누른 순간에 소리 장치를 깨움 (record와 같음)
   const p = (async () => {
     const stream = await openMic();
     if (early) { stream.getTracks().forEach((t) => t.stop()); return; }
-    const c = ac();
+    if (wake) await wake.catch(() => {});
     if (c.state === "suspended") await c.resume();
     const node = c.createMediaStreamSource(stream), proc = c.createScriptProcessor(4096, 1, 1), det = detector(c.sampleRate, seconds);
     return new Promise((ok) => {

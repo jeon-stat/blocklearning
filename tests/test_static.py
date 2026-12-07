@@ -675,3 +675,18 @@ def test_view_fixes_2026_12_07():
     for name in ("손글씨 (12-07)", "손글씨 (12-07) 2", "손글씨 (11. 26.)"):
         assert re.search(sfx, name), name
     assert ".dialog-box:not(.welcome-box) { width: 100%; height: 100vh;" in css                        # 폰: 환영 창만 내용 높이
+
+
+def test_review_fixes_2026_12_07_b():
+    """검증 뒤 고친 것: 프로젝트를 열면 ③ 되돌리기 기록을 비움, 설치형 자동 이름에 경로를 넣지 않음, 녹음은 누른 순간 소리 장치를 깨움."""
+    graph = (STATIC / "graph.js").read_text(encoding="utf-8")
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    projects = (STATIC / "projects.js").read_text(encoding="utf-8")
+    audio = (STATIC / "audio.js").read_text(encoding="utf-8")
+    assert "reset() { back.length = 0; fwd.length = 0; }" in graph and "if (fresh) hist.reset();" in graph
+    opened = app[app.index("function applyOpened(r)"):]
+    assert "setGraph(r.graph, true);" in opened[:opened.index("\n}\n")]
+    assert r'.split(/[\\/]/).pop()' in projects
+    for fn in ("function record(", "function listen("):
+        body = audio[audio.index(fn):]
+        assert body.index("wake = c.state") < body.index("await openMic()")

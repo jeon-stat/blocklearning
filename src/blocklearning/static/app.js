@@ -543,7 +543,7 @@ function renderDataGuide() {
   const ts = ((sub && sub.input === "timeseries") || any) && !(sub && (sub.task === "forecast" || sub.task === "segmentation"));   // 샘플마다 CSV 하나인 폴더: 시계열 과제에서만 (예측은 긴 CSV 하나)
   $("series-row").hidden = !ts;
   if (!ts) $("series-box").hidden = true;
-  $("csv-path").placeholder = WEB ? "단추로 CSV·엑셀 파일 고르기" : img ? "C:\\data\\pixels.csv (픽셀 CSV)" : "C:\\data\\ecg.csv";
+  $("csv-path").placeholder = WEB ? "단추로 CSV·엑셀 파일 고르기" : img ? "C:\\data\\pixels.csv (픽셀 CSV)" : sub && sub.input === "tabular" ? "C:\\data\\table.csv" : "C:\\data\\ecg.csv";
   st.examples = sub && !st.autoTask ? sub.example_data : allExamples();
   renderExamples();
   renderLabelJobs();
@@ -1082,10 +1082,10 @@ function ensureEditor() {
 }
 const sig = (g) => JSON.stringify(F.stripView(g || { nodes: [] }));   // 모델 비교: 화면용 값(위치·크기)은 빼고
 const EMPTY_GRAPH = { version: 2, nodes: [{ id: "input", type: "input" }, { id: "n1", type: "output", inputs: ["input"] }] };
-function setGraph(g) {
+function setGraph(g, fresh) {
   ensureEditor();
   st.graph = JSON.parse(JSON.stringify(g));
-  st.ed.set(st.graph);
+  st.ed.set(st.graph, fresh);
   scheduleCheck();
   fitSoon();
 }
@@ -2781,7 +2781,7 @@ $("btn-save").onclick = async () => {
 function applyOpened(r) {                                // 연 프로젝트를 화면에 (과제·데이터·모델·학습 결과)
   applySelection(r.selection);
   onData(r.summary);
-  setGraph(r.graph);
+  setGraph(r.graph, true);                               // 다른 프로젝트의 되돌리기 기록이 섞이지 않게
   st.graphJson = sig(r.graph);
   st.trained = r.trained;
   st.trainedGraph = r.trained ? (r.trained_graph || r.graph) : null;   // 학습 뒤 ③에서 고친 그래프를 열면 '다시 학습' 표시

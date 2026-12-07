@@ -572,6 +572,7 @@ function history(limit = 100) {
     undo(cur) { if (!back.length) return null; fwd.push(clone(cur)); return back.pop(); },
     redo(cur) { if (!fwd.length) return null; back.push(clone(cur)); return fwd.pop(); },
     canUndo: () => back.length > 0, canRedo: () => fwd.length > 0,
+    reset() { back.length = 0; fwd.length = 0; },
   };
 }
 
@@ -1241,8 +1242,9 @@ function mount(els, opts) {
   const input = () => (opts.getInput ? opts.getInput() : "timeseries");
   const hint = (msg) => opts.onHint && opts.onHint(msg);
   const emit = () => opts.onChange(clone(graph));
-  function set(g) {                                  // 대표 모델 바꾸기 등: 되돌리기 가능
-    if (nodesOf(graph).length > 1 && JSON.stringify(g) !== JSON.stringify(graph)) hist.push(graph);
+  function set(g, fresh) {                           // 대표 모델 바꾸기 등: 되돌리기 가능. fresh: 프로젝트를 열 때 (앞 프로젝트의 되돌리기 기록은 버림)
+    if (fresh) hist.reset();
+    else if (nodesOf(graph).length > 1 && JSON.stringify(g) !== JSON.stringify(graph)) hist.push(graph);
     graph = clone(g); sel = new Set(); selEdge = null; draw(); picked();
   }
   function get() { return clone(graph); }
