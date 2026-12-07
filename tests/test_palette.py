@@ -206,6 +206,40 @@ def test_packs_inside_repeat_use_the_repeat_input_shape():
         assert cc.ok, (pid, [(i.node, i.message) for i in cc.issues])
 
 
+def test_channel_growing_packs_in_residual_point_at_the_pack():
+    """Inception·DenseNet 묶음(채널 32 → 48)을 ResNet1D의 Residual 묶음 안 Add 바로 앞이나 지름길에 넣으면,
+    문제는 Add가 아니라 그 묶음의 마지막 Concat에 (채널 48개 · 32개 · 더할 수 없음)."""
+    g = _resnet1d()
+    shapes = {k: list(v) for k, v in check_graph(g, 128, 3).shapes.items()}
+    res = _node(f"""const g = {json.dumps(g)}, shapes = {json.dumps(shapes)}, out = [];
+      for (const id of ["inception", "dense"]) for (const [a, b] of [["b3_0_4", "b3_0_add"], ["in", "b3_0_add"]]) {{
+        const sh = L.shapeAt(g, shapes, a, b, [1, 128]), pk = L.makePack(id, sh[0], sh.length, sh[1]);
+        const r = L.insertPack(g, a, b, pk), ex = pk.nodes.find((n) => n.id === pk.exit);
+        const cat = ex.type === "concat" ? ex : pk.nodes.find((n) => n.id === ex.inputs[0]);      // Inception: Concat → ReLU
+        out.push([id, a, r.graph, r.ids[pk.nodes.indexOf(cat)]]);
+      }}
+      process.stdout.write(JSON.stringify(out));""")
+    for pid, at, gg, concat in res:
+        cc = check_graph(gg, 128, 3)
+        body = next(n for n in gg["nodes"] if n["type"] == "repeat")["body"]["nodes"]
+        cat = next(n for n in body if n["id"] == concat)
+        assert cat["type"] == "concat", (pid, cat)
+        assert [i.node for i in cc.issues] == [concat], (pid, at, [(i.node, i.message) for i in cc.issues])
+        m = cc.issues[0].message
+        assert "채널 48개" in m and "채널 32개" in m and "더할 수 없음" in m, m
+
+
+def test_unet_pack_on_odd_size_names_the_size():
+    """U-Net 한 단계 묶음을 7×7·15×15 그림에 넣으면 문제는 묶음의 MaxPool에: 받은 크기와 2로 나누어떨어져야 함."""
+    for H in (7, 15):
+        g = _node(f"""const g = {json.dumps(_base("i"))}, pk = L.makePack("unet", 8, 3, 0), r = L.insertPack(g, "c", "f", pk);
+          process.stdout.write(JSON.stringify([r.graph, r.ids[pk.nodes.findIndex((n) => n.type === "max_pool2d")]]));""")
+        cc = check_graph(g[0], H * H, 3, image=(H, H))
+        assert [i.node for i in cc.issues] == [g[1]], [(i.node, i.message) for i in cc.issues]
+        assert f"{H}×{H}" in cc.issues[0].message and "2로 나누어떨어지지" in cc.issues[0].message
+        assert f"{H + 1}×{H + 1}" in cc.issues[0].hint
+
+
 def test_packs_stay_within_width_limits():
     """묶음의 넓히는 층(4배 등)이 검사 한도(Conv 256 · Dense 1024)를 넘지 않게: 128채널 줄 뒤 Transformer·MobileNet·ConvNeXt,
     Flatten(4096) 뒤 MLP 블록도 통과. MLP-Mixer는 (채널, 길이)에만 넣고 길이가 256을 넘으면 알아듣는 말로 막음."""
