@@ -240,21 +240,23 @@ class _Checker:
                 continue
             t = n["type"]
             if t in SAME_SHAPE_MERGES:
-                s = self.add_shape(k, ins, GRAPH_NAMES[t])
+                s = self.add_shape(k, ins, GRAPH_NAMES[t], sc, vals)
             elif t in X.TWO_INPUT:
                 w = _Walker(self.n_out, image=bool(self.image))
                 s = X.two_shape(lambda m, h: self.issue(k, m, h), n, ins[0], ins[1]) if w.values_ok(_config(n), (k,)) else None
                 for i in w.issues:
                     self.issue(k, i.message, i.hint)
             elif t == "concat":
-                s = self.concat_shape(k, ins)
+                s = self.concat_shape(k, ins, sc, vals)
             elif t == "repeat":
                 s = self.repeat_shape(k, n, sc.bodies[k], ins[0])
             else:
                 w = _Walker(self.n_out, image=bool(self.image))
                 s = w.block(_config(n), ins[0], (k,), "top", first=True, last=True)
-                for i in w.issues:
-                    self.issue(k, i.message, i.hint)
+                count_only = t == "reshape" and w.issues and all(i.message.startswith("Reshape: 들어온 값") for i in w.issues)
+                if not (count_only and self.reshape_blame(sc, vals, n, ins[0])):
+                    for i in w.issues:
+                        self.issue(k, i.message, i.hint)
                 if w.issues:
                     s = None
             vals[k] = None if s is None else tuple(s)
@@ -262,22 +264,143 @@ class _Checker:
                 self.shapes[k] = tuple(s)
         return vals.get(sc.exit) if sc.exit else None
 
-    def add_shape(self, k, ins, name="Add"):
+    def add_shape(self, k, ins, name="Add", sc=None, vals=None):
         if any(tuple(s) != tuple(ins[0]) for s in ins[1:]):
+            if sc is not None and self.merge_blame(sc, vals, k, name, same=True):
+                return None
             shown = "과(와) ".join(str(tuple(s)) for s in ins)
             self.issue(k, f"{name}: 합칠 값들의 모양이 다름 {shown}",
                        "모양을 맞추세요: 채널이나 길이가 다르면 지름길에 1×1 Conv(필요하면 stride 2)를 넣으세요")
             return None
         return tuple(ins[0])
 
-    def concat_shape(self, k, ins):
+    def concat_shape(self, k, ins, sc=None, vals=None):
         if all(len(s) == 1 for s in ins):                      # 숫자 묶음끼리: 이어 붙임
             return (sum(s[0] for s in ins),)
         if len({len(s) for s in ins}) != 1 or len({tuple(s[1:]) for s in ins}) != 1:
+            if sc is not None and self.merge_blame(sc, vals, k, "Concat", same=False):
+                return None
             shown = "과(와) ".join(str(tuple(s)) for s in ins)
             self.issue(k, f"Concat: 채널 말고 크기가 다름 {shown}", "길이(크기)가 같은 값끼리 합치세요 (AvgPool·stride를 맞추기)")
             return None
         return (sum(s[0] for s in ins),) + tuple(ins[0][1:])
+
+    # ---- 모양이 안 맞을 때 원인 층 찾기: 합치기·Reshape 자신이 아니라 모양을 바꾼 층에 알림
+    def fork(self, sc: _Scope, ids) -> Optional[str]:
+        """입력들이 갈라져 나온 곳 = 모두의 공통 조상 중 가장 가까운 것 (지름길이면 지름길이 시작하는 곳)."""
+        common = None
+        for x in ids:
+            a = self.ancestors(sc, x) | {sc.entry}
+            common = a if common is None else common & a
+        pos = {k: i for i, k in enumerate(sc.order)}
+        return max(common, key=lambda k: pos.get(k, -1)) if common else None
+
+    @staticmethod
+    def source(sc: _Scope, vals: dict, nid: str) -> Optional[str]:
+        """nid의 모양을 처음 만든 층: 입력 하나짜리 층을 모양이 같은 동안 거슬러 올라감 (입구에서 그대로 왔으면 None)."""
+        shape = vals.get(nid)
+        while nid in sc.nodes:
+            ins = sc.nodes[nid].get("inputs") or []
+            if len(ins) != 1 or vals.get(ins[0]) != shape:
+                return nid
+            if ins[0] not in sc.nodes:
+                return None
+            nid = ins[0]
+        return None
+
+    def lost_step(self, sc: _Scope, vals: dict, x: str, fork: str):
+        """x에서 갈라진 곳까지 거슬러 가며, 길이·크기를 줄이면서 나머지를 버린 층 (갈라진 곳에 가까운 것부터).
+        → (층, 들어온 모양, 나간 모양, 줄인 배수) 또는 None. 홀수 크기를 2로 줄였다 키우면 1칸 모자람 (U-Net)."""
+        reach = lambda p: p == fork or fork == sc.entry or fork in self.ancestors(sc, p)
+        path, cur = [], x
+        while cur != fork and cur in sc.nodes:
+            nxt = next((p for p in sc.nodes[cur].get("inputs") or [] if reach(p)), None)
+            if nxt is None:
+                return None
+            path.append((cur, nxt))
+            cur = nxt
+        for node, src in reversed(path):
+            a, b = vals.get(src), vals.get(node)
+            if not a or not b or len(a) != len(b) or len(a) < 2:
+                continue
+            for da, db in zip(a[1:], b[1:]):
+                if db < da:
+                    f = max(2, round(da / db))
+                    if da % f:
+                        return node, tuple(a), tuple(b), f
+        return None
+
+    def merge_blame(self, sc: _Scope, vals: dict, k: str, name: str, same: bool) -> bool:
+        """합치기(k)의 입력 모양이 다를 때, 갈라진 곳의 모양과 다른 입력마다 그 모양을 만든 층을 찾아 그 층에 알림.
+        same: Add처럼 모양 전체가 같아야 함 (False면 Concat: 채널 말고 크기만). 모두 찾았으면 True."""
+        ids = list(dict.fromkeys(sc.nodes[k].get("inputs") or []))
+        fork = self.fork(sc, ids)
+        ref = vals.get(fork) if fork else None
+        if ref is None:
+            return False
+        ref = tuple(ref)
+        key = (lambda s: tuple(s)) if same else (lambda s: (len(s),) + tuple(s[1:]))
+        bad = [x for x in ids if key(vals[x]) != key(ref)]
+        if not bad or len(bad) == len(ids):
+            return False
+        direct = fork in ids                               # 갈라진 곳이 곧바로 합치기로 옴 (지름길 · 줄이기 전 값)
+        verb, verb_if = ("이어 붙일", "이어 붙이려면") if not same else ("더할", "더하려면") if name == "Add" else ("합칠", "합치려면")
+        found: dict = {}
+        for x in bad:
+            s = tuple(vals[x])
+            lost = self.lost_step(sc, vals, x, fork) if len(s) == len(ref) and s[1:] != ref[1:] else None
+            if lost:
+                node, a, b, f = lost
+                word = "길이" if len(a) == 2 else "크기"
+                need = tuple(-(-d // f) * f for d in a[1:])
+                fix = f" (예: 바로 앞에 AdaptivePool 출력 크기 {need[0]})" if len(set(need)) == 1 and need[0] <= 64 else ""
+                found[node] = (f"{GRAPH_NAMES[sc.nodes[node]['type']]}: {word} {_dims(a)}이(가) {f}로 나누어떨어지지 않아 "
+                               f"{_dims(b)}(으)로 줄어듦 → 다시 키우면 {_dims(s)}이(가) 되어 뒤 {name}에서 "
+                               f"{'줄이기 전 값' if direct else '다른 입력'}({_dims(ref)})과(와) {verb} 수 없음",
+                               f"줄였다가 키워서 {verb_if} 줄이는 단계마다 {word}가 {f}로 나누어떨어져야 함: "
+                               f"여기로 들어오는 {word}를 {'×'.join(map(str, need))}처럼 맞추세요{fix}")
+                continue
+            if not same:
+                return False
+            src = self.source(sc, vals, x)
+            if src is None:
+                return False
+            other = "지름길" if direct else "다른 입력"
+            mine, theirs = _diff(ref, s)
+            hint = []
+            if len(s) == len(ref) and s[0] != ref[0]:
+                hint.append(f"이 뒤에 {'Dense(units' if len(s) == 1 else '1×1 Conv(채널'} {ref[0]})를 넣어 되돌리거나")
+            if len(s) == len(ref) and s[1:] != ref[1:]:
+                hint.append(f"{other}에도 같은 stride의 1×1 Conv를 넣어 {'길이' if len(s) == 2 else '크기'}를 맞추거나")
+            hint.append(f"이 층을 {name} 뒤로 옮기세요")
+            found[src] = (f"{GRAPH_NAMES[sc.nodes[src]['type']]}: 여기서 나가는 값({mine})이 뒤 {name}의 {other}({theirs})과(와) 달라 "
+                          f"{verb} 수 없음 (모양이 같아야 함)", " ".join(hint))
+        for node, (msg, hint) in found.items():
+            self.issue(node, msg, hint)
+        return True
+
+    def reshape_blame(self, sc: _Scope, vals: dict, n: dict, shape) -> bool:
+        """Reshape가 값 개수를 못 나눌 때 그 개수를 정한 층이 Dense면 Dense에 알림: units = Reshape 모양의 곱."""
+        src = self.source(sc, vals, n["inputs"][0])
+        C, H = X.opt(n, "channels"), X.opt(n, "height")
+        if src is None or sc.nodes[src]["type"] != "dense" or not isinstance(C, int) or not isinstance(H, int) or C < 1 or H < 0:
+            return False
+        cnt = X._prod(shape)
+        if cnt % (C * (H or 1)) == 0:
+            return False
+        if H:
+            img = self.image
+            Wd = H * img[1] // img[0] if img and img[0] and (H * img[1]) % img[0] == 0 else H     # 그림의 가로세로 비율대로
+            need = C * H * Wd
+            msg = f"Dense: 내보내는 값 {cnt}개가 뒤 Reshape 모양 ({C}, {H}, {Wd})의 곱 {C}×{H}×{Wd} = {need}과(와) 같아야 함"
+            hint = (f"units를 {need}(으)로 바꾸거나 Reshape의 채널·높이를 바꾸세요" if need <= 1024 else
+                    f"Dense units는 1024까지라 Reshape의 채널·높이를 줄이세요")
+        else:
+            need = max(C, round(cnt / C) * C)
+            msg = f"Dense: 내보내는 값 {cnt}개를 뒤 Reshape의 채널 {C}개로 나눌 수 없음 (값 개수가 {C}의 배수여야 함)"
+            hint = f"units를 {C}의 배수(예: {need})로 바꾸거나 Reshape의 채널 수를 바꾸세요"
+        self.issue(src, msg, hint)
+        return True
 
     def repeat_shape(self, k, n, body: _Scope, shape):
         w = _Walker(self.n_out, image=bool(self.image))
@@ -292,6 +415,28 @@ class _Checker:
             if shape is None:
                 break
         return shape
+
+
+def _dims(s) -> str:
+    """(채널, 높이, 너비)의 크기 → '7×7', (채널, 길이) → '7'."""
+    return "×".join(str(v) for v in s[1:])
+
+
+def _diff(ref, s) -> tuple:
+    """합칠 수 없는 두 모양의 다른 점만: (s 쪽 설명, ref 쪽 설명). 예: ('채널 48개', '채널 32개')."""
+    if len(ref) != len(s):
+        return f"모양 {tuple(s)}", f"모양 {tuple(ref)}"
+    if len(s) == 1:
+        return f"값 {s[0]}개", f"값 {ref[0]}개"
+    word = "길이" if len(s) == 2 else "크기"
+    mine, theirs = [], []
+    if s[0] != ref[0]:
+        mine.append(f"채널 {s[0]}개")
+        theirs.append(f"채널 {ref[0]}개")
+    if tuple(s[1:]) != tuple(ref[1:]):
+        mine.append(f"{word} {_dims(s)}")
+        theirs.append(f"{word} {_dims(ref)}")
+    return " · ".join(mine), " · ".join(theirs)
 
 
 def _order_out(sc: _Scope) -> list:

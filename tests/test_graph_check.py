@@ -61,8 +61,117 @@ def test_add_shape_mismatch():
     g = G(conv("a", "input", 16), conv("b", "a", 16, stride=2), N("s", "add", "a", "b"), N("g", "global_avg", "s"),
           N("o", "output", "g"))
     c = check_graph(g, 70, 2)
+    assert not msgs(c, "s")                                       # 문제는 길이를 바꾼 층(b)에: 지름길(a)과 길이가 다름
+    assert any("길이 35" in m and "지름길" in m and "길이 70" in m for m in msgs(c, "b")), c.issues
+    assert any("1×1" in i.hint for i in c.issues if i.node == "b")
+    g = G(conv("a", "input", 16), conv("b", "input", 8), N("s", "add", "a", "b"), N("g", "global_avg", "s"), N("o", "output", "g"))
+    c = check_graph(g, 70, 2)                                     # 어느 쪽도 갈라진 곳의 모양이 아니면 Add에 예전대로
     assert any("모양이 다름" in m for m in msgs(c, "s"))
-    assert any("1×1" in i.hint for i in c.issues if i.node == "s")
+
+
+def inception(src, c, p="i"):
+    """graph.js의 Inception 묶음과 같은 모양: 1·3·5칸 갈래 (각 c/2 채널) → Concat → ReLU (채널 c → 1.5c)."""
+    b = max(4, round(c / 2))
+    return [conv(p + "1", src, b, 1), conv(p + "2", src, b, 1), conv(p + "3", p + "2", b, 3), conv(p + "4", src, b, 1),
+            conv(p + "5", p + "4", b, 5), N(p + "cat", "concat", p + "1", p + "3", p + "5"), N(p + "x", "act", p + "cat", kind="relu")]
+
+
+def densenet(src, p="d"):
+    """graph.js의 DenseNet 묶음과 같은 모양: 층마다 8채널을 앞의 값에 이어 붙임 (채널 c → c + 16)."""
+    return [N(p + "b1", "bn", src), N(p + "a1", "act", p + "b1", kind="relu"), conv(p + "l1", p + "a1", 8),
+            N(p + "c1", "concat", src, p + "l1"), N(p + "b2", "bn", p + "c1"), N(p + "a2", "act", p + "b2", kind="relu"),
+            conv(p + "l2", p + "a2", 8), N(p + "cat", "concat", p + "c1", p + "l2")]
+
+
+def res_body(pack, where):
+    """ResNet1D 대표 모델의 Residual 묶음 몸체 (Conv–BN–ReLU–Conv–BN + 지름길 Add). 묶음(r4나 in에서 시작)을
+    Add 바로 앞(main)이나 지름길(shortcut)에 넣음."""
+    main = [conv("r0", "in", 32), N("r1", "bn", "r0"), N("r2", "act", "r1", kind="relu"), conv("r3", "r2", 32), N("r4", "bn", "r3")]
+    end = pack[-1]["id"]
+    return main + pack + [N("radd", "add", end, "in") if where == "main" else N("radd", "add", "r4", end)]
+
+
+@pytest.mark.parametrize("where", ["main", "shortcut"])
+@pytest.mark.parametrize("pack,culprit,grown", [("inception", "icat", 48), ("dense", "dcat", 48)])
+def test_pack_inside_residual_blames_the_pack(where, pack, culprit, grown):
+    """Inception·DenseNet 묶음은 채널을 늘림 (32 → 48) → Residual 묶음 안에 넣으면 지름길과 더할 수 없음.
+    문제는 뒤 Add가 아니라 채널을 늘린 묶음의 Concat에, 채널 수 두 개와 이유(지름길·더할 수 없음)를 말함."""
+    src = "r4" if where == "main" else "in"
+    body = res_body(inception(src, 32) if pack == "inception" else densenet(src), where)
+    g = G(conv("c", "input", 32), rep(3, *body, src="c"), N("g", "global_avg", "R"), N("o", "output", "g"))
+    c = check_graph(g, 128, 3)
+    assert [i.node for i in c.issues] == [culprit], [(i.node, i.message) for i in c.issues]
+    m = msgs(c, culprit)[0]
+    assert f"채널 {grown}개" in m and "채널 32개" in m and "Add" in m and "더할 수 없음" in m
+    assert ("지름길" in m) == (where == "main")
+    assert "1×1 Conv(채널 32)" in c.issues[0].hint
+
+
+@pytest.mark.parametrize("size", [7, 15])
+def test_unet_on_odd_image_blames_the_pool(size):
+    """U-Net 한 단계(줄였다 키워 이어 붙임)를 홀수 크기에 넣으면 MaxPool이 1칸을 버려 다시 키워도 1칸 모자람.
+    문제는 Concat이 아니라 MaxPool에: 받은 크기, 2로 나누어떨어져야 한다는 것, 맞출 크기를 말함."""
+    g = G(N("c", "conv2d", "input", channels=8, kernel=3), N("s", "conv2d", "c", channels=8, kernel=3),
+          N("sa", "act", "s", kind="relu"), N("mp", "max_pool2d", "sa"), N("m", "conv2d", "mp", channels=16, kernel=3),
+          N("ma", "act", "m", kind="relu"), N("up", "upsample", "ma", mode="nearest"), N("cat", "concat", "up", "sa"),
+          N("f", "flatten", "cat"), N("o", "output", "f"))
+    c = check_graph(g, size * size, 3, image=(size, size))
+    assert [i.node for i in c.issues] == ["mp"], [(i.node, i.message) for i in c.issues]
+    i = c.issues[0]
+    half, even = size // 2, size + 1
+    assert f"{size}×{size}" in i.message and "2로 나누어떨어지지" in i.message and f"{half}×{half}" in i.message
+    assert f"{2 * half}×{2 * half}" in i.message and "Concat" in i.message
+    assert "단계마다" in i.hint and f"{even}×{even}" in i.hint
+    assert check_graph(g, (size + 1) ** 2, 3, image=(size + 1, size + 1)).ok
+
+
+def test_unet_odd_length_1d_blames_the_down_step():
+    """줄(시계열)에서도: 길이 30 → 15 → 7 (나머지 버림) → 14 → 28 ≠ 30이면 두 번째 AvgPool에."""
+    g = G(conv("c", "input", 16, 5), N("p1", "pool", "c", size=2), conv("m1", "p1", 32, 5), N("p2", "pool", "m1", size=2),
+          conv("m2", "p2", 32, 5), N("u1", "upsample", "m2", mode="linear"), N("u2", "upsample", "u1", mode="linear"),
+          N("cat", "concat", "c", "u2"), conv("e", "cat", 8), N("g", "global_avg", "e"), N("o", "output", "g"))
+    c = check_graph(g, 30, 3)
+    assert [i.node for i in c.issues] == ["p2"], [(i.node, i.message) for i in c.issues]
+    assert "길이 15" in c.issues[0].message and "2로 나누어떨어지지" in c.issues[0].message and "16" in c.issues[0].hint
+    assert check_graph(g, 32, 3).ok
+
+
+@pytest.mark.parametrize("units,node", [(16, "dx"), (64, "dx"), (1000, "dx"), (500, None)])
+def test_dense_before_reshape_says_the_count(units, node):
+    """VAE (Conv) 대표 모델: Reshape (16, 8) 앞에 Dense를 넣거나 Dense units를 바꾸면, 문제는 Dense에
+    'units = Reshape 모양 (16, 8, 8)의 곱 1024'를 두 숫자와 함께 (Reshape에 '높이로 나눌 수 없음'이 아니라)."""
+    from blocklearning.graph import from_blocks
+    from blocklearning.tasks import T_VAE_CONV
+    g = from_blocks(T_VAE_CONV["blocks"])
+    nodes = g["nodes"]
+    r = next(n for n in nodes if n["type"] == "reshape")
+    if node:
+        nodes.insert(nodes.index(r), N("dx", "dense", r["inputs"][0], units=units))
+        r["inputs"] = ["dx"]
+    else:
+        node = next(n for n in nodes if n["type"] == "dense")["id"]
+        next(n for n in nodes if n["type"] == "dense")["units"] = units
+    c = check_graph(g, 1024, 1024, image=(32, 32))
+    assert [i.node for i in c.issues] == [node], [(i.node, i.message) for i in c.issues]
+    m = c.issues[0].message
+    assert m.startswith("Dense:") and f"{units}개" in m and "(16, 8, 8)" in m and "1024" in m
+    assert "1024" in c.issues[0].hint
+
+
+def test_reshape_message_names_the_needed_multiple():
+    """Dense가 아닌 층 뒤면 Reshape 자신에: 들어온 값 개수와 필요한 배수를 함께."""
+    g = G(N("f", "flatten", "input"), N("r", "reshape", "f", channels=4, height=3), N("g", "global_avg2d", "r"), N("o", "output", "g"))
+    c = check_graph(g, 20, 2)
+    m = msgs(c, "r")
+    assert m and "20개" in m[0] and "4×3 = 12의 배수" in m[0], c.issues
+    c = check_graph(G(N("f", "flatten", "input"), N("r", "reshape", "f", channels=3), N("g", "global_avg", "r"), N("o", "output", "g")), 20, 2)
+    assert any("20개" in x and "3의 배수" in x for x in msgs(c, "r")), c.issues
+    c = check_graph(G(N("d", "dense", "input", units=10), N("r", "reshape", "d", channels=4), N("g", "global_avg", "r"),
+                      N("o", "output", "g")), 20, 2)                 # 줄로 묶을 때 Dense 뒤면 Dense에
+    assert [i.node for i in c.issues] == ["d"] and "4의 배수" in c.issues[0].message and "예: 8" in c.issues[0].hint, c.issues
+    c = check_graph(G(N("d", "dense", "input", units=10), N("r", "reshape", "d", channels=70000), N("g", "global_avg", "r"),
+                      N("o", "output", "g")), 20, 2)                 # 설정 값 자체가 틀리면 Reshape에 그대로
+    assert msgs(c, "r") and not msgs(c, "d")
 
 
 def test_concat_rules():

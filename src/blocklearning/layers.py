@@ -235,14 +235,18 @@ def shape(w, b: dict, shape_in, path, ctx):
         return (o("count"),) + s[1:]
     if t == "reshape":
         n = _prod(s)
-        if n % o("channels"):
-            w.issue(path, f"Reshape: 값 {n}개를 채널 {o('channels')}개로 나눌 수 없음", f"{n}의 약수로 정하세요")
+        c, h = o("channels"), o("height")
+        if n % c:
+            w.issue(path, f"Reshape: 들어온 값 {n}개를 채널 {c}개로 나눌 수 없음 (값 개수가 {c}의 배수여야 함)",
+                    f"채널 수를 {n}의 약수로 정하거나 앞 층이 내보내는 값 개수를 {c}의 배수로 맞추세요")
             return None
-        rest = n // o("channels")
-        if not o("height"):                                  # 줄 (채널, 나머지)
-            return (o("channels"), rest)
-        if rest % o("height"):
-            w.issue(path, f"Reshape: 채널마다 값 {rest}개를 높이 {o('height')}로 나눌 수 없음", f"{rest}의 약수로 정하세요")
+        rest = n // c
+        if not h:                                            # 줄 (채널, 나머지)
+            return (c, rest)
+        if rest % h:
+            w.issue(path, f"Reshape: 들어온 값 {n}개로는 (채널 {c}, 높이 {h}) 그림을 만들 수 없음 "
+                          f"(값 개수가 {c}×{h} = {c * h}의 배수여야 함, 예: ({c}, {h}, {h})이면 {c * h * h}개)",
+                    "채널·높이를 바꾸거나 앞 층이 내보내는 값 개수를 맞추세요")
             return None
         return (o("channels"), o("height"), rest // o("height"))   # 그림 (채널, 높이, 너비)
     if t in ("rand_flip", "rand_shift"):
