@@ -231,6 +231,7 @@
       <button id="btn-train-more" hidden>이어서 학습</button>
       <button id="btn-train-stop">멈추기</button>
       <button id="btn-code-train" title="학습한 모델을 PyTorch·TensorFlow 코드로">코드로 보기</button>
+      <button id="btn-train-next" class="primary go" data-go="predict" hidden><span class="nx">다음: </span>추론 →</button>
       <button type="button" class="more-btn" aria-controls="train-more" aria-expanded="false">더 보기</button>
       <span id="train-status" class="status"></span>
     </div>
@@ -301,7 +302,7 @@
       <div id="gen-judge" class="cards" hidden></div>
     </div>
     <div id="predict-inputs">
-      <div class="row draw-row" data-kind="draw"><div id="draw-box" class="draw-box"><canvas id="draw-pad" class="draw-pad" aria-label="그림판"></canvas><span class="draw-hint" aria-hidden="true">여기에 그려 보세요</span><button id="btn-draw-clear">지우기</button></div><div class="draw-side"><div id="draw-top" class="pbars draw-top" aria-live="polite"></div></div><div id="draw-classes" class="draw-classes"></div></div>
+      <div class="row draw-row" data-kind="draw"><div id="draw-box" class="draw-box"><canvas id="draw-pad" class="draw-pad" aria-label="그림판"></canvas><span class="draw-hint" aria-hidden="true">여기에 그려 보세요</span><button id="btn-draw-clear">지우기</button></div><div class="draw-side"><div id="draw-top" class="pbars draw-top" aria-live="polite"></div><div id="draw-classes" class="draw-classes"></div></div></div>
       <details id="predict-other" class="more predict-other" open><summary>다른 방법으로 추론</summary>
       <div class="row" data-kind="example"><button id="btn-predict-example" class="primary">예시 새 데이터 10개로 추론</button></div>
       <div class="row" data-kind="csv"><input id="predict-path" class="path" placeholder="C:\data\new.csv"><button id="btn-predict-csv" class="primary">CSV로 추론</button></div>

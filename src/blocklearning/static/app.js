@@ -279,20 +279,20 @@ function svgChannels(vals, C, w = 240, h = 50) {           // 여러 채널 (채
 }
 const chLegend = (names) => (names && names.length > 1
   ? `<p class="muted fc-legend">${names.map((n, c) => `<span style="color:${CH_COLORS[c % CH_COLORS.length]}">━</span> ${esc(n)}`).join(" · ")}</p>` : "");
-function svgStrips(rows, w = 300, color = "#1d9e75") {
+function svgStrips(rows, w = 300, color = "#6b6b66") {
   const n = Math.min(rows.length, 16), sh = 9, h = n * sh + 4;
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
   for (let c = 0; c < n; c++) s += `<polyline fill="none" stroke="${color}" stroke-width="1" points="${pathOf(rows[c], 2, 2 + c * sh, w - 4, sh - 2)}"/>`;
   return s + `</svg>` + (rows.length > n ? `<div class="shape">… 채널 ${rows.length - n}개 더</div>` : "");
 }
-function svgBars(vals, w = 300, h = 46, labels = null, color = "#7f77dd") {
+function svgBars(vals, w = 300, h = 46, labels = null, color = "#8f8f8a") {
   const n = vals.length, bw = Math.max(2, Math.min(28, (w - 4) / n - 2));
   const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
   const base = 2 + (h - 16) * (hi / span);
   let s = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
   vals.forEach((v, i) => {
     const x = 2 + i * (bw + 2), y = v >= 0 ? base - (v / span) * (h - 16) : base, hh = Math.abs(v / span) * (h - 16);
-    s += `<rect x="${x}" y="${y.toFixed(1)}" width="${bw}" height="${Math.max(1, hh).toFixed(1)}" rx="2" fill="${color}"/>`;
+    s += `<rect x="${x}" y="${y.toFixed(1)}" width="${bw}" height="${Math.max(1, hh).toFixed(1)}" fill="${color}"/>`;
     if (labels) s += `<text x="${x + bw / 2}" y="${h - 2}" font-size="10" text-anchor="middle" fill="#6b7280">${esc(labels[i])}</text>`;
   });
   return s + `</svg>`;
@@ -360,6 +360,7 @@ function markSteps() {
   $("btn-train-more").hidden = !st.trained;                   // 이어서 학습: 학습한 모델이 있을 때만
   $("btn-train").classList.toggle("primary", !st.trained);    // ④의 주 단추(주황)는 하나: 학습 전엔 학습 시작, 학습 뒤엔 다음: 추론
   $("btn-go-predict").classList.toggle("primary", !!st.trained);
+  $("btn-train-next").hidden = !st.trained || !!st.training;   // 학습이 끝나면 위 조작 줄에도 (아래 단추는 샘플 따라가기 아래로 멀어짐)
   const mark = (name, done, stale) => {
     const b = document.querySelector(`.step[data-step="${name}"]`);
     b.classList.toggle("done", !!done && !stale);
@@ -428,24 +429,12 @@ async function loadCatalog() {                           // 과제 목록. 고�
 document.querySelectorAll(".go").forEach((b) => (b.onclick = () => go(b.dataset.go)));
 
 // ------------------------------------------------------------ ① 과제
-// 큰 틀 아이콘: 내 프로젝트 화면과 같은 선 그림 (24×24, 선 1.8)
-const lineIcon = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const FAMILY_ICON = {
-  classification: lineIcon('<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
-  regression: lineIcon('<path d="M3 3v18h18"/><path d="M7 16 19 6"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="13" r="1"/><circle cx="15" cy="8" r="1"/>'),
-  detection: lineIcon('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="8.5" width="7" height="7" rx="1"/>'),
-  anomaly: lineIcon('<path d="M3 12h4l2-5 4 10 2-5h6"/>'),
-  forecast: lineIcon('<path d="M3 17l5-5 4 3 6-7"/><path d="M14 8h4v4"/><path d="M3 21h18" stroke-dasharray="2 3"/>'),
-  segmentation: lineIcon('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 6v12M15 6v12"/>'),
-
-  multi: lineIcon('<circle cx="5" cy="12" r="2"/><path d="M7 12h4M11 12l5-6M11 12l5 6M11 12h5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/>'),
-};
 const readyFirst = (xs, ok) => xs.filter(ok).concat(xs.filter((x) => !ok(x)));   // '준비 중'은 뒤로
 function renderTask() {
   $("families").innerHTML = readyFirst(st.catalog, (f) => f.subtasks.some((s) => s.available)).map((f) => {
     const ready = f.subtasks.some((s) => s.available);
     return `<button class="tcard${st.fam === f ? " sel" : ""}${ready ? "" : " soon"}" data-f="${f.id}">` +
-      `<span class="fi ti">${FAMILY_ICON[f.id] || lineIcon('<circle cx="12" cy="12" r="8"/>')}</span><div class="tn">${esc(f.name)}${ready ? "" : ` <span class="badge">준비 중</span>`}</div>` +
+      `<div class="tn">${esc(f.name)}${ready ? "" : ` <span class="badge">준비 중</span>`}</div>` +
       `<div class="td">${esc(f.desc)}</div></button>`;
   }).join("");
   $("subtask-box").hidden = !st.fam;
@@ -460,8 +449,8 @@ function renderTask() {
     `<div class="td">${esc(t.desc)}</div><div class="te">언제: ${esc(t.when)}</div></button>`).join("");
   markSteps();
 }
-function bringUp(el, block = "start") {                 // 폰·태블릿: 고른 뒤 다음에 고를 곳이 화면 아래(밖)에 있으면 그리로
-  if (!el || el.hidden || !matchMedia("(max-width: 900px)").matches) return;
+function bringUp(el, block = "start") {                 // 고른 뒤 다음에 고를 곳이 화면 아래(밖)에 있으면 그리로 (PC·폰 모두)
+  if (!el || el.hidden) return;
   requestAnimationFrame(() => {
     const r = el.getBoundingClientRect();
     if (r.top < 0 || (block === "start" ? r.top > innerHeight * 0.5 : r.bottom > innerHeight)) el.scrollIntoView({ behavior: "smooth", block });
@@ -1153,8 +1142,10 @@ function renderConfusion(el, cm, recall, caption, pickable = false, classNames =
   if (!cm) return ($(el).innerHTML = "");
   const names = classNames || st.summary.classes;
   let h = `<table class="cm${pickable ? " pick" : ""}"><tr><th>정답↓ 예측→</th>${names.map((n) => `<th>${esc(n)}</th>`).join("")}<th>재현율</th></tr>`;
+  const mx = Math.max(1, ...cm.flat());                    // 칸 바탕: 개수에 비례한 회색 하나 (대각선은 굵은 테두리로)
+  const tone = (v) => { const a = 0.6 * v / mx; return v ? ` style="background:rgba(17,17,17,${a.toFixed(3)})${a > 0.33 ? ";color:#fff" : ""}"` : ""; };
   cm.forEach((row, i) => {
-    h += `<tr><th>${esc(names[i])}</th>${row.map((v, j) => `<td class="${i === j ? "diag" : ""}"${pickable && v ? ` data-cell="${i},${j}" title="이 칸의 샘플 보기"` : ""}>${v}</td>`).join("")}` +
+    h += `<tr><th>${esc(names[i])}</th>${row.map((v, j) => `<td class="${i === j ? "diag" : ""}"${tone(v)}${pickable && v ? ` data-cell="${i},${j}" title="이 칸의 샘플 보기"` : ""}>${v}</td>`).join("")}` +
       `<td>${recall[i] === null ? "-" : pct(recall[i])}</td></tr>`;
   });
   $(el).innerHTML = h + `</table><div class="cm-cap">${esc(caption)}</div>`;
@@ -1374,7 +1365,8 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
   const lmax = Math.max(0, ...loss, ...(hasVal ? vloss.filter((v) => v !== undefined && v !== null) : [])) || 1;
   s += `<text x="${L + pw + 6}" y="${yv(1) + 4}" font-size="11" fill="#d63a2f">${Number(lmax.toPrecision(2))}</text>` +
     `<text x="${L + pw + 6}" y="${yv(0) + 4}" font-size="11" fill="#d63a2f">0</text>`;
-  if (!n && !st.training) s += `<text x="${L + pw / 2}" y="${T + ph / 2}" font-size="13" text-anchor="middle" fill="#94a3b8">[학습 시작]을 누르면 epoch마다 곡선이 그려집니다</text>`;
+  if (!n && !st.training) s += `<text x="${L + pw / 2}" y="${T + ph / 4 - 4}" font-size="13" text-anchor="middle" fill="#94a3b8">` +   // 두 줄로, 100%와 50% 눈금 사이 (좁은 화면에서도 눈금 글자와 겹치지 않게)
+    `<tspan x="${L + pw / 2}">[학습 시작]을 누르면</tspan><tspan x="${L + pw / 2}" dy="17">epoch마다 곡선이 그려집니다</tspan></text>`;
   if (n) {
     const xs = (i) => L + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
     const lp = loss.map((v, i) => `${xs(i).toFixed(1)},${yv(v / lmax).toFixed(1)}`);
@@ -1382,7 +1374,7 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
     if (hasVal) {                                           // 검증 loss (점선)과 가장 좋았던 epoch (세로 점선)
       s += `<polyline fill="none" stroke="#d63a2f" stroke-width="1.5" stroke-dasharray="4 3" points="${vloss.map((v, i) => `${xs(i).toFixed(1)},${yv(v / lmax).toFixed(1)}`).join(" ")}"/>`;
       const be = progress[n - 1].best_epoch, bi = progress.findIndex((p) => p.epoch === be);
-      if (bi >= 0) s += `<line x1="${xs(bi)}" y1="${T}" x2="${xs(bi)}" y2="${T + ph}" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+      if (bi >= 0) s += `<line x1="${xs(bi)}" y1="${T}" x2="${xs(bi)}" y2="${T + ph}" stroke="#8f8f8a" stroke-width="1.2" stroke-dasharray="3 3"/>`;
     }
     s += `<polyline fill="none" stroke="#d63a2f" stroke-width="2" points="${lp.join(" ")}"/>` +
       `<polyline fill="none" stroke="#1f5fd1" stroke-width="2" points="${mp.join(" ")}"/>`;
@@ -1394,7 +1386,7 @@ function drawCurve(progress, metricName) {           // 왼쪽 축 = 시험 성�
   }
   const legend = [[`test ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : metricName === "mean" ? "평균" : "R²"}`, "#1f5fd1", ""],
     ["loss", "#d63a2f", ""]];
-  if (hasVal) legend.push(["검증 loss", "#d63a2f", "4 3"], ["가장 좋았던 epoch", "#16a34a", "v"]);
+  if (hasVal) legend.push(["검증 loss", "#d63a2f", "4 3"], ["가장 좋았던 epoch", "#6b6b66", "v"]);
   let lx = L;
   for (const [text, color, dash] of legend) {                // 범례 한 줄: 선 모양 + 이름
     s += dash === "v" ? `<line x1="${lx + 9}" y1="5" x2="${lx + 9}" y2="19" stroke="${color}" stroke-width="1.2" stroke-dasharray="3 3"/>`
@@ -1424,6 +1416,7 @@ async function runTrain(resume) {                           // resume: 지금 �
   trainBusy(true);
   showCurve();
   $("btn-train").disabled = $("btn-train-more").disabled = true;   // 두 번 눌러 두 학습이 돌지 않게
+  $("btn-train-next").hidden = true;                                // 학습 중엔 [멈추기] 자리 (끝나면 markSteps가 다시 띄움)
   try {
     const { id } = await api("/api/train", { graph, settings: trainSettings(), ...(resume ? { resume: true } : {}) });
     st.trainJob = id;
@@ -1688,8 +1681,8 @@ function aeHist(r, th) {                                   // 점수 분포: 정
   let s = `<svg viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" class="ae-hist">`;
   for (let k = 0; k < nb; k++) {
     const x = 4 + k * bw, hn = (nor[k] / mx) * (Hh - B - 6), ha = (ab[k] / mx) * (Hh - B - 6);
-    s += `<rect x="${x}" y="${Hh - B - hn}" width="${bw / 2 - 1}" height="${hn}" fill="#16a34a" opacity=".75"/>` +
-      `<rect x="${x + bw / 2}" y="${Hh - B - ha}" width="${bw / 2 - 1}" height="${ha}" fill="#e11d48" opacity=".75"/>`;
+    s += `<rect x="${x}" y="${Hh - B - hn}" width="${bw / 2 - 1}" height="${hn}" fill="#9a9a94"/>` +
+      `<rect x="${x + bw / 2}" y="${Hh - B - ha}" width="${bw / 2 - 1}" height="${ha}" fill="#111"/>`;
   }
   const tx = 4 + pos(th) * (W - 8);
   s += `<line x1="${tx}" y1="0" x2="${tx}" y2="${Hh - B}" stroke="#0f172a" stroke-width="2" stroke-dasharray="4 3"/>` +
@@ -1719,7 +1712,7 @@ function renderAeResult(r) {
     `<label class="muted det-th">기준값 <input id="ae-th" type="range" min="0" max="1000" step="1" value="${Math.round(Math.sqrt(r.threshold / smax) * 1000)}"> <b id="ae-th-v"></b></label>` +
     `<button id="btn-ae-th">이 기준값을 예측에 쓰기</button></div>` +
     `<div id="ae-hist"></div><div id="ae-at" class="kv ae-at"></div>` +
-    `<p class="muted"><span style="color:#16a34a">■</span> 정상 · <span style="color:#e11d48">■</span> 이상</p>` +
+    `<p class="muted"><span style="color:#9a9a94">■</span> 정상 · <span style="color:#111">■</span> 이상</p>` +
     `<h3>점수가 높은 test 샘플</h3><div class="ae-gallery">${r.ae_samples.map((p) => {
       const tag = `${p.label === 1 ? "정답 이상" : "정답 정상"} · 점수 ${m(p.score)}`;
       const pic = im
@@ -2038,15 +2031,15 @@ function runsCostSvg(ok) {                                // 학습 기록마다
   let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="runs-cost-svg" role="img" aria-label="test 성적 대 곱셈·덧셈">`;
   s += `<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="#fff" stroke="#e5e7eb"/>`;
   for (const v of [y0 + pad, y1 - pad]) s += `<line x1="${L}" y1="${ys(v)}" x2="${L + pw}" y2="${ys(v)}" stroke="#eef0f3"/>` +
-    `<text x="${L - 6}" y="${ys(v) + 4}" font-size="11" text-anchor="end" fill="#64748b">${esc(ax(v))}</text>`;
-  s += `<text x="${L}" y="${H - 16}" font-size="11" fill="#64748b">${F.bigNum(lo)}</text><text x="${L + pw}" y="${H - 16}" font-size="11" text-anchor="end" fill="#64748b">${F.bigNum(hi)}</text>` +
-    `<text x="${L + pw / 2}" y="${H - 3}" font-size="11" text-anchor="middle" fill="#334155">곱셈·덧셈 (샘플 하나${logx ? ", 로그 눈금" : ""}) →</text>` +
-    `<text x="12" y="${T + ph / 2}" font-size="11" text-anchor="middle" fill="#334155" transform="rotate(-90 12 ${T + ph / 2})">test${low ? " (작을수록 좋음)" : ""}</text>`;
-  if (front.length > 1) s += `<polyline fill="none" stroke="#2f5aa8" stroke-width="1.5" stroke-dasharray="4 3" points="${front.map((r) => `${xs(r.macs).toFixed(1)},${ys(score(r)).toFixed(1)}`).join(" ")}"/>`;
+    `<text x="${L - 6}" y="${ys(v) + 4}" font-size="11" text-anchor="end" fill="#6b6b66">${esc(ax(v))}</text>`;
+  s += `<text x="${L}" y="${H - 16}" font-size="11" fill="#6b6b66">${F.bigNum(lo)}</text><text x="${L + pw}" y="${H - 16}" font-size="11" text-anchor="end" fill="#6b6b66">${F.bigNum(hi)}</text>` +
+    `<text x="${L + pw / 2}" y="${H - 3}" font-size="11" text-anchor="middle" fill="#2b2b2b">곱셈·덧셈 (샘플 하나${logx ? ", 로그 눈금" : ""}) →</text>` +
+    `<text x="12" y="${T + ph / 2}" font-size="11" text-anchor="middle" fill="#2b2b2b" transform="rotate(-90 12 ${T + ph / 2})">test${low ? " (작을수록 좋음)" : ""}</text>`;
+  if (front.length > 1) s += `<polyline fill="none" stroke="#111" stroke-width="1.5" stroke-dasharray="4 3" points="${front.map((r) => `${xs(r.macs).toFixed(1)},${ys(score(r)).toFixed(1)}`).join(" ")}"/>`;
   for (const r of pts) {
     const x = xs(r.macs), y = ys(score(r)), on = front.includes(r);
     s += `<g><title>${r.n}번 · ${esc(modelName(r.graph))} · 곱셈·덧셈 ${F.bigNum(r.macs)} · test ${esc(metricText(mn, score(r)))}</title>` +
-      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.current ? 6 : 4.5}" fill="${on ? "#2f5aa8" : "#fff"}" stroke="#2f5aa8" stroke-width="1.5"/>` +
+      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.current ? 6 : 4.5}" fill="${on ? "#111" : "#fff"}" stroke="#111" stroke-width="1.5"/>` +
       `<text x="${(x + 8).toFixed(1)}" y="${(y - 6).toFixed(1)}" font-size="11" fill="#0f172a"${r.current ? ' font-weight="700"' : ""}>${r.n}</text></g>`;
   }
   return `<div class="runs-cost-box"><h4>test 성적 대 곱셈·덧셈</h4>${s}</svg></div>`;
@@ -2082,7 +2075,7 @@ function renderCompare() {                                  // 학습 기록 둘
     rows.map(([k, x, y, raw]) => `<tr class="${String(x) !== String(y) ? "diff" : ""}"><th>${k}</th><td>${raw ? x : esc(x)}</td><td>${raw ? y : esc(y)}</td></tr>`).join("") + `</table>` +
     compareCurveSvg(a, b);
 }
-function compareCurveSvg(a, b) {                          // 기록 둘의 학습 곡선을 한 그래프에: 실선 = 앞 기록, 점선 = 뒤 기록 (파랑 = 시험 성적, 빨강 = loss)
+function compareCurveSvg(a, b) {                          // 기록 둘의 학습 곡선을 한 그래프에: 실선 = 앞 기록, 점선 + 점 = 뒤 기록 (위에 그려 같은 곡선이어도 보이게; 파랑 = 시험 성적, 빨강 = loss)
   const ca = a.results.curve, cb = b.results.curve, mn = a.results.metric_name;
   if (!(ca && ca.length && cb && cb.length) || mn !== b.results.metric_name) return "";
   const W = fitW(), H = 210, L = 46, R = 46, T = 30, B = 26, pw = W - L - R, ph = H - T - B;
@@ -2096,13 +2089,18 @@ function compareCurveSvg(a, b) {                          // 기록 둘의 학�
   for (const f of [0, 0.5, 1]) s += `<line x1="${L}" y1="${yv(f)}" x2="${L + pw}" y2="${yv(f)}" stroke="#e3e6eb"/>` +
     `<text x="${L - 6}" y="${yv(f) + 4}" font-size="11" text-anchor="end" fill="#1f5fd1">${acc ? f * 100 + "%" : recon ? Number((f * mmax).toPrecision(2)) : f}</text>`;
   s += `<text x="${L + pw + 6}" y="${yv(1) + 4}" font-size="11" fill="#d63a2f">${Number(lmax.toPrecision(2))}</text><text x="${L + pw + 6}" y="${yv(0) + 4}" font-size="11" fill="#d63a2f">0</text>`;
-  s += line(ca, (p) => p.loss / lmax, "#d63a2f", "") + line(cb, (p) => p.loss / lmax, "#d63a2f", "5 4") +
-    line(ca, (p) => p.test_metric / mmax, "#1f5fd1", "") + line(cb, (p) => p.test_metric / mmax, "#1f5fd1", "5 4");
+  const step = Math.max(1, Math.ceil(cb.length / 20));     // 점은 20개 안팎까지 (epoch가 많으면 건너뛰며)
+  const dots = (c, get, color) => c.filter((p, i) => i % step === 0 || i === c.length - 1)
+    .map((p) => `<circle cx="${xs(p.epoch).toFixed(1)}" cy="${yv(get(p)).toFixed(1)}" r="3" fill="#fff" stroke="${color}" stroke-width="1.5"/>`).join("");
+  const gl = (p) => p.loss / lmax, gm = (p) => p.test_metric / mmax;
+  s += line(ca, gl, "#d63a2f", "") + line(ca, gm, "#1f5fd1", "") +
+    line(cb, gl, "#d63a2f", "5 4") + line(cb, gm, "#1f5fd1", "5 4") + dots(cb, gl, "#d63a2f") + dots(cb, gm, "#1f5fd1");
   s += `<text x="${L}" y="${H - 8}" font-size="11" fill="#6b7280">epoch 1</text><text x="${L + pw}" y="${H - 8}" font-size="11" text-anchor="end" fill="#6b7280">${E}</text>`;
   const name = `test ${map ? "mAP@0.5" : auc ? "AUC" : recon ? "복원 오차" : acc ? "정확도" : mn === "mean" ? "평균" : "R²"}`;
   let lx = W < 480 ? 6 : L;                               // 좁은 화면: 범례를 왼쪽 끝부터 (loss까지 들어가게)
   for (const [text, color, dash] of [[`${a.n}번`, "#111", ""], [`${b.n}번`, "#111", "5 4"], [name, "#1f5fd1", ""], ["loss", "#d63a2f", ""]]) {
     s += `<line x1="${lx}" y1="12" x2="${lx + 18}" y2="12" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>` +
+      (dash ? `<circle cx="${lx + 9}" cy="12" r="3" fill="#fff" stroke="${color}" stroke-width="1.5"/>` : "") +
       `<text x="${lx + 24}" y="16" font-size="12" fill="${color}">${esc(text)}</text>`;
     lx += 24 + [...text].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 12 : 7), 0) + 18;
   }
@@ -2605,13 +2603,18 @@ function flowHtml(a, opts = {}) {
     const L = st.summary.length, C = st.summary.channels || 1;
     html += `<div class="fs sal" data-k="sal"><div class="name">어디를 봤나</div>${attnOverlay(a.saliency, im || C < 2 ? a.input : a.input.slice(0, L))}</div>`;
   }
+  let all = "", mid = "", n = 0, out = "";
   for (const [id, b, depth] of orderItems(a.order, graph)) {
     const v = a.values[id];
     if (!v || b.type === "input") continue;
     const at = a.attention && a.attention[id];
-    html += `<div class="fs" data-k="${esc(id)}" style="margin-left:${depth * 12}px"><div class="name">${esc(blockName(b))}</div>${valuePic(v, b)}` +
+    const one = `<div class="fs" data-k="${esc(id)}" style="margin-left:${depth * 12}px"><div class="name">${esc(blockName(b))}</div>${valuePic(v, b)}` +
       `${at ? attnPic(at, graph, a.input) : ""}</div>`;
+    all += one;
+    if (b.type === "output") out += one; else { mid += one; n++; }
   }
+  // ④ 샘플 따라가기: 블록마다의 값은 접어 둠 (펼친 채 두면 [다음: 추론]이 한참 아래로), 입력·어디를 봤나·출력은 그대로
+  html += opts.fold && n ? `<details class="flow-fold"${st.flowOpen ? " open" : ""}><summary>블록별 값 (${n})</summary>${mid}</details>${out}` : all;
   const ids = Object.keys(a.attention || {});
   if (ids.length) {                                       // 맨 위에 마지막 어텐션 블록의 '어디를 봤나'를 먼저
     const last = orderItems(a.order, graph).map(([id]) => id).filter((id) => ids.includes(id)).pop() || ids[ids.length - 1];
@@ -2629,9 +2632,10 @@ async function showSample() {
   try {
     const a = await api("/api/activations", { sample_index: i });
     $("sample-info").textContent = `정답 ${numOf(a.label)} · 예측 ${numOf(a.prediction)}`;
-    $("sample-flow").innerHTML = flowHtml(a);
+    $("sample-flow").innerHTML = flowHtml(a, { fold: true });
   } catch (e) { showError(e); }
 }
+$("sample-flow").addEventListener("toggle", (e) => { if (e.target.matches(".flow-fold")) st.flowOpen = e.target.open; }, true);   // 다른 샘플로 넘겨도 펼친 채로
 $("sample-index").onchange = showSample;
 $("btn-prev").onclick = () => { $("sample-index").value = Math.max(0, Number($("sample-index").value) - 1); showSample(); };
 $("btn-next").onclick = () => { $("sample-index").value = Number($("sample-index").value) + 1; showSample(); };
