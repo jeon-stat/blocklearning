@@ -67,6 +67,7 @@ python -m blocklearning        # 실행: 브라우저가 열립니다 (끝내려
 ## 더 보기
 
 - [사용 설명서](https://blocklearning.co.kr/guide.html): 설치부터 사용, 문제 해결까지
+- [50분 수업 자료](https://blocklearning.co.kr/lesson.html): 낙서를 맞히는 인공지능 만들기 (수업 흐름·교사 발문·모둠 실험·활동지)
 - [개발·구조 문서](docs/DEVELOPMENT.md): 웹 버전 구조, 세부 기능, 개발·시험·배포
 - [보안](SECURITY.md) · [개인정보처리방침](privacy.html) · [PyPI](https://pypi.org/project/blocklearning/)
 

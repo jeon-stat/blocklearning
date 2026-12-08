@@ -323,6 +323,21 @@ def test_guide_page():
     assert "guide.html" in (STATIC / "projects.js").read_text(encoding="utf-8")
 
 
+def test_lesson_page():
+    """50분 수업 자료(lesson.html): 설명서와 같은 CSP·스크립트, 그림이 저장소에 있고, 설명서·sitemap에서 이어지며 활동지는 인쇄 때 새 쪽."""
+    root = STATIC.parent.parent.parent
+    html = (root / "lesson.html").read_text(encoding="utf-8")
+    assert "Content-Security-Policy" in html and "<script>" not in html
+    for src in re.findall(r'(?:src|href)="(docs/[^"]+)"', html):
+        assert (root / src).exists(), src
+    for sec in ("overview", "before", "flow", "steps", "words", "experiment", "trouble", "sheet"):
+        assert f'id="{sec}"' in html, sec
+    assert "<!--" not in html.split("<body>")[1]                                   # 채우지 않은 자리 없음
+    assert ".sheet { break-before: page; }" in html
+    assert 'href="lesson.html"' in (root / "guide.html").read_text(encoding="utf-8")
+    assert "lesson.html" in (root / "sitemap.xml").read_text(encoding="utf-8")
+
+
 def test_web_training_runs_in_worker():
     """웹 학습은 학습 일꾼(train-worker.js)에서: 화면 스레드가 버벅이지 않게. TF.js는 일꾼도 내용 해시(SRI)를 확인하고 받음."""
     web = (STATIC / "web.js").read_text(encoding="utf-8")
