@@ -2,7 +2,7 @@
 // 보내는 것은 가르치는 곳·의견·(적었으면) 이메일·이 페이지 주소뿐이다. 보낼 곳이 정해지기 전에는 의견 칸을 보이지 않는다.
 (function () {
   "use strict";
-  var ENDPOINT = "";                                      // Apps Script 웹 앱 주소 (https://script.google.com/macros/s/…/exec)
+  var ENDPOINT = "https://script.google.com/macros/s/AKfycbyRgS93w3GUmw6NEri4n-HF8zRyx8leV9ba0mcmnPrX8bFbeDYtVPmjrG5Chna392habA/exec";                                      // Apps Script 웹 앱 주소 (https://script.google.com/macros/s/…/exec)
   var form = document.getElementById("feedback-form");
   if (!form || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(ENDPOINT)) return;
   document.getElementById("feedback").hidden = false;
