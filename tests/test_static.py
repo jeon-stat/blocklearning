@@ -690,3 +690,27 @@ def test_review_fixes_2026_12_07_b():
     for fn in ("function record(", "function listen("):
         body = audio[audio.index(fn):]
         assert body.index("wake = c.state") < body.index("await openMic()")
+
+
+def test_review_fixes_2026_12_08():
+    """실사용 평가 뒤 고친 것: 스크립트를 한꺼번에 받기(실행은 차례대로), ② [다음]은 늘 보이고 데이터 전엔 못 누름,
+    다시 학습하면 지난 결과는 흐리게·곡선은 비움(멈추거나 실패하면 되돌림), 보관함 오류는 한국어, 읽기 좋은 글자."""
+    boot = (STATIC / "boot.js").read_text(encoding="utf-8")
+    assert "s.async = false;" in boot and "await Promise.all(all.map(" in boot and "for (const f of" not in boot
+    assert boot.index("css.after(fresh)") < boot.index("await Promise.all(all.map(")              # 새 CSS를 먼저
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<button id="btn-next-data" class="primary go" data-go="model" disabled>' in index
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    empty = app[app.index("function renderEmpty()"):]
+    assert '$("btn-next-data").disabled = none;' in empty[:empty.index("\n}\n")]
+    run = app[app.index("async function runTrain("):]
+    run = run[:run.index("\n  st.training = false;")]
+    assert run.index('classList.add("old-result")') < run.index('api("/api/train"')
+    assert run.count("keepOld();") == 3 and 'classList.remove("old-result")' in run
+    store = (STATIC / "store.js").read_text(encoding="utf-8")
+    assert "no(new Error(IDB_BLOCKED))" in store and "r.error ||" not in store
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    tail = css[css.index("/* ---- 읽기 (2026-12-08"):]
+    for rule in ("body { word-break: keep-all; overflow-wrap: anywhere; }", ".use-note { color: var(--muted); }",
+                 ".step.locked:not(.active) { opacity: 1; }", "#step-train.old-result #train-result"):
+        assert rule in tail, rule

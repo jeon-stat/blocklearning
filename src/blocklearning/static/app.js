@@ -238,6 +238,7 @@ function renderEmpty() {
     b.classList.toggle("locked", !!why);
     if (b.dataset.step in lock) b.title = !why ? "" : none ? "먼저 ② 데이터를 넣으세요" : "먼저 ④에서 학습하세요";
   });
+  $("btn-next-data").disabled = none;                     // ② [다음]은 늘 보이고, 데이터를 넣기 전에는 누를 수 없음
 }
 document.addEventListener("click", (e) => {               // 안내 화면의 단추
   const b = e.target.closest(".empty-step [data-go]");
@@ -737,6 +738,7 @@ function clearPredictView() {                            // 추론 결과는 그
 }
 function clearTrainView() {
   clearPredictView();
+  $("step-train").classList.remove("old-result");
   $("train-result").innerHTML = `<p class="muted">학습이 끝나면 나옵니다</p>`;
   for (const id of ["train-warnings", "train-confusion", "train-scatter", "sample-flow", "sample-info", "train-status"]) $(id).innerHTML = "";
   $("cm-pick").hidden = true;
@@ -757,7 +759,6 @@ function onData(s) {
   st.trained = false;
   clearTrainView();                                          // 지난 데이터·프로젝트의 학습 결과는 치움
   $("data-summary").hidden = false;
-  $("btn-next-data").hidden = false;
   const det = s.task === "detection", fc = s.forecast, ae = s.anomaly;
   const seg = s.task === "segmentation", multi = s.task === "multi";
   const task = multi ? `여러 정답 (${s.targets.length}개)` : s.task === "classification" ? `분류 (${s.classes.length}클래스)` : det ? `객체 탐지 (${s.classes.length}클래스)`
@@ -1417,6 +1418,10 @@ async function runTrain(resume) {                           // resume: 지금 �
   showCurve();
   $("btn-train").disabled = $("btn-train-more").disabled = true;   // 두 번 눌러 두 학습이 돌지 않게
   $("btn-train-next").hidden = true;                                // 학습 중엔 [멈추기] 자리 (끝나면 markSteps가 다시 띄움)
+  const oldCurve = [$("curve").innerHTML, $("curve").getAttribute("viewBox")];
+  const keepOld = () => { $("step-train").classList.remove("old-result"); $("curve").innerHTML = oldCurve[0]; $("curve").setAttribute("viewBox", oldCurve[1]); };
+  $("step-train").classList.add("old-result");                     // 지난 결과는 흐리게, 곡선은 비움 (끝난 것처럼 보이지 않게)
+  drawCurve([], "accuracy");
   try {
     const { id } = await api("/api/train", { graph, settings: trainSettings(), ...(resume ? { resume: true } : {}) });
     st.trainJob = id;
@@ -1434,6 +1439,7 @@ async function runTrain(resume) {                           // resume: 지금 �
       trainBusy(true, last ? last.epoch / epochs : null);
     });
     if (j.state === "done") {
+      $("step-train").classList.remove("old-result");
       st.trained = true;
       st.trainedJson = json;
       st.trainedGraph = graph;
@@ -1446,9 +1452,9 @@ async function runTrain(resume) {                           // resume: 지금 �
       loadRuns();
       showMessage(`${r.stopped ? `학습 멈춤 (${r.epochs_done} epoch)` : "학습 끝남"}: test ${metricText(r.metric_name, r.test_metric)}`,
         "", "", true);
-    } else if (j.state === "cancelled") $("train-status").textContent = "멈춤";
-    else { $("train-status").textContent = "실패"; showMessage("학습 실패", "학습률을 낮추거나 블록을 바꿔 보세요", j.error); }
-  } catch (e) { $("train-status").textContent = ""; showError(e); }
+    } else if (j.state === "cancelled") { keepOld(); $("train-status").textContent = "멈춤"; }
+    else { keepOld(); $("train-status").textContent = "실패"; showMessage("학습 실패", "학습률을 낮추거나 블록을 바꿔 보세요", j.error); }
+  } catch (e) { keepOld(); $("train-status").textContent = ""; showError(e); }
   st.training = false;
   trainBusy(false);
   $("btn-train-more").disabled = false;

@@ -16,9 +16,12 @@ const OLD_ROOT_NAME = "DL studio";                      // 예전 이름: 처음
 const FOLDER = "application/vnd.google-apps.folder";
 
 // ------------------------------------------------------------ 이 브라우저 (IndexedDB)
+const IDB_BLOCKED = "이 브라우저에서 보관함(IndexedDB)을 쓸 수 없음 — 사생활 보호·시크릿 창이거나 사이트 데이터가 막혀 있으면 일반 창에서 열거나 이 사이트의 데이터 저장을 허용하세요. 그동안은 [내려받기]로 파일에 저장할 수 있습니다";
 function idb() {
   return new Promise((ok, no) => {
-    const r = indexedDB.open("dlstudio", 2);                  // 2: 라벨링 작업(labels) 더함
+    let r;
+    try { r = indexedDB.open("dlstudio", 2); }                // 2: 라벨링 작업(labels) 더함
+    catch (e) { return no(new Error(IDB_BLOCKED)); }          // 보관함이 꺼진 브라우저는 여기서 바로 던짐
     r.onupgradeneeded = () => {
       const db = r.result, has = (n) => db.objectStoreNames.contains(n);
       if (!has("projects")) db.createObjectStore("projects", { keyPath: "id" });
@@ -26,7 +29,7 @@ function idb() {
       if (!has("labels")) db.createObjectStore("labels", { keyPath: "id" });
     };
     r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error || new Error("브라우저 보관함을 열 수 없음"));
+    r.onerror = () => no(new Error(IDB_BLOCKED));             // 원문("The user denied permission…")은 영어라 바꿔 보임
   });
 }
 async function tx(stores, mode, fn) {

@@ -1606,6 +1606,14 @@ table.tw-tab th.tw-more, table.tw-tab td.tw-more { font: 11.5px var(--mono); col
 .tw-roles .role span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tw-fld > .tw-seg { margin-top: 4px; }
 
+/* ---- 읽기 (2026-12-08 실사용 평가) ---- */
+body { word-break: keep-all; overflow-wrap: anywhere; }   /* 한글은 낱말 단위로 꺾음 ('스펙트로그/램' 없게), 칸보다 긴 낱말만 중간에서 */
+.use-note { color: var(--muted); }                        /* 면책 줄: #9a9a94는 대비 2.4:1 → #6b6b66 (5:1) */
+.step.locked:not(.active) { opacity: 1; }                 /* 아직 못 쓰는 단계: 반투명 대신 글자색만 옅게 (이름은 읽히게) */
+.step.locked:not(.active) .sl, .step.locked:not(.active) small, .step.locked:not(.active) .n { color: var(--muted); }
+#step-train.old-result #train-result, #step-train.old-result #train-warnings, #step-train.old-result #train-confusion,
+#step-train.old-result #train-scatter, #step-train.old-result #det-box, #step-train.old-result #sample-box { opacity: .35; }   /* 다시 학습하는 동안 지난 결과 */
+
 /* ============================================================ 폰: 블록 편집기 (2026-12-03)
    손가락 조작은 (pointer: coarse)·(any-pointer: coarse), 폰 배치는 (max-width: 640px) 안에만 — PC 마우스 화면은 그대로 */
 @media (any-pointer: coarse) {
