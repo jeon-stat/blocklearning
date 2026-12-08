@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src 'self' https://blocklearning.goatcounter.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src 'self' https://blocklearning.goatcounter.com; connect-src https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>50분 수업: 낙서를 맞히는 인공지능 만들기 — BlockLearning</title>
 <meta name="description" content="중·고등학교 정보·인공지능 수업용 한 차시(50분) 자료. 설치·가입 없이 브라우저에서 학생이 그림 분류 모델을 학습시키고 블록을 바꿔 비교합니다. 수업 흐름, 교사 발문, 모둠 실험, 활동지.">
@@ -132,6 +132,7 @@
   nav.toc a.on { color: var(--text); border-left-color: var(--sig); background: var(--accent-soft); }
   img { border: 1px solid var(--line); }
   /* 수업 자료 */
+  [hidden] { display: none !important; }
   .flow tbody th { white-space: nowrap; font-family: var(--mono); }
   .flow td:nth-child(2) { white-space: nowrap; }
   .sheet-name { margin: 12px 0 4px; font-size: 17px; }
@@ -149,10 +150,22 @@
     .words tbody th { white-space: normal; width: 34%; }
     .compare th, .compare td { overflow-wrap: anywhere; padding-left: 10px; padding-right: 10px; }
   }
+  .fb { display: grid; gap: 6px; max-width: 640px; margin-top: 12px; }
+  .fb label { font-weight: 600; margin-top: 8px; }
+  .fb .opt { font-weight: 400; color: var(--muted); }
+  .fb input, .fb select, .fb textarea { font: inherit; font-size: 16px; color: var(--text); background: var(--card); border: 1px solid var(--text); padding: 8px 10px; width: 100%; }
+  .fb textarea { resize: vertical; min-height: 9em; }
+  .fb select { width: auto; min-width: 12em; }
+  .fb .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .fb-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .fb-row .btn { cursor: pointer; font-family: inherit; min-height: 44px; }
+  .fb-row .btn:disabled { opacity: .5; cursor: default; }
+  #fb-status { font-weight: 600; }
+  .fb-note { color: var(--muted); font-size: 14px; margin-top: 12px; }
   .credit { color: var(--muted); font-size: 14px; margin-top: 24px; }
   @media print {
     body { background: #fff; color: #000; font-size: 11pt; }
-    .hero .cta, nav.toc, .toc-inline, footer, figure { display: none !important; }
+    .hero .cta, nav.toc, .toc-inline, footer, figure, #feedback { display: none !important; }
     .hero { padding: 0 0 12px; }
     .layout { display: block; padding: 0; }
     section { border: 0; padding: 0; margin: 18px 0 0; break-inside: auto; }
@@ -189,6 +202,7 @@
     <a href="#experiment">모둠 실험</a>
     <a href="#trouble">자주 생기는 일</a>
     <a href="#next">다음 차시</a>
+    <a href="#feedback" hidden>의견 보내기</a>
     <a href="#sheet">활동지</a>
   </nav>
 
@@ -204,6 +218,7 @@
         <li><a href="#experiment">모둠 실험</a></li>
         <li><a href="#trouble">자주 생기는 일</a></li>
         <li><a href="#next">다음 차시</a></li>
+        <li hidden><a href="#feedback">의견 보내기</a></li>
         <li><a href="#sheet">활동지</a></li>
       </ol>
     </div>
@@ -401,6 +416,29 @@
       </ul>
     </section>
 
+    <section id="feedback" hidden>
+      <h2><span class="num">9</span>의견 보내기</h2>
+      <p class="lead">써 보신 느낌, 막힌 곳, 다음에 있었으면 하는 주제를 적어 주세요. 수업 자료와 도구를 고치는 데 씁니다.</p>
+      <form id="feedback-form" class="fb" novalidate>
+        <label for="fb-level">가르치는 곳</label>
+        <select id="fb-level" name="level">
+          <option value="">고르지 않음</option>
+          <option>중학교</option>
+          <option>고등학교</option>
+          <option>대학</option>
+          <option>학원·방과후</option>
+          <option>그 밖</option>
+        </select>
+        <label for="fb-message">의견</label>
+        <textarea id="fb-message" name="message" rows="6" maxlength="2000" required placeholder="예: 고2 정보 시간에 써 봤는데, ④ 학습에서 …"></textarea>
+        <label for="fb-contact">답장 받을 이메일 <span class="opt">(적지 않아도 됨)</span></label>
+        <input id="fb-contact" name="contact" type="email" maxlength="200" autocomplete="email">
+        <div class="hp" aria-hidden="true"><label for="fb-website">비워 두세요</label><input id="fb-website" name="website" tabindex="-1" autocomplete="off"></div>
+        <div class="fb-row"><button type="submit" class="btn white">보내기</button><span id="fb-status" role="status"></span></div>
+      </form>
+      <p class="fb-note">학생 이름 같은 다른 사람의 개인정보는 적지 말아 주세요. 보낸 내용은 운영자의 구글 스프레드시트에 저장됩니다 (<a href="privacy.html#feedback">개인정보처리방침</a>).</p>
+    </section>
+
     <section id="sheet" class="sheet">
       <h2><span class="num">✎</span>활동지: 낙서를 맞히는 인공지능</h2>
       <p class="sheet-name">이름 ______________________ &nbsp; 모둠 ______</p>
@@ -424,6 +462,7 @@
   BlockLearning · MIT License · <a href="https://github.com/jeon-stat/blocklearning">GitHub</a> · <a href="guide.html">사용 설명서</a> · <a href="privacy.html">개인정보처리방침</a>
 </footer>
 <script src="docs/guide/guide.js"></script>
+<script src="docs/guide/lesson.js"></script>
 <script src="count.js" defer></script>
 </body>
 </html>

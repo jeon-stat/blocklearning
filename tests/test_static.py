@@ -334,6 +334,14 @@ def test_lesson_page():
         assert f'id="{sec}"' in html, sec
     assert "<!--" not in html.split("<body>")[1]                                   # 채우지 않은 자리 없음
     assert ".sheet { break-before: page; }" in html
+    # 의견 창: 구글 Apps Script로만 보내고(CSP), 보낼 곳이 정해지기 전에는 숨김, 개인정보처리방침에 받는 것을 적음
+    assert "connect-src https://script.google.com https://script.googleusercontent.com;" in html
+    assert '<section id="feedback" hidden>' in html and '<script src="docs/guide/lesson.js"></script>' in html
+    js = (root / "docs/guide/lesson.js").read_text(encoding="utf-8")
+    assert r"script\.google\.com\/macros\/s\/" in js and 'mode: "no-cors"' in js
+    assert 'id="feedback"' in (root / "privacy.html").read_text(encoding="utf-8")
+    gs = (root / "docs/feedback-apps-script.gs").read_text(encoding="utf-8")
+    assert "if (d.website)" in gs and "/^[=+\\-@]/" in gs                          # 자동 프로그램 거르기, 시트 수식 막기
     assert 'href="lesson.html"' in (root / "guide.html").read_text(encoding="utf-8")
     assert "lesson.html" in (root / "sitemap.xml").read_text(encoding="utf-8")
 

@@ -20,9 +20,9 @@
 <body>
 <main>
 <h1>BlockLearning 개인정보처리방침</h1>
-<p class="muted">시행일: 2026년 11월 24일 · 개정: 2026년 11월 30일 (광고와 쿠키, 방문 수 세기) · 서비스: <a href="./">https://blocklearning.co.kr/</a></p>
+<p class="muted">시행일: 2026년 11월 24일 · 개정: 2026년 12월 8일 (수업 자료 의견 보내기) · 서비스: <a href="./">https://blocklearning.co.kr/</a></p>
 
-<p>BlockLearning(이하 "서비스")는 브라우저에서 블록을 이어 딥러닝 모델을 만들고 학습하는 도구입니다. 서비스에는 운영자의 서버가 없습니다. 모든 계산은 이용자의 브라우저 안에서 이루어지며, 운영자는 이용자의 데이터·프로젝트·구글 계정 정보를 받거나 보관하지 않습니다.</p>
+<p>BlockLearning(이하 "서비스")는 브라우저에서 블록을 이어 딥러닝 모델을 만들고 학습하는 도구입니다. 서비스에는 운영자의 서버가 없습니다. 모든 계산은 이용자의 브라우저 안에서 이루어지며, 운영자는 이용자의 데이터·프로젝트·구글 계정 정보를 받거나 보관하지 않습니다. 운영자가 받는 것은 이용자가 수업 자료 페이지의 의견 창에 직접 적어 보낸 내용뿐입니다 (<a href="#feedback">6. 수업 자료 의견 보내기</a>).</p>
 
 <h2>1. 처리하는 정보</h2>
 <ul>
@@ -57,20 +57,28 @@
   <li>GoatCounter의 개인정보 처리는 <a href="https://www.goatcounter.com/help/privacy">GoatCounter 개인정보 안내</a>를 따릅니다. 브라우저의 추적 방지·광고 차단 기능이 이 요청을 막으면 세지 않습니다.</li>
 </ul>
 
-<h2>6. 보관과 삭제</h2>
+<h2 id="feedback">6. 수업 자료 의견 보내기</h2>
+<ul>
+  <li>수업 자료(<code>lesson.html</code>)의 의견 창에 적고 [보내기]를 누르면 <b>가르치는 곳(고른 경우), 의견, 답장 받을 이메일(적은 경우), 보낸 페이지 주소</b>가 운영자의 구글 스프레드시트에 저장됩니다. 보내는 길은 구글 Apps Script이며, 구글이 일반적인 접속 기록(IP 주소 등)을 남길 수 있습니다.</li>
+  <li>쓰는 곳: 수업 자료와 서비스를 고치는 데, 그리고 이메일을 적은 경우 답장하는 데만 씁니다. 다른 곳에 넘기거나 광고에 쓰지 않습니다.</li>
+  <li>보관: 받은 날로부터 1년이 지나면 지웁니다. 이메일은 답장을 마치면 바로 지웁니다. 지워 달라는 요청은 <a href="https://github.com/jeon-stat/blocklearning/issues">GitHub 이슈</a>로, 보낸 날짜와 내용의 일부를 알려 주시면 지웁니다.</li>
+  <li>의견 창에는 학생 이름 등 다른 사람의 개인정보를 적지 말아 주세요.</li>
+</ul>
+
+<h2>7. 보관과 삭제</h2>
 <ul>
   <li>이 브라우저 보관함의 프로젝트·라벨링 작업: 서비스의 [내 프로젝트]·라벨링 페이지의 작업 목록에서 지우거나, 브라우저의 사이트 데이터 삭제로 지울 수 있습니다.</li>
   <li>구글 드라이브의 프로젝트: [내 프로젝트]에서 지우면 드라이브 휴지통으로 옮겨지며, 드라이브에서 영구 삭제할 수 있습니다. 서비스의 접근 권한은 <a href="https://myaccount.google.com/connections">구글 계정 → 서드 파티 연결</a>에서 언제든 해제할 수 있습니다.</li>
 </ul>
 
-<h2>7. 이용 안내</h2>
+<h2>8. 이용 안내</h2>
 <p>교육·실험용 도구입니다. 학습 결과를 의료 진단이나 제조 판정 같은 실제 결정에 그대로 쓰지 마세요. 서비스는 있는 그대로 제공되며, 학습 결과의 정확성이나 특정 목적에의 적합성을 보장하지 않습니다. 중요한 데이터는 [내려받기]로 따로 보관하세요.</p>
 
-<h2>8. 문의</h2>
+<h2>9. 문의</h2>
 <p>이 방침이나 서비스에 대한 문의는 <a href="https://github.com/jeon-stat/blocklearning/issues">GitHub 이슈</a>로 남겨 주세요.</p>
 
 <h2>English summary</h2>
-<p>BlockLearning is provided as is, for education and experimentation; do not use its results for medical, manufacturing or other real-world decisions as they are. BlockLearning runs entirely in your browser and has no backend server. If you choose to save to Google Drive, it requests only the <code>drive.file</code> scope, creates a "BlockLearning" folder with one subfolder per project, and reads or writes only the files it created. Access tokens are kept in memory only. No data is sent to the operator or third parties, and Google user data is not used for advertising, analytics, or model training. The user guide page (guide.html) may show Google AdSense ads; Google and other third-party vendors use cookies to serve ads based on prior visits to this or other websites. You can opt out of personalized advertising at <a href="https://adssettings.google.com/">Google Ads Settings</a> or <a href="https://www.aboutads.info/choices/">www.aboutads.info</a>. The working pages (home, steps 1–5, data preparation) contain no ads or ad/analytics scripts. Visits are counted with GoatCounter without cookies: a small first-party snippet requests one image and sends only the page path and title, the referring site, and the screen size; no project data or Google account information is sent. Use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+<p>BlockLearning is provided as is, for education and experimentation; do not use its results for medical, manufacturing or other real-world decisions as they are. BlockLearning runs entirely in your browser and has no backend server. If you choose to save to Google Drive, it requests only the <code>drive.file</code> scope, creates a "BlockLearning" folder with one subfolder per project, and reads or writes only the files it created. Access tokens are kept in memory only. No data is sent to the operator or third parties (except feedback you choose to send from the lesson page form: your teaching level if chosen, your message, an optional reply email and the page path, stored in the operator's Google Sheet via Google Apps Script and deleted after one year; the email is deleted once answered), and Google user data is not used for advertising, analytics, or model training. The user guide page (guide.html) may show Google AdSense ads; Google and other third-party vendors use cookies to serve ads based on prior visits to this or other websites. You can opt out of personalized advertising at <a href="https://adssettings.google.com/">Google Ads Settings</a> or <a href="https://www.aboutads.info/choices/">www.aboutads.info</a>. The working pages (home, steps 1–5, data preparation) contain no ads or ad/analytics scripts. Visits are counted with GoatCounter without cookies: a small first-party snippet requests one image and sends only the page path and title, the referring site, and the screen size; no project data or Google account information is sent. Use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
 </main>
 </body>
 </html>
